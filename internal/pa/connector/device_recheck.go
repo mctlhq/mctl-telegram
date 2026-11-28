@@ -121,7 +121,7 @@ func kindOf(d Device) string {
 	switch {
 	case d.Speaker:
 		return detailKindSpeaker
-	case d.IsLight():
+	case d.IsLight(), d.IsSwitch():
 		return detailKindLight
 	}
 	return ""

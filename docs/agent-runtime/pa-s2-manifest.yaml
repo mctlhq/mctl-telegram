@@ -1656,7 +1656,7 @@ S2-D1:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.496s
     - id: P2S11-D1d
-      guard: internal/pa/permissions/rules.go:231
+      guard: internal/pa/permissions/rules.go:236
       guard_text: "if !ok || !r.ceilingValid(p.Ceiling) {"
       mutation: "a permission of a tool without a rule covers a call"
       killed_by:
@@ -1804,7 +1804,7 @@ S2-D2:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.593s
     - id: P2S14B-D2e
-      guard: internal/pa/connector/alice_devices.go:343
+      guard: internal/pa/connector/alice_devices.go:350
       guard_text: "if d.Name, ok = aliceLabel(l, \"name\"); !ok {"
       mutation: "the device reader skips a device it cannot name instead of failing the whole read"
       killed_by:
@@ -1817,7 +1817,7 @@ S2-D2:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/connector	0.360s
     - id: P2S8-D2a
-      guard: internal/pa/connector/device_write.go:194
+      guard: internal/pa/connector/device_write.go:195
       guard_text: "if err != nil || strconv.FormatInt(n, 10) != text || n < v.bound.Min || n > v.bound.Max {"
       mutation: "a value outside its range is clamped into it, as the server does, instead of refused"
       killed_by:
@@ -1830,7 +1830,7 @@ S2-D2:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.483s
     - id: P2S8-D2b
-      guard: internal/pa/connector/device_write.go:194
+      guard: internal/pa/connector/device_write.go:195
       guard_text: "if err != nil || strconv.FormatInt(n, 10) != text || n < v.bound.Min || n > v.bound.Max {"
       mutation: "the upper bound of a number is one wider than the pin states"
       killed_by:
@@ -1843,7 +1843,7 @@ S2-D2:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.563s
     - id: P2S8-D2c
-      guard: internal/pa/connector/device_write.go:194
+      guard: internal/pa/connector/device_write.go:195
       guard_text: "if err != nil || strconv.FormatInt(n, 10) != text || n < v.bound.Min || n > v.bound.Max {"
       mutation: "the lower bound of a number is one wider than the pin states"
       killed_by:
@@ -1856,7 +1856,7 @@ S2-D2:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.476s
     - id: P2S8-D2d
-      guard: internal/pa/connector/device_write.go:194
+      guard: internal/pa/connector/device_write.go:195
       guard_text: "if err != nil || strconv.FormatInt(n, 10) != text || n < v.bound.Min || n > v.bound.Max {"
       mutation: "a number is read by its value, so 5.0 and 5e0 pass as 5"
       killed_by:
@@ -1869,7 +1869,7 @@ S2-D2:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.537s
     - id: P2S8-D2e
-      guard: internal/pa/connector/device_write.go:311
+      guard: internal/pa/connector/device_write.go:312
       guard_text: "if d.ID == call.device {"
       mutation: "a device's name is accepted as the target"
       killed_by:
@@ -1882,7 +1882,7 @@ S2-D2:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.473s
     - id: P2S8-D2f
-      guard: internal/pa/connector/device_write.go:218
+      guard: internal/pa/connector/device_write.go:219
       guard_text: "if _, present := args[spec.roomArg]; present {"
       mutation: "a room next to the device id is let through to the server"
       killed_by:
@@ -1895,7 +1895,7 @@ S2-D2:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.487s
     - id: P2S8-D2g
-      guard: internal/pa/connector/device_write.go:278
+      guard: internal/pa/connector/device_write.go:279
       guard_text: "if err != nil {\n\t\t\treturn nil, unreadable\n\t\t}\n\t\tfor _, s := range speakers {"
       mutation: "a failed speaker read that came with a list is used"
       killed_by:
@@ -1908,7 +1908,7 @@ S2-D2:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.549s
     - id: P2S8-D2h
-      guard: internal/pa/connector/device_write.go:347
+      guard: internal/pa/connector/device_write.go:354
       guard_text: "Light: call.spec.light, Home: wd.Device.Home, Room: wd.Device.Room, Name: wd.Device.Name, ID: call.device,\n\t\tValues: call.values,"
       mutation: "the card that is sent shows fewer values than the sealed arguments set"
       killed_by:
@@ -1921,7 +1921,7 @@ S2-D2:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.560s
     - id: P2S8-D2i
-      guard: internal/pa/connector/device_write.go:173
+      guard: internal/pa/connector/device_write.go:174
       guard_text: "if pinned.Constraints == nil || pinned.Constraints.IntegerBounds[v.arg] != *v.bound {"
       mutation: "the pin's bounds are not compared with the range the card's label names"
       killed_by:
@@ -2007,7 +2007,7 @@ S2-D2:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.483s
     - id: P2S14B-D2f
-      guard: internal/pa/connector/alice_devices.go:315
+      guard: internal/pa/connector/alice_devices.go:322
       guard_text: "return bad(\"no structured listing\")"
       mutation: "a device listing without structured content is read as an empty list"
       killed_by:
@@ -2020,7 +2020,7 @@ S2-D2:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/connector	0.428s
     - id: P2S14B-D2g
-      guard: internal/pa/connector/alice_devices.go:338
+      guard: internal/pa/connector/alice_devices.go:345
       guard_text: "if seen[d.ID] {"
       mutation: "the device reader accepts a listing that has one id twice"
       killed_by:
@@ -2033,7 +2033,7 @@ S2-D2:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/connector	0.422s
     - id: P2S14B-D2h
-      guard: internal/pa/connector/device_write.go:253
+      guard: internal/pa/connector/device_write.go:254
       guard_text: "var out []detailSpeaker\n\tif light {"
       mutation: "a light tool looks its device up among the speakers and a speaker tool among the lights"
       killed_by:
@@ -2074,7 +2074,7 @@ S2-D2:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.545s
     - id: P2S14B-D2k
-      guard: internal/pa/connector/alice_devices.go:209
+      guard: internal/pa/connector/alice_devices.go:215
       guard_text: "out = append(out, Speaker{ID: d.ID, Name: d.Name, Room: d.Room, Home: d.Home, Type: d.Type})\n\t\t}\n\t}\n\tif len(out) == 0 {"
       mutation: "a listing read in full that holds no speaker is returned as an empty list instead of ErrNoSuchDevices, which the card path reads as unreadable"
       killed_by:
@@ -2155,7 +2155,7 @@ S2-D2:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.349s
     - id: P2S14D-A2a
-      guard: internal/pa/connector/device_write.go:115
+      guard: internal/pa/connector/device_write.go:116
       guard_text: "{arg: \"level\", kind: safetext.ValueVolume, bound: &catalog.IntBound{Min: 1, Max: 10}},"
       mutation: "the card path accepts a volume level up to 100 instead of the speaker scale of 1 to 10"
       killed_by:
@@ -2608,7 +2608,7 @@ S2-D4:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.380s
     - id: P2S15c-D4a
-      guard: internal/pa/connector/alice_devices.go:168
+      guard: internal/pa/connector/alice_devices.go:174
       guard_text: "if err := r.audit.Sink.Append(ctx, pre); err != nil {"
       mutation: "a device read is made although its pre-dispatch audit entry could not be written"
       killed_by:
@@ -2621,7 +2621,7 @@ S2-D4:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/connector	0.389s
     - id: P2S15c-D4b
-      guard: internal/pa/connector/alice_devices.go:175
+      guard: internal/pa/connector/alice_devices.go:181
       guard_text: "_, _ = r.audit.dispatchRecorded(ctx, base, func(ctx context.Context) (Result, error) {"
       mutation: "a device read writes no result entry: the audit chain holds the entry made before the request and nothing about its answer"
       killed_by:
@@ -2647,7 +2647,7 @@ S2-D4:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.091s
     - id: P2S15c-D4d
-      guard: internal/pa/connector/alice_devices.go:126
+      guard: internal/pa/connector/alice_devices.go:132
       guard_text: "if audit == nil || audit.Sink == nil {"
       mutation: "a device reader is built without an audit sink"
       killed_by:
@@ -2733,7 +2733,7 @@ S2-D5:
     - cmd/server.TestPAWrites_StandingPermission
   mutations:
     - id: P2S11-D5a
-      guard: internal/pa/permissions/rules.go:95
+      guard: internal/pa/permissions/rules.go:100
       guard_text: "\"alice_media_control\": {typePrefixes: speakerTypes},"
       mutation: "alice_control_device gets a rule"
       killed_by:
@@ -2748,7 +2748,7 @@ S2-D5:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/permissions	0.311s
     - id: P2S11-D5b
-      guard: internal/pa/permissions/rules.go:102
+      guard: internal/pa/permissions/rules.go:107
       guard_text: "if catalog.IsNeverLowerable(tool) {"
       mutation: "alice_control_room and alice_trigger_scenario get the rule of a light"
       killed_by:
@@ -2760,7 +2760,7 @@ S2-D5:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/permissions	3.731s
     - id: P2S11-D5c
-      guard: internal/pa/permissions/rules.go:177
+      guard: internal/pa/permissions/rules.go:182
       guard_text: "if len(devices) == 0 {"
       mutation: "a grant without devices passes the rule"
       killed_by:
@@ -2772,7 +2772,7 @@ S2-D5:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/permissions	0.605s
     - id: P2S11-D5d
-      guard: internal/pa/permissions/rules.go:181
+      guard: internal/pa/permissions/rules.go:186
       guard_text: "if !r.typeAllowed(d.Type) {"
       mutation: "the device type is not checked at a grant"
       killed_by:
@@ -2787,7 +2787,7 @@ S2-D5:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/permissions	0.242s
     - id: P2S11-D5e
-      guard: internal/pa/permissions/rules.go:130
+      guard: internal/pa/permissions/rules.go:135
       guard_text: "strings.HasPrefix(deviceType, prefix+\".\"))"
       mutation: "a type that only starts like the allowed one passes"
       killed_by:
@@ -2799,7 +2799,7 @@ S2-D5:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/permissions	0.464s
     - id: P2S11-D5f
-      guard: internal/pa/permissions/rules.go:185
+      guard: internal/pa/permissions/rules.go:190
       guard_text: "if !r.ceilingValid(ceiling) {"
       mutation: "the ceiling is not checked at a grant"
       killed_by:
@@ -2813,7 +2813,7 @@ S2-D5:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/permissions	0.213s
     - id: P2S11-D5g
-      guard: internal/pa/permissions/rules.go:153
+      guard: internal/pa/permissions/rules.go:158
       guard_text: "return ceiling >= r.ceilingMin && ceiling <= r.ceilingMax"
       mutation: "a ceiling one above the range passes (off by one)"
       killed_by:
@@ -2825,7 +2825,7 @@ S2-D5:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/permissions	0.220s
     - id: P2S11-D5h
-      guard: internal/pa/permissions/rules.go:151
+      guard: internal/pa/permissions/rules.go:156
       guard_text: "return ceiling == NoCeiling"
       mutation: "a tool without a ceiling accepts one"
       killed_by:
@@ -2837,7 +2837,7 @@ S2-D5:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/permissions	0.633s
     - id: P2S11-D5i
-      guard: internal/pa/connector/device_write.go:311
+      guard: internal/pa/connector/device_write.go:312
       guard_text: "if d.ID == call.device {"
       mutation: "a device the fresh read does not list is taken for a listed one"
       killed_by:
@@ -2849,7 +2849,7 @@ S2-D5:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.505s
     - id: P2S11-D5j
-      guard: internal/pa/connector/device_write.go:274
+      guard: internal/pa/connector/device_write.go:275
       guard_text: "speakers, err := reader.Speakers(ctx, sreq)"
       mutation: "a speaker read that failed is taken for a list holding the device"
       killed_by:
@@ -2861,7 +2861,7 @@ S2-D5:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	1.451s
     - id: P2S11-CEa
-      guard: internal/pa/permissions/rules.go:239
+      guard: internal/pa/permissions/rules.go:244
       guard_text: "if !set || v > p.Ceiling {"
       mutation: "a value one above the ceiling is covered (off by one)"
       killed_by:
@@ -2873,7 +2873,7 @@ S2-D5:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.554s
     - id: P2S11-CEb
-      guard: internal/pa/permissions/rules.go:239
+      guard: internal/pa/permissions/rules.go:244
       guard_text: "if !set || v > p.Ceiling {"
       mutation: "a call that does not set the bounded argument is covered"
       killed_by:
@@ -2885,7 +2885,7 @@ S2-D5:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/permissions	0.332s
     - id: P2S11-DVa
-      guard: internal/pa/permissions/rules.go:234
+      guard: internal/pa/permissions/rules.go:239
       guard_text: "if c.Device == \"\" || !slices.Contains(p.DeviceIDs, c.Device) {"
       mutation: "a device the permission does not list is covered"
       killed_by:
@@ -2959,7 +2959,7 @@ S2-D5:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/connector	0.390s
     - id: P2S11-SCa
-      guard: internal/pa/permissions/rules.go:244
+      guard: internal/pa/permissions/rules.go:249
       guard_text: "if v, set := c.Strings[arg]; set && slices.Contains(values, v) {"
       mutation: "a permission covers the siren and alarm scenes"
       killed_by:
@@ -2983,7 +2983,7 @@ S2-D5:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.586s
     - id: P2S11-SCc
-      guard: internal/pa/connector/device_write.go:208
+      guard: internal/pa/connector/device_write.go:209
       guard_text: "call.strs[v.arg] = text"
       mutation: "the emitter does not hand the string arguments to the rule"
       killed_by:
@@ -2995,7 +2995,7 @@ S2-D5:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.512s
     - id: P2S11-PMa
-      guard: internal/pa/permissions/rules.go:227
+      guard: internal/pa/permissions/rules.go:232
       guard_text: "p.Server == \"\" || p.Server != c.Server || p.Tool != c.Tool {"
       mutation: "a permission of one tool covers a call of another"
       killed_by:
@@ -3007,7 +3007,7 @@ S2-D5:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.579s
     - id: P2S11-PMb
-      guard: internal/pa/permissions/rules.go:227
+      guard: internal/pa/permissions/rules.go:232
       guard_text: "p.Server == \"\" || p.Server != c.Server || p.Tool != c.Tool {"
       mutation: "a permission of one server covers a call to another"
       killed_by:
@@ -3019,7 +3019,7 @@ S2-D5:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.480s
     - id: P2S16-D12a
-      guard: internal/pa/permissions/rules.go:91
+      guard: internal/pa/permissions/rules.go:96
       guard_text: "var speakerTypes = []string{TypeSmartSpeaker}"
       mutation: "the speaker rule also takes devices.types.media_device, a television or a set-top box"
       killed_by:
@@ -3033,7 +3033,7 @@ S2-D5:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/permissions	0.232s
     - id: P2S16-D12b
-      guard: internal/pa/connector/alice_devices.go:208
+      guard: internal/pa/connector/alice_devices.go:214
       guard_text: "if d.IsSmartSpeaker() {"
       mutation: "the speaker reader serves every device the listing calls a speaker, whatever its type"
       killed_by:
@@ -3045,7 +3045,7 @@ S2-D5:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/connector	0.373s
     - id: P2S14B-D5a
-      guard: internal/pa/permissions/rules.go:130
+      guard: internal/pa/permissions/rules.go:135
       guard_text: "(deviceType == prefix || strings.HasPrefix(deviceType, prefix+\".\"))"
       mutation: "a device type is matched by plain prefix, without the dot boundary"
       killed_by:
@@ -3096,7 +3096,7 @@ S2-D5:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.681s
     - id: P2S14B-D5d
-      guard: internal/pa/connector/alice_devices.go:404
+      guard: internal/pa/connector/alice_devices.go:411
       guard_text: "if c.ID != connectionID || c.Principal != principal || string(c.Server) != aliceServer || c.State != connection.StateActive {"
       mutation: "the grant's device reader reads through a connection of another principal"
       killed_by:
@@ -4426,7 +4426,7 @@ S2-A8:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.088s
     - id: P2S14-SCPa
-      guard: internal/pa/connector/alice_devices.go:419
+      guard: internal/pa/connector/alice_devices.go:426
       guard_text: "if !connection.ScopeAccepted(conn) {"
       mutation: "a grant reads devices only on a connection made for reading, so on a write connection every grant is refused devices_unreadable"
       killed_by:
@@ -4685,7 +4685,7 @@ S2-A9:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.673s
     - id: P2S11-A9b
-      guard: internal/pa/permissions/rules.go:222
+      guard: internal/pa/permissions/rules.go:227
       guard_text: "if !p.RevokedAt.IsZero() || !p.ExpiresAt.After(now) {"
       mutation: "a revoked permission covers a call"
       killed_by:
@@ -4697,7 +4697,7 @@ S2-A9:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.658s
     - id: P2S11-A9c
-      guard: internal/pa/permissions/rules.go:222
+      guard: internal/pa/permissions/rules.go:227
       guard_text: "if !p.RevokedAt.IsZero() || !p.ExpiresAt.After(now) {"
       mutation: "an expired permission covers a call"
       killed_by:
@@ -4709,7 +4709,7 @@ S2-A9:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.663s
     - id: P2S11-A9d
-      guard: internal/pa/permissions/rules.go:226
+      guard: internal/pa/permissions/rules.go:231
       guard_text: "p.AuthorityRevision <= 0 || p.AuthorityRevision != c.AuthorityRevision ||"
       mutation: "a permission of another revision covers a call"
       killed_by:
@@ -4832,7 +4832,7 @@ S2-A9:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.088s
     - id: P2S14-SCPa
-      guard: internal/pa/connector/alice_devices.go:419
+      guard: internal/pa/connector/alice_devices.go:426
       guard_text: "if !connection.ScopeAccepted(conn) {"
       mutation: "a grant reads devices only on a connection made for reading, so on a write connection every grant is refused devices_unreadable"
       killed_by:
@@ -5059,7 +5059,7 @@ S2-A10:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.088s
     - id: P2S14-SCPa
-      guard: internal/pa/connector/alice_devices.go:419
+      guard: internal/pa/connector/alice_devices.go:426
       guard_text: "if !connection.ScopeAccepted(conn) {"
       mutation: "a grant reads devices only on a connection made for reading, so on a write connection every grant is refused devices_unreadable"
       killed_by:

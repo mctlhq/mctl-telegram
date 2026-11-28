@@ -88,6 +88,12 @@ func (d Device) IsLight() bool {
 	return !d.Speaker && permissions.TypeHasPrefix(d.Type, permissions.TypeLight)
 }
 
+// IsSwitch reports whether d is a wall switch by its type, under the rules
+// of IsLight. A switch is a target of the light card for on/off only.
+func (d Device) IsSwitch() bool {
+	return !d.Speaker && permissions.TypeHasPrefix(d.Type, permissions.TypeSwitch)
+}
+
 // DeviceLister reads every device of one connection from its server, now,
 // under the rules of SpeakerReader: never from a cache, and an error for
 // anything but a complete listing it could parse. A listing that holds no
@@ -215,8 +221,9 @@ func (r *AliceDevices) Speakers(ctx context.Context, req SpeakerRequest) ([]Spea
 	return out, nil
 }
 
-// Lights implements LightReader: the listed devices that are lights by
-// type (Device.IsLight). A listing without one is ErrNoSuchDevices.
+// Lights implements LightReader: the listed devices that are lights or
+// switches by type (Device.IsLight, Device.IsSwitch). A listing without
+// one is ErrNoSuchDevices.
 func (r *AliceDevices) Lights(ctx context.Context, req SpeakerRequest) ([]Light, error) {
 	devices, err := r.Devices(ctx, req)
 	if err != nil {
@@ -224,7 +231,7 @@ func (r *AliceDevices) Lights(ctx context.Context, req SpeakerRequest) ([]Light,
 	}
 	var out []Light
 	for _, d := range devices {
-		if d.IsLight() {
+		if d.IsLight() || d.IsSwitch() {
 			out = append(out, Light{ID: d.ID, Name: d.Name, Room: d.Room, Home: d.Home, Type: d.Type})
 		}
 	}

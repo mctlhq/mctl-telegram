@@ -112,6 +112,7 @@ A gap of [pa-s2-manifest.yaml](pa-s2-manifest.yaml) that names one of these in `
 - Behaviour: "Control any device" and "control a room" have no card built, so they are always refused. Volume, playback, light and music work.
 - Cost: No thermostat, socket or whole-room commands in the pilot.
 - Decision: Keep as is.
+- Amended 2026-11-28: a wall switch (`devices.types.switch`) gets the light card, for on and off only. Brightness, color temperature and scenes on a switch are refused before the card. No standing permission covers a switch, so every switch call gets a card. Sockets and other devices stay refused.
 
 ### D19 Scenarios are refused
 

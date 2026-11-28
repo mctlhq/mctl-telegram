@@ -454,6 +454,10 @@ func TestAliceDevices_KindsDoNotCross(t *testing.T) {
 		dev("lgt-00000007", "x.devices.types.light", false),
 		dev("lgt-00000008", "devices.types.smart_speaker.yandex.station", false), // a speaker's type the server does not call a speaker
 		dev("lgt-00000009", "devices.types.light.", false),
+		dev("swt-00000001", "devices.types.switch", false),
+		dev("swt-00000002", "devices.types.switch.relay", false),
+		dev("swt-00000003", "devices.types.switchboard", false),
+		dev("swt-00000004", "devices.types.switch", true), // a speaker by capability with a switch's type
 	))
 	speakers, err := r.Speakers(context.Background(), aliceReq)
 	if err != nil {
@@ -466,7 +470,7 @@ func TestAliceDevices_KindsDoNotCross(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ids := lightIDs(lights); !slices.Equal(ids, []string{"lgt-00000001", "lgt-00000002", "lgt-00000009"}) {
+	if ids := lightIDs(lights); !slices.Equal(ids, []string{"lgt-00000001", "lgt-00000002", "lgt-00000009", "swt-00000001", "swt-00000002"}) {
 		t.Fatalf("lights %v", ids)
 	}
 }
