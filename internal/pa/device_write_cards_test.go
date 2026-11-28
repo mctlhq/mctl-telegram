@@ -351,6 +351,65 @@ func TestDeviceWrite_ValuesAreRefusedNeverClamped(t *testing.T) {
 	})
 }
 
+// TestDeviceWrite_SwitchTakesOnOffOnly: a wall switch is a target of the
+// light card for "state" alone (owner decision 2026-11-28). On and off get
+// a card that shows the switch and sends exactly the approved bytes;
+// brightness, color temperature, a scene, or any of them next to a state,
+// are refused after the read, with no card and no write, because a switch
+// has none of them.
+func TestDeviceWrite_SwitchTakesOnOffOnly(t *testing.T) {
+	const switchID = "switch-tv-0005"
+	sw := connector.Light{ID: switchID, Name: "Light over the TV", Room: "Kitchen", Home: "Alice home", Type: "devices.types.switch"}
+	forEachDialect(t, func(t *testing.T, s *db.Store) {
+		e := newDeviceWriteEnv(t, s)
+		e.lights.set(append(testLights(), sw), nil)
+		for name, args := range map[string]string{
+			"brightness":           `{"brightness":40,"device":"` + switchID + `"}`,
+			"color temperature":    `{"color_temp_k":2700,"device":"` + switchID + `"}`,
+			"a scene":              `{"device":"` + switchID + `","scene":"reading"}`,
+			"on with a brightness": `{"brightness":40,"device":"` + switchID + `","state":"on"}`,
+			"off with a scene":     `{"device":"` + switchID + `","scene":"night","state":"off"}`,
+		} {
+			e.refused(name, lightTool, args, http.StatusUnprocessableEntity, connector.ReasonValueNotAllowed)
+		}
+		e.nothingWritten()
+		if msgs := e.sentCards(alice); len(msgs) != 0 {
+			t.Fatalf("cards for a switch with a light's value: %+v", msgs)
+		}
+		// A lamp keeps every value.
+		row := e.emitTool(lightTool, `{"brightness":40,"device":"`+deskLampID+`"}`)
+		if row.approve == "" {
+			t.Fatal("no card for a lamp's brightness")
+		}
+	})
+	for _, state := range []string{"on", "off"} {
+		t.Run(state, func(t *testing.T) {
+			forEachDialect(t, func(t *testing.T, s *db.Store) {
+				e := newDeviceWriteEnv(t, s)
+				e.lights.set(append(testLights(), sw), nil)
+				args := `{"device":"` + switchID + `","state":"` + state + `"}`
+				row := e.emitTool(lightTool, args)
+				e.noCalls()
+				cards := e.sentCards(alice)
+				if len(cards) != 1 {
+					t.Fatalf("%d cards: %+v", len(cards), e.h.MessagesTo(alice))
+				}
+				d := shownDevice{light: true, home: "Alice home", room: "Kitchen", name: "Light over the TV", id: switchID,
+					values: [][2]string{line(safetext.TextCardPower, safetext.LangEN, state)}}
+				if want := deviceWriteCardText(safetext.LangEN, lightTool, args, d); cards[0].Text != want {
+					t.Fatalf("card:\n got %q\nwant %q", cards[0].Text, want)
+				}
+				if got := e.press(alice, row.approve); got != "" {
+					t.Fatalf("approve queued the reply %q", got)
+				}
+				if sent := e.ep.sent(); len(sent) != 1 || string(sent[0]) != args {
+					t.Fatalf("sent %q, want %q", sent, args)
+				}
+			})
+		})
+	}
+}
+
 // TestS2D2_DeviceWriteTargetMustBeAListedDeviceID is the card half of
 // S2-D2 for device writes: the target is the id of a device of the tool's
 // kind that the fresh read lists. A name, a room, an unlisted id, an

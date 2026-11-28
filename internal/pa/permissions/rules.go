@@ -57,9 +57,14 @@ import (
 // devices a speaker tool is offered, carded or lowered for. A television or
 // a set-top box (devices.types.media_device) is none of them, whether or
 // not the listing calls it a speaker (owner decision D12, 2026-11-27).
+//
+// TypeSwitch is a wall switch, often the only way a ceiling light is wired
+// to the home. alice_set_light may target one with a card, on/off only
+// (owner decision 2026-11-28); no standing permission covers a switch.
 const (
 	TypeSmartSpeaker = "devices.types.smart_speaker"
 	TypeLight        = "devices.types.light"
+	TypeSwitch       = "devices.types.switch"
 )
 
 // Errors of Rules.CheckGrant, one per refused shape.
