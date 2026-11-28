@@ -962,7 +962,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           serverRoutes(cfg, mux),
+		Handler:           canonicalMCPPath(cfg.MCPPath, serverRoutes(cfg, mux)),
 		ReadHeaderTimeout: 10 * time.Second,
 		// ConnContext stores the TCP peer address in the request context before
 		// any middleware runs. metricsHandler reads socketPeerKey to enforce the
