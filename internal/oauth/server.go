@@ -86,6 +86,9 @@ type Server struct {
 	codes   map[string]*authCode      // keyed by the authorization_code value
 	clients map[string]*clientReg     // keyed by client_id
 	enables map[string]*enableSession // keyed by the "es" token of an enable_access flow
+	// enablesDone holds finished enable_access tokens for CodeTTL, so a
+	// stale page re-submitted after success is answered as completed.
+	enablesDone map[string]consumedEnable
 	// jtis records client assertion jtis already used by private_key_jwt
 	// CIMD clients when Postgres is not in use, keyed by client_id NUL jti,
 	// with the time the record may be dropped.
@@ -872,6 +875,7 @@ func New(ctx context.Context, cfg Config, store *db.Store) (*Server, error) {
 		codes:                 map[string]*authCode{},
 		clients:               map[string]*clientReg{},
 		enables:               map[string]*enableSession{},
+		enablesDone:           map[string]consumedEnable{},
 		jtis:                  map[string]time.Time{},
 		activations:           map[string]*localBridgeActivation{},
 		activationsByState:    map[string]*localBridgeActivation{},
@@ -1278,6 +1282,11 @@ func (s *Server) sweep(now time.Time) {
 			if cancelEnableFlow(e) {
 				delete(s.enables, k)
 			}
+		}
+	}
+	for k, d := range s.enablesDone {
+		if now.Sub(d.at) > s.cfg.CodeTTL {
+			delete(s.enablesDone, k)
 		}
 	}
 	// Local Bridge activations. ActivationTTL is measured from createdAt for

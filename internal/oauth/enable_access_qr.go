@@ -165,7 +165,7 @@ func (s *Server) handleEnableQRStart(w http.ResponseWriter, r *http.Request) {
 	}
 	es, esTok, ok := s.lookupEnable(r)
 	if !ok {
-		renderEnableError(w, "This sign-in session has expired. Close this page and reconnect from your MCP client.")
+		s.renderEnableMissing(w, r.FormValue("es"), "qr")
 		return
 	}
 	if !es.acquireStepLock(r.Context()) {
@@ -292,7 +292,7 @@ func (s *Server) handleEnableQRStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	es, ok := s.lookupEnableToken(esTok)
 	if !ok {
-		renderEnableError(w, "This sign-in session has expired. Close this page and reconnect from your MCP client.")
+		s.renderEnableMissing(w, esTok, "qr_status")
 		return
 	}
 	if !es.lock.TryLock() {
@@ -410,7 +410,7 @@ func (s *Server) handleEnableQRCancel(w http.ResponseWriter, r *http.Request) {
 	}
 	es, esTok, ok := s.lookupEnable(r)
 	if !ok {
-		renderEnableError(w, "This sign-in session has expired. Close this page and reconnect from your MCP client.")
+		s.renderEnableMissing(w, r.FormValue("es"), "qr_cancel")
 		return
 	}
 	if !es.acquireStepLock(r.Context()) {

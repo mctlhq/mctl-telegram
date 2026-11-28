@@ -765,7 +765,7 @@ func (es *enableSession) acquireStepLock(ctx context.Context) bool {
 func (s *Server) handleEnablePermissions(w http.ResponseWriter, r *http.Request) {
 	es, esTok, ok := s.lookupEnable(r)
 	if !ok {
-		renderEnableError(w, "This sign-in session has expired. Close this page and reconnect from your MCP client.")
+		s.renderEnableMissing(w, r.FormValue("es"), "permissions")
 		return
 	}
 	if !es.acquireStepLock(r.Context()) {
@@ -922,7 +922,7 @@ func (lf *loginFlow) codeDelivery() string {
 func (s *Server) handleEnableStart(w http.ResponseWriter, r *http.Request) {
 	es, esTok, ok := s.lookupEnable(r)
 	if !ok {
-		renderEnableError(w, "This sign-in session has expired. Close this page and reconnect from your MCP client.")
+		s.renderEnableMissing(w, r.FormValue("es"), "start")
 		return
 	}
 	if !es.acquireStepLock(r.Context()) {
@@ -1140,7 +1140,7 @@ func (s *Server) handleEnableStart(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleEnableCode(w http.ResponseWriter, r *http.Request) {
 	es, esTok, ok := s.lookupEnable(r)
 	if !ok {
-		renderEnableError(w, "This sign-in session has expired. Close this page and reconnect from your MCP client.")
+		s.renderEnableMissing(w, r.FormValue("es"), "code")
 		return
 	}
 	if !es.acquireStepLock(r.Context()) {
@@ -1270,7 +1270,7 @@ func (s *Server) handleEnableCode(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleEnablePassword(w http.ResponseWriter, r *http.Request) {
 	es, esTok, ok := s.lookupEnable(r)
 	if !ok {
-		renderEnableError(w, "This sign-in session has expired. Close this page and reconnect from your MCP client.")
+		s.renderEnableMissing(w, r.FormValue("es"), "password")
 		return
 	}
 	if !es.acquireStepLock(r.Context()) {
@@ -1412,6 +1412,7 @@ func (s *Server) finishEnable(w http.ResponseWriter, r *http.Request, es *enable
 	es.step = stepDone
 	s.mu.Lock()
 	delete(s.enables, esTok)
+	s.rememberConsumedEnable(esTok, es.oc.RedirectURI)
 	s.mu.Unlock()
 	s.store.LogToolCall(r.Context(), db.ToolCall{UserID: es.uid, Tool: "connect:success", Status: "ok", Reason: es.qrAuditReason()})
 	// Completing MTProto login is the registration event: persist the
