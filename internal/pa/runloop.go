@@ -385,6 +385,7 @@ func (l *RunLoop) EnqueueRun(ctx context.Context, tx *sql.Tx, req RunRequest) er
 		UpdateID:       req.UpdateID,
 		ConsentVersion: req.ConsentVersion,
 		Now:            l.now(),
+		TraceContext:   newTraceParent(),
 	})
 	if err == nil {
 		markRunQueued(ctx)
@@ -549,6 +550,9 @@ type (
 		ActionsHint string `json:"actions_hint,omitempty"`
 		// Streaming tells the worker it may post drafts (RouteDraft).
 		Streaming bool `json:"streaming,omitempty"`
+		// TraceParent is the job's server-generated traceparent, "" for a
+		// job that has none. Never derived from an inbound header.
+		TraceParent string `json:"trace_parent,omitempty"`
 	}
 	turnRequest struct {
 		ContextTokens int `json:"context_tokens"`
@@ -693,7 +697,7 @@ func (l *RunLoop) serveClaim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Before the response: a fast worker's first turn must find the run.
-	l.timer.claimed(j.ID, j.CreatedAt)
+	l.timer.claimed(j.ID, j.CreatedAt, j.TraceContext)
 	writeJSON(w, http.StatusOK, claimResponse{
 		JobID: j.ID, Attempt: j.Attempts, Token: tok, LeaseUntil: j.LeaseUntil, ToolSet: j.ToolSet, Tools: tools,
 		ActionsHint: l.claimActionsHint(j.Principal, tools),
@@ -701,7 +705,7 @@ func (l *RunLoop) serveClaim(w http.ResponseWriter, r *http.Request) {
 			MaxToolCalls: l.limits.MaxToolCalls, MaxContextTokens: l.limits.MaxContextTokens,
 			MaxToolOutputBytes: jobs.MaxToolOutputBytes, MaxJobCostUSD: l.budget.PerJobUSD,
 		},
-		Fragments: frags, Streaming: l.streaming(),
+		Fragments: frags, Streaming: l.streaming(), TraceParent: j.TraceContext,
 	})
 	l.typing.begin(ref, j.LeaseUntil)
 }

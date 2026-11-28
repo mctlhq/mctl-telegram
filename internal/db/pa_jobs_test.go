@@ -1512,3 +1512,30 @@ func TestPAJobs_FailPAJobHoldsUsageAndEnqueuesOutbox(t *testing.T) {
 		t.Fatalf("outbox kind = %s, want %s", kind, jobs.OutboxRunFailedRateLimit)
 	}
 }
+
+// TestPAJobs_TraceContextStored: the traceparent given at enqueue is read
+// back at claim; a job enqueued without one reads "".
+func TestPAJobs_TraceContextStored(t *testing.T) {
+	s := newTestStore(t)
+	f := newPAFixture(t, s)
+	const tp = "00-0102030405060708090a0b0c0d0e0f10-0102030405060708-01"
+	tx, err := s.DB.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.EnqueuePAJob(context.Background(), tx, jobs.EnqueueRequest{
+		Principal: 1001, ConversationID: "c", UpdateID: 1, ConsentVersion: "pa-data-flow/v1", Now: f.now, TraceContext: tp,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.claim().Job.TraceContext; got != tp {
+		t.Fatalf("trace context = %q, want %q", got, tp)
+	}
+	f.enqueue(1002, "c2")
+	if got := f.claim().Job.TraceContext; got != "" {
+		t.Fatalf("job without context reads %q", got)
+	}
+}

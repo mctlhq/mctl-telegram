@@ -265,6 +265,10 @@ type (
 		ActionsHint string `json:"actions_hint,omitempty"`
 		// Streaming is set by the server when drafts are on.
 		Streaming bool `json:"streaming,omitempty"`
+		// TraceParent is the job's server-generated W3C traceparent. Absent
+		// from an older server; the worker only carries it, it never
+		// trusts or forwards it downstream.
+		TraceParent string `json:"trace_parent,omitempty"`
 	}
 	// paToolRef is where a model-facing tool name is dispatched.
 	paToolRef struct {

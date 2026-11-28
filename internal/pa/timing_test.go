@@ -167,9 +167,9 @@ func TestRunLoop_NoTimingWithoutObserver(t *testing.T) {
 func TestRunTimer_ForgetsOldRuns(t *testing.T) {
 	now := time.Unix(1_000_000, 0)
 	tm := newRunTimer(&phaseRecorder{}, func() time.Time { return now })
-	tm.claimed(1, now)
+	tm.claimed(1, now, "")
 	now = now.Add(timingKeep + time.Second)
-	tm.claimed(2, now)
+	tm.claimed(2, now, "")
 	if n := tm.timed(); n != 1 {
 		t.Fatalf("timed runs = %d, want 1", n)
 	}

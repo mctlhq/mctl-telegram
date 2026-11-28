@@ -190,6 +190,9 @@ type Job struct {
 	// RetryAt is when a backed-off job is due again. It is separate from
 	// HeldUntil, so a backoff never moves a budget hold either way.
 	RetryAt time.Time
+	// TraceContext is the server-generated W3C traceparent of the job, set
+	// at enqueue. Empty for a job created before it existed.
+	TraceContext string
 }
 
 // Ref names one attempt of one job, as a verified pa-job token does. Every
@@ -280,6 +283,8 @@ type EnqueueRequest struct {
 	UpdateID       int64
 	ConsentVersion string
 	Now            time.Time
+	// TraceContext is the job's server-generated traceparent ("" stores none).
+	TraceContext string
 }
 
 // EnqueueOutcome says what EnqueuePAJob did.

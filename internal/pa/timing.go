@@ -58,6 +58,7 @@ const (
 
 type runTiming struct {
 	created, claimed, mark time.Time
+	traceID                string
 	phase                  timingPhase
 	model, tool            time.Duration
 	turns, tools           int
@@ -91,7 +92,7 @@ func newRunTimer(obs PhaseObserver, now func() time.Time) *runTimer {
 }
 
 // claimed starts timing job, created at created, and reports its wait.
-func (t *runTimer) claimed(job int64, created time.Time) {
+func (t *runTimer) claimed(job int64, created time.Time, traceParent string) {
 	if t == nil {
 		return
 	}
@@ -102,7 +103,7 @@ func (t *runTimer) claimed(job int64, created time.Time) {
 			delete(t.runs, id)
 		}
 	}
-	t.runs[job] = &runTiming{created: created, claimed: now}
+	t.runs[job] = &runTiming{created: created, claimed: now, traceID: traceIDOf(traceParent)}
 	t.mu.Unlock()
 	if !created.IsZero() && !now.Before(created) {
 		t.obs.ObservePARunPhase(PhaseQueue, now.Sub(created))
@@ -173,6 +174,9 @@ func (t *runTimer) replied(job int64) {
 	// histogram: a zero or later creation time is unknown, not zero.
 	attrs := []any{"job_id", job, "turns", r.turns, "tool_calls", r.tools,
 		"model_ms", r.model.Milliseconds(), "tool_ms", r.tool.Milliseconds(), "run_ms", run.Milliseconds()}
+	if r.traceID != "" {
+		attrs = append(attrs, "trace_id", r.traceID)
+	}
 	if !r.created.IsZero() && !r.claimed.Before(r.created) {
 		total := now.Sub(r.created)
 		t.obs.ObservePARunPhase(PhaseTotal, total)
