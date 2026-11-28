@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.152.0](https://github.com/mctlhq/mctl-telegram/compare/0.151.0...0.152.0) (2026-11-28)
+
+
+### Features
+
+* **agents:** issue-1430-spike-pa-postgresql-job-queue-polling-cl ([86f9451](https://github.com/mctlhq/mctl-telegram/commit/86f94517e949da55023cc2ba4dabbc3d2d2620a1))
+* **pa:** let the light card switch a wall switch on and off ([d45e086](https://github.com/mctlhq/mctl-telegram/commit/d45e086ce4120f40142ecdd9b9647cd33fa73036))
+* **pa:** let the light card switch a wall switch on and off ([879abe4](https://github.com/mctlhq/mctl-telegram/commit/879abe412392f46f15cb381e621ec5eb8510d1fa))
+
+
+### Bug Fixes
+
+* **oauth:** tell a re-submitted finished sign-in it already completed ([92c5c1e](https://github.com/mctlhq/mctl-telegram/commit/92c5c1ee9d5a3535c0dbbf34df2b8a6e86eecc32))
+* **oauth:** tell a re-submitted finished sign-in it already completed ([d877311](https://github.com/mctlhq/mctl-telegram/commit/d877311d77e675779b74ccf1e5253ef7330f588d))
+* **server:** serve /mcp when the URL carries invisible characters ([844e1de](https://github.com/mctlhq/mctl-telegram/commit/844e1de874a0150140f07db1ade12a6ef10760bd))
+* **server:** serve /mcp when the URL carries invisible characters ([c343fca](https://github.com/mctlhq/mctl-telegram/commit/c343fca125ae7b9fc1ef4648e3b8cc6f116a3b7a))
+
 ## [0.151.0](https://github.com/mctlhq/mctl-telegram/compare/0.150.4...0.151.0) (2026-11-27)
 
 
