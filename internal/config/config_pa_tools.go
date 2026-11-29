@@ -198,10 +198,11 @@ func loadPAKEK(t *PATools, getenv func(string) string) error {
 			return fmt.Errorf("PA tools: PA_KEK_MODE=local needs ENV=preview (or a local tier) and PA_KEK_LOCAL_KEY of 32 bytes: %w", err)
 		}
 	case connection.KEKModeTransit:
-		// The transit KEK needs a Vault token source and an HTTP client, which
-		// are not built yet; preview uses the local KEK (owner decision on
-		// #1318). Refusing here is the fail-closed answer, not a default.
-		return errors.New("PA tools: PA_KEK_MODE=transit is not supported yet; transit is required before production use")
+		// Everything but the HTTP client is checked here; the server's
+		// startup supplies the client and builds the KEK (cmd/server).
+		if _, err := connection.ValidateTransitConfig(kc.Transit); err != nil {
+			return fmt.Errorf("PA tools: PA_KEK_MODE=transit needs PA_KEK_TRANSIT_ADDR (https, or http to a .svc.cluster.local host), PA_KEK_TRANSIT_MOUNT, PA_KEK_TRANSIT_KEY, PA_KEK_TRANSIT_AUTH_MOUNT, PA_KEK_TRANSIT_ROLE and an absolute PA_KEK_TRANSIT_JWT_PATH: %w", err)
+		}
 	case "":
 		return errors.New("PA tools: PA_KEK_MODE is required when a PA server is enabled")
 	default:
