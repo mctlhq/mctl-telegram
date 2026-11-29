@@ -209,8 +209,11 @@
     },
     {
       "name": "telegram_dashboard",
-      "enabled": false,
-      "reason": "Read-only Workspace opener with an embedded MCP App. Keep it out of the shared Portal until the isolated host and resource contract is validated."
+      "enabled": true,
+      "upstream_gates": [
+        "telegram:dialogs:read"
+      ],
+      "reason": "Read-only Workspace opener with an embedded MCP App; takes no arguments and is gated upstream on the caller's telegram:dialogs:read scope. Kept on the shared portal by owner decision (2026-11-29): the portal already exposes it. The dashboard template and action tools stay disabled."
     },
     {
       "name": "list_dashboard_templates",
