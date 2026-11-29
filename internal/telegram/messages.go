@@ -521,7 +521,7 @@ func decodeMessagesRaw(r tg.MessagesMessagesClass, hint *Dialog, users map[int64
 			Text:      msg.Message,
 			Date:      time.Unix(int64(msg.Date), 0).UTC(),
 			MediaInfo: DecodeMediaInfo(msg.Media),
-			Links:     DecodeLinks(msg.Message, msg.Entities),
+			Links:     messageLinks(msg),
 		})
 		rawOut = append(rawOut, msg)
 		if len(out) >= max {

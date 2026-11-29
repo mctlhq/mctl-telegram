@@ -65,3 +65,34 @@ func TestDecodeMessagesRaw_CarriesLinks(t *testing.T) {
 		t.Fatalf("got %#v", out)
 	}
 }
+
+func TestDecodeLinks_EmptyLabel(t *testing.T) {
+	// A link over a zero-width space has nothing visible: the label is empty, never "[empty]".
+	got := DecodeLinks("​", []tg.MessageEntityClass{&tg.MessageEntityTextURL{Offset: 0, Length: 1, URL: "https://ok.example.com/"}})
+	if len(got) != 1 || got[0].Text != "" {
+		t.Fatalf("got %#v", got)
+	}
+}
+
+func TestMessageLinks_NoneFromServiceAccount(t *testing.T) {
+	ents := []tg.MessageEntityClass{&tg.MessageEntityTextURL{Offset: 0, Length: 5, URL: "https://ok.example.com/auth/abc"}}
+	svc := &tg.Message{Message: "login", PeerID: &tg.PeerUser{UserID: telegramServiceUserID}, Entities: ents}
+	if got := messageLinks(svc); got != nil {
+		t.Fatalf("service account: got %#v", got)
+	}
+	other := &tg.Message{Message: "login", PeerID: &tg.PeerUser{UserID: 1001}, Entities: ents}
+	if got := messageLinks(other); len(got) != 1 {
+		t.Fatalf("other sender: got %#v", got)
+	}
+}
+
+func TestDecodeGlobalSearchMessages_CarriesLinks(t *testing.T) {
+	r := &tg.MessagesMessages{Messages: []tg.MessageClass{&tg.Message{
+		ID: 8, Message: "Go developer @ Acme", Date: 1, PeerID: &tg.PeerUser{UserID: 1001},
+		Entities: []tg.MessageEntityClass{&tg.MessageEntityTextURL{Offset: 0, Length: 12, URL: "https://jobs.example.com/v/2#x"}},
+	}}}
+	out := decodeGlobalSearchMessages(r, nil, nil, 10, false)
+	if len(out) != 1 || !reflect.DeepEqual(out[0].Links, []Link{{Text: "Go developer", URL: "https://jobs.example.com/v/2"}}) {
+		t.Fatalf("got %#v", out)
+	}
+}
