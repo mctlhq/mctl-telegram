@@ -1,7 +1,8 @@
 # Connect audience counters
 
-Status: Proposed. Nothing in this document is built. The disclosure it relies
-on is the "Audience statistics" section of `internal/web/privacy.html`.
+Status: Collection and retention are implemented. The report described under
+"Reading" is not. The disclosure is the "Audience statistics" section of
+`internal/web/privacy.html`.
 
 ## Problem
 
@@ -88,7 +89,8 @@ write errors is incomplete, not low.
 
 ## Retention
 
-Rows older than 25 months are deleted by the existing retention sweep.
+The current month and the 24 before it are kept. A daily sweeper deletes older
+rows.
 Account deletion does not touch the table because nothing links a row to an
 account.
 
@@ -122,9 +124,10 @@ every restart; it is not proposed. The privacy page states this risk.
 
 Each test must be shown to fail with the behaviour removed.
 
-## Open questions
+## Decisions
 
-- Whether the canary reaches `mintAuthCode`. If it does, it needs an explicit
-  exclusion keyed on configuration, not on a header it sends.
-- Whether the browser's own `/telegram/connect` flow should count together
-  with external MCP clients, as proposed here, or not at all.
+- Accounts listed in `CANARY_TELEGRAM_IDS` and the demo reviewer account are
+  not counted, whichever path their sign-in takes.
+- The browser's own `/telegram/connect` flow counts together with external MCP
+  clients.
+- `connect_audience_epoch` records when collection began.
