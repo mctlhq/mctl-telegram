@@ -75,3 +75,37 @@ func testConnectAudience(t *testing.T, s *Store) {
 		t.Fatalf("rows after sweep = %q, want %q", got, want)
 	}
 }
+
+// The epoch is what lets a report call an earlier month not collected rather
+// than zero, so a later migration must not move it.
+func TestConnectAudienceEpochIsStampedOnce(t *testing.T) {
+	t.Run("sqlite", func(t *testing.T) { testConnectAudienceEpoch(t, newTestStore(t)) })
+	t.Run("postgres", func(t *testing.T) { testConnectAudienceEpoch(t, newFreshSchemaPostgresStore(t)) })
+}
+
+func testConnectAudienceEpoch(t *testing.T, s *Store) {
+	ctx := context.Background()
+	epoch := func() (rows int, at time.Time) {
+		t.Helper()
+		if err := s.DB.QueryRow(`SELECT COUNT(*) FROM connect_audience_epoch`).Scan(&rows); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.DB.QueryRow(`SELECT enabled_at FROM connect_audience_epoch WHERE id = 1`).Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		return rows, at
+	}
+	if rows, _ := epoch(); rows != 1 {
+		t.Fatalf("rows after the first migration = %d, want 1", rows)
+	}
+	first := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	if _, err := s.DB.Exec(`UPDATE connect_audience_epoch SET enabled_at = $1`, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(ctx, s.DB); err != nil {
+		t.Fatal(err)
+	}
+	if rows, at := epoch(); rows != 1 || !at.Equal(first) {
+		t.Fatalf("after a second migration rows=%d enabled_at=%s, want 1 and %s", rows, at, first)
+	}
+}
