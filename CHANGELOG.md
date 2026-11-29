@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.154.0](https://github.com/mctlhq/mctl-telegram/compare/0.153.0...0.154.0) (2026-11-29)
+
+
+### Features
+
+* **pa:** tell the model to pass alice device ids, not names ([fea8995](https://github.com/mctlhq/mctl-telegram/commit/fea899566cf74463c76f67c75ea8bc0fda0f7434))
+
+
+### Bug Fixes
+
+* **telegram:** take a missing access hash from the dialog list ([a13d64d](https://github.com/mctlhq/mctl-telegram/commit/a13d64d1e5f45b813953d08d94efa0da3a409ac4))
+* **telegram:** take a missing access hash from the dialog list ([78d1c92](https://github.com/mctlhq/mctl-telegram/commit/78d1c92c6be328e699dbab38e40ae88c9fcfaf95)), closes [#1536](https://github.com/mctlhq/mctl-telegram/issues/1536)
+
 ## [0.153.0](https://github.com/mctlhq/mctl-telegram/compare/0.152.1...0.153.0) (2026-11-29)
 
 
