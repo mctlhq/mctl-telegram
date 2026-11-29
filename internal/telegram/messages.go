@@ -621,8 +621,13 @@ func GetMessages(ctx context.Context, c *telegram.Client, peerSpec string, limit
 // without a second Telegram API round-trip. GetMessages is a thin wrapper
 // that discards the raw slice.
 func GetMessagesRaw(ctx context.Context, c *telegram.Client, peerSpec string, limit int, beforeID int, cache *PeerCache, userID int64, bc BroadcastContent) ([]Message, []*tg.Message, int, *Sponsored, error) {
+	// getMessagesWith scans the dialog list before it resolves, so the
+	// resolution here does not read it again.
 	resolve := func(ctx context.Context) (tg.InputPeerClass, error) {
-		return ResolvePeerCached(ctx, c, peerSpec, cache, userID)
+		direct := func(ctx context.Context) (tg.InputPeerClass, error) {
+			return ResolvePeer(ctx, c, peerSpec)
+		}
+		return resolvePeerCachedWith(ctx, nil, direct, peerSpec, cache, userID)
 	}
 	var reResolve func(context.Context) (tg.InputPeerClass, error)
 	if cache != nil {
