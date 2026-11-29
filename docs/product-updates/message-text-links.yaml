@@ -14,7 +14,7 @@ delivery: docs_only
 high_value: false
 tools: [get_messages, get_unread_messages, search_messages]
 evidence:
-  from: 0.155.0
+  from: 0.155.1
   changes:
     - {tool: get_messages, change: schema}
     - {tool: get_messages, change: schema, profile: core-readonly}
