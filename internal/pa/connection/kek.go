@@ -63,9 +63,12 @@ func LoadKEKConfig(getenv func(string) string) (KEKConfig, error) {
 		Mode:        strings.TrimSpace(getenv("PA_KEK_MODE")),
 		Environment: strings.TrimSpace(getenv("ENV")),
 		Transit: TransitConfig{
-			Address: strings.TrimSpace(getenv("PA_KEK_TRANSIT_ADDR")),
-			Mount:   strings.TrimSpace(getenv("PA_KEK_TRANSIT_MOUNT")),
-			KeyName: strings.TrimSpace(getenv("PA_KEK_TRANSIT_KEY")),
+			Address:   strings.TrimSpace(getenv("PA_KEK_TRANSIT_ADDR")),
+			Mount:     strings.TrimSpace(getenv("PA_KEK_TRANSIT_MOUNT")),
+			KeyName:   strings.TrimSpace(getenv("PA_KEK_TRANSIT_KEY")),
+			AuthMount: strings.TrimSpace(getenv("PA_KEK_TRANSIT_AUTH_MOUNT")),
+			Role:      strings.TrimSpace(getenv("PA_KEK_TRANSIT_ROLE")),
+			JWTPath:   strings.TrimSpace(getenv("PA_KEK_TRANSIT_JWT_PATH")),
 		},
 	}
 	if v := getenv("PA_KEK_LOCAL_KEY"); v != "" {
@@ -179,20 +182,55 @@ type TokenSource func(ctx context.Context) (string, error)
 
 // TransitConfig configures TransitKEK.
 type TransitConfig struct {
-	// Address is the Vault base URL. https only.
+	// Address is the Vault base URL: https, or plain http to an in-cluster
+	// Service (a host ending in .svc.cluster.local). The plain-http case is
+	// the accepted F15 residual of the threat model (T3): the platform Vault
+	// listener runs with tls_disable, and every in-cluster Vault client
+	// (External Secrets included) already uses it. Any other http host is
+	// refused.
 	Address string
 	// Mount is the transit secrets engine mount path, e.g. "transit".
 	Mount string
 	// KeyName is the transit key, which must be non-exportable.
 	KeyName string
-	// Token supplies the Vault token. Required.
+	// Token supplies the Vault token. When it is nil, NewTransitKEK builds a
+	// Kubernetes-auth token source from AuthMount, Role and JWTPath, and all
+	// three are then required.
 	Token TokenSource
+	// AuthMount is the Vault Kubernetes auth mount, e.g. "kubernetes".
+	AuthMount string
+	// Role is the Vault Kubernetes auth role bound to the service account.
+	Role string
+	// JWTPath is the projected service account token file. It is read on
+	// every login, because the kubelet rotates it.
+	JWTPath string
 	// HTTPClient is used for every call. Required: Vault is an in-cluster
 	// service, not a catalog server, so the T9 egress client (which refuses
 	// private addresses) does not fit it, and this package builds no client
 	// of its own (internal/pa egress guard). The caller supplies one with
 	// the Vault CA, no proxy, no redirects and a timeout.
 	HTTPClient *http.Client
+}
+
+// inClusterVaultSuffix is the only host suffix a plain-http Vault address
+// may have.
+const inClusterVaultSuffix = ".svc.cluster.local"
+
+// transitAddressAllowed reports whether u may be used as the Vault address:
+// https anywhere, http only to an in-cluster Service.
+func transitAddressAllowed(u *url.URL) bool {
+	if u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") != "" {
+		return false
+	}
+	switch u.Scheme {
+	case "https":
+		return true
+	case "http":
+		host := strings.ToLower(u.Hostname())
+		return strings.HasSuffix(host, inClusterVaultSuffix) && len(host) > len(inClusterVaultSuffix)
+	default:
+		return false
+	}
 }
 
 var transitPathPart = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}(/[A-Za-z0-9][A-Za-z0-9_.-]{0,127})*$`)
@@ -205,6 +243,9 @@ type TransitKEK struct {
 	key    string
 	token  TokenSource
 	client *http.Client
+	// invalidate drops a cached Vault token after Vault refuses it, so the
+	// next call logs in again. Nil for a caller-supplied token source.
+	invalidate func()
 }
 
 // maxVaultBody caps a Vault response body.
@@ -212,27 +253,42 @@ const maxVaultBody = 64 << 10
 
 // NewTransitKEK validates c and builds a TransitKEK. It makes no call.
 func NewTransitKEK(c TransitConfig) (*TransitKEK, error) {
+	u, err := ValidateTransitConfig(c)
+	if err != nil {
+		return nil, err
+	}
+	if c.HTTPClient == nil {
+		return nil, fmt.Errorf("%w: transit HTTP client is required", ErrKEKConfig)
+	}
+	base := strings.TrimRight(u.String(), "/")
+	k := &TransitKEK{base: base, mount: c.Mount, key: c.KeyName, token: c.Token, client: c.HTTPClient}
+	if k.token == nil {
+		ka := &kubernetesAuth{base: base, mount: c.AuthMount, role: c.Role, jwtPath: c.JWTPath, client: c.HTTPClient}
+		k.token, k.invalidate = ka.Token, ka.Invalidate
+	}
+	return k, nil
+}
+
+// ValidateTransitConfig checks everything in c that NewTransitKEK checks
+// except the HTTP client, which only the server's startup supplies. It makes
+// no call and reads no file.
+func ValidateTransitConfig(c TransitConfig) (*url.URL, error) {
 	u, err := url.Parse(c.Address)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return nil, fmt.Errorf("%w: transit address must be an https URL", ErrKEKConfig)
+	if err != nil || !transitAddressAllowed(u) {
+		return nil, fmt.Errorf("%w: transit address must be an https URL or http to a .svc.cluster.local host", ErrKEKConfig)
 	}
 	if !transitPathPart.MatchString(c.Mount) || !transitPathPart.MatchString(c.KeyName) || strings.Contains(c.KeyName, "/") {
 		return nil, fmt.Errorf("%w: transit mount and key name are required", ErrKEKConfig)
 	}
 	if c.Token == nil {
-		return nil, fmt.Errorf("%w: transit token source is required", ErrKEKConfig)
+		if !transitPathPart.MatchString(c.AuthMount) || c.Role == "" || !transitPathPart.MatchString(c.Role) || strings.Contains(c.Role, "/") {
+			return nil, fmt.Errorf("%w: transit Kubernetes auth mount and role are required", ErrKEKConfig)
+		}
+		if c.JWTPath == "" || !strings.HasPrefix(c.JWTPath, "/") {
+			return nil, fmt.Errorf("%w: transit service account token path must be absolute", ErrKEKConfig)
+		}
 	}
-	if c.HTTPClient == nil {
-		return nil, fmt.Errorf("%w: transit HTTP client is required", ErrKEKConfig)
-	}
-	client := c.HTTPClient
-	return &TransitKEK{
-		base:   strings.TrimRight(u.String(), "/"),
-		mount:  c.Mount,
-		key:    c.KeyName,
-		token:  c.Token,
-		client: client,
-	}, nil
+	return u, nil
 }
 
 func (k *TransitKEK) ID() string { return "transit:" + k.mount + "/" + k.key }
@@ -294,6 +350,11 @@ func (k *TransitKEK) call(ctx context.Context, op string, body map[string]string
 		return fmt.Errorf("pa connection: transit %s: unreadable response", op)
 	}
 	if resp.StatusCode != http.StatusOK {
+		// A refused token (expired, revoked) is dropped so the next call
+		// logs in again; this call still fails.
+		if resp.StatusCode == http.StatusForbidden && k.invalidate != nil {
+			k.invalidate()
+		}
 		// The body may echo request material; it is never included.
 		return fmt.Errorf("pa connection: transit %s: status %d", op, resp.StatusCode)
 	}

@@ -138,7 +138,7 @@ func buildPATools(ctx context.Context, cfg *config.Config, tools *config.PATools
 	if err := connection.CheckScopeConfig(); err != nil {
 		return nil, fmt.Errorf("pa tools: %w", err)
 	}
-	kek, err := connection.NewKEK(tools.KEK)
+	kek, err := connection.NewKEK(paKEKConfig(tools.KEK))
 	if err != nil {
 		return nil, fmt.Errorf("pa tools: KEK: %w", err)
 	}

@@ -137,7 +137,7 @@ func TestLoadPATools_FailClosed(t *testing.T) {
 		{"alice enabled", map[string]string{"PA_SERVER_ALICE_ENABLED": "true"}, "PA_SERVER_ALICE_ENABLED"},
 		{"no kek mode", map[string]string{"PA_KEK_MODE": ""}, "PA_KEK_MODE"},
 		{"unknown kek mode", map[string]string{"PA_KEK_MODE": secretish}, "PA_KEK_MODE"},
-		{"transit kek", map[string]string{"PA_KEK_MODE": "transit"}, "transit"},
+		{"transit kek without its settings", map[string]string{"PA_KEK_MODE": "transit"}, "PA_KEK_TRANSIT_ADDR"},
 		{"local kek outside preview", map[string]string{"ENV": ""}, "PA_KEK_MODE=local"},
 		{"local kek short", map[string]string{"PA_KEK_LOCAL_KEY": base64.StdEncoding.EncodeToString([]byte(secretish))}, "PA_KEK_LOCAL_KEY"},
 		{"local kek not base64", map[string]string{"PA_KEK_LOCAL_KEY": secretish + "!!"}, "PA_KEK_LOCAL_KEY"},
@@ -228,5 +228,47 @@ func TestLoadPATools_RevocationOptional(t *testing.T) {
 	got, err := LoadPATools(paToolsConfig(), getenvFrom(env))
 	if err != nil || got.Servers[connection.ServerTG].RevocationEndpoint != "" {
 		t.Fatalf("without revocation endpoint: %+v, %v", got, err)
+	}
+}
+
+// A transit KEK loads in production (ENV unset) when its Vault address,
+// transit key and Kubernetes auth settings are all present, and the server
+// then supplies the HTTP client. An http address loads only for an
+// in-cluster Service host.
+func TestLoadPATools_TransitKEK(t *testing.T) {
+	transit := func() map[string]string {
+		env := paToolsEnv()
+		delete(env, "PA_KEK_LOCAL_KEY")
+		env["ENV"] = ""
+		env["PA_KEK_MODE"] = "transit"
+		env["PA_KEK_TRANSIT_ADDR"] = "http://vault.vault.svc.cluster.local:8200"
+		env["PA_KEK_TRANSIT_MOUNT"] = "transit"
+		env["PA_KEK_TRANSIT_KEY"] = "pa-connections"
+		env["PA_KEK_TRANSIT_AUTH_MOUNT"] = "kubernetes"
+		env["PA_KEK_TRANSIT_ROLE"] = "pa-telegram"
+		env["PA_KEK_TRANSIT_JWT_PATH"] = "/var/run/secrets/vault/token"
+		return env
+	}
+	got, err := LoadPATools(paToolsConfig(), getenvFrom(transit()))
+	if err != nil {
+		t.Fatalf("LoadPATools: %v", err)
+	}
+	if got.KEK.Mode != connection.KEKModeTransit || got.KEK.Transit.Role != "pa-telegram" || got.KEK.Transit.HTTPClient != nil {
+		t.Fatalf("KEK = %+v", got.KEK)
+	}
+	for name, set := range map[string]map[string]string{
+		"http outside the cluster": {"PA_KEK_TRANSIT_ADDR": "http://vault.example:8200"},
+		"no role":                  {"PA_KEK_TRANSIT_ROLE": ""},
+		"no auth mount":            {"PA_KEK_TRANSIT_AUTH_MOUNT": ""},
+		"relative token path":      {"PA_KEK_TRANSIT_JWT_PATH": "token"},
+		"no key":                   {"PA_KEK_TRANSIT_KEY": ""},
+	} {
+		env := transit()
+		for k, v := range set {
+			env[k] = v
+		}
+		if _, err := LoadPATools(paToolsConfig(), getenvFrom(env)); err == nil || !strings.Contains(err.Error(), "PA_KEK_MODE=transit") {
+			t.Errorf("%s: err %v, want a transit refusal", name, err)
+		}
 	}
 }
