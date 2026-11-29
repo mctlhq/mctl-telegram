@@ -1,7 +1,7 @@
 # Connect audience counters
 
-Status: Collection and retention are implemented. The report described under
-"Reading" is not. The disclosure is the "Audience statistics" section of
+Status: Implemented, including the report described under "Reading"
+(`get_connect_audience_report`). The disclosure is the "Audience statistics" section of
 `internal/web/privacy.html`.
 
 ## Problem

@@ -1444,6 +1444,54 @@ type acquisitionReportResult struct {
 	Buckets []db.AcquisitionBucket `json:"buckets"`
 }
 
+// toolGetConnectAudienceReport is the admin-only monthly report of completed
+// sign-ins by country and by browser language.
+func (s *Server) toolGetConnectAudienceReport() (mcplib.Tool, mcpserver.ToolHandlerFunc) {
+	tool := mcplib.NewTool("get_connect_audience_report",
+		mcplib.WithTitleAnnotation("Sign-in audience report"),
+		mcplib.WithReadOnlyHintAnnotation(true),
+		mcplib.WithDestructiveHintAnnotation(false),
+		mcplib.WithOpenWorldHintAnnotation(false),
+		outputSchema[connectAudienceReportResult](),
+		mcplib.WithDescription(`Admin only (requires the admin:users or admin:users:read scope). Monthly counts of completed browser sign-ins by country and, separately, by preferred browser language. The counts are aggregates: no account, client or time of a sign-in is stored.
+
+Inputs:
+  months — int, optional, default 3, 1..25. Calendar months (UTC) ending with the current one.
+
+Output: JSON {unit, suppressed_below, collection_started_at, months: [{month, status, partial, country: [{value, count}], language: [{value, count}]}]}. The unit is a completed sign-in, not a person: reconnecting counts again. Country is an ISO 3166-1 code and language an ISO 639-1 code, or "other" or "unknown". Counts below suppressed_below are merged into one "suppressed" entry. status is "collected", or "not_collected" for a month before collection began (country and language are null; this is not zero). partial marks the month collection began in and the running month. Sign-ins of the monitoring and demo accounts, and requests carrying Global Privacy Control, are not counted. A month with failed counter writes is incomplete.`),
+		mcplib.WithNumber("months",
+			mcplib.Description("Calendar months to return, ending with the current one (default 3, max 25).")),
+	)
+	handler := func(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
+		startedAt := time.Now()
+		id := auth.From(ctx)
+		if err := requireAnyScope(id, "admin:users", "admin:users:read"); err != nil {
+			return mcplib.NewToolResultError(err.Error()), nil
+		}
+		report, err := s.Store.ConnectAudienceReport(ctx, time.Now(), intArg(req.GetArguments(), "months", 3))
+		s.audit(ctx, id, "get_connect_audience_report", "", err, startedAt)
+		if err != nil {
+			return s.storeErr(ctx, "get_connect_audience_report", err), nil
+		}
+		return jsonResult(connectAudienceReportResult{
+			Unit:                "completed sign-ins",
+			SuppressedBelow:     db.ConnectAudienceSuppressionThreshold,
+			CollectionStartedAt: report.CollectionStartedAt.Format(time.RFC3339),
+			Months:              report.Months,
+		})
+	}
+	return tool, handler
+}
+
+// connectAudienceReportResult is the success payload of
+// get_connect_audience_report.
+type connectAudienceReportResult struct {
+	Unit                string             `json:"unit"`
+	SuppressedBelow     int                `json:"suppressed_below"`
+	CollectionStartedAt string             `json:"collection_started_at"`
+	Months              []db.AudienceMonth `json:"months"`
+}
+
 // toolSetAccess grants or revokes the client tier for a Telegram user.
 func (s *Server) toolSetAccess() (mcplib.Tool, mcpserver.ToolHandlerFunc) {
 	tool := mcplib.NewTool("set_telegram_access",
