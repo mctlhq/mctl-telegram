@@ -153,8 +153,14 @@ type RunLoopConfig struct {
 	// Typing shows "typing..." in the principal's chat while a run is in
 	// progress (typing.go). Optional; nil shows nothing.
 	Typing TypingSender
-	// Phases records where a run's time goes (timing.go). Optional.
+	// Phases records where a run's time goes (timing.go). Optional. When it
+	// also implements RunObserver it records unanswered runs and the
+	// completeness of each terminal observation.
 	Phases PhaseObserver
+	// Tracing decides the sampled flag of each new job's correlation
+	// context (trace.go). The zero value samples nothing; the context
+	// itself is always generated.
+	Tracing TracingConfig
 	// Cards builds an approval card when its outbox row is sent (card.go).
 	// Optional: without it such a row cannot be built and fails.
 	Cards CardRenderer
@@ -218,6 +224,8 @@ type RunLoop struct {
 	allowed     PrincipalAllowlist
 	typing      *typingTracker
 	timer       *runTimer
+	phases      PhaseObserver
+	tracing     TracingConfig
 	cards       CardRenderer
 	drafts      DraftSender
 	photos      PhotoFetcher
@@ -300,7 +308,7 @@ func NewRunLoop(cfg RunLoopConfig) (*RunLoop, error) {
 		sender: cfg.Sender, tools: cfg.Tools, limits: cfg.Limits, budget: cfg.Budget, lease: lease, now: now,
 		readTools: read, modelTools: modelTools, metrics: cfg.Metrics, cbCount: cfg.CallbackMetrics, failMetrics: cfg.FailureMetrics,
 		admins:  uniquePositiveIDs(cfg.Admins),
-		allowed: cfg.Allowed, typing: newTypingTracker(cfg.Typing, now), timer: newRunTimer(cfg.Phases, now),
+		allowed: cfg.Allowed, typing: newTypingTracker(cfg.Typing, now), timer: newRunTimer(cfg.Phases, now), phases: cfg.Phases, tracing: cfg.Tracing,
 		cards: cfg.Cards, approveTools: approve, actionsHint: cfg.ActionsHint,
 		drafts: cfg.Drafts, photos: cfg.Photos, getenv: getenv, limiter: newDraftLimiter(),
 	}
@@ -385,6 +393,9 @@ func (l *RunLoop) EnqueueRun(ctx context.Context, tx *sql.Tx, req RunRequest) er
 		UpdateID:       req.UpdateID,
 		ConsentVersion: req.ConsentVersion,
 		Now:            l.now(),
+		// Generated here, never read from the request, and stored in the
+		// job's own transaction.
+		TraceContext: newRunContext(l.tracing.sampled()),
 	})
 	if err == nil {
 		markRunQueued(ctx)
@@ -549,6 +560,11 @@ type (
 		ActionsHint string `json:"actions_hint,omitempty"`
 		// Streaming tells the worker it may post drafts (RouteDraft).
 		Streaming bool `json:"streaming,omitempty"`
+		// TraceParent is the attempt-scoped W3C traceparent of this
+		// claim: the job's trace id and flags with a span id derived from
+		// the attempt. Absent for a job with no stored context. The
+		// stored root context is never returned.
+		TraceParent string `json:"trace_parent,omitempty"`
 	}
 	turnRequest struct {
 		ContextTokens int `json:"context_tokens"`
@@ -618,12 +634,8 @@ func (l *RunLoop) serveClaim(w http.ResponseWriter, r *http.Request) {
 	// Committed to the outbox with the state change; owed whether or not
 	// the claim succeeded.
 	principals := make([]int64, 0, len(res.Notices)+1)
-	expired := 0
 	for _, n := range res.Notices {
 		principals = append(principals, n.Principal)
-		if n.Kind == jobs.NoticeRunFailed {
-			expired++
-		}
 	}
 	if err == nil && res.Outcome == jobs.ClaimHeld && res.Notify {
 		principals = append(principals, res.Job.Principal)
@@ -632,8 +644,13 @@ func (l *RunLoop) serveClaim(w http.ResponseWriter, r *http.Request) {
 	// and the token it carries must reach the worker whatever Telegram
 	// does.
 	defer l.deliverAfter(ctx, principals...)
-	for range expired {
-		l.recordFailure(ctx, jobs.FailureLeaseExpired)
+	for _, n := range res.Notices {
+		if n.Kind == jobs.NoticeRunFailed {
+			// Only the call whose conditional update expired the row
+			// records it.
+			l.timer.ended(n.JobID, UnansweredLeaseExpired, &n.TraceContext)
+			l.recordFailure(ctx, jobs.FailureLeaseExpired, n.JobID, n.TraceContext)
+		}
 	}
 	if err != nil {
 		stop(w, err)
@@ -667,7 +684,7 @@ func (l *RunLoop) serveClaim(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, convo.ErrUnmarked) || errors.Is(err, convo.ErrUnreadable) || errors.Is(err, convo.ErrNotFound):
 			mode = jobs.ReleaseCancel
 		}
-		l.release(ctx, ref, mode, now)
+		l.release(ctx, ref, mode, now, j.TraceContext)
 		stop(w, err)
 		return
 	}
@@ -677,7 +694,7 @@ func (l *RunLoop) serveClaim(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// build admitted only pinned reads, so this is a server bug; it
 		// recurs on every attempt.
-		l.release(ctx, ref, jobs.ReleaseCancel, now)
+		l.release(ctx, ref, jobs.ReleaseCancel, now, j.TraceContext)
 		stop(w, err)
 		return
 	}
@@ -688,12 +705,16 @@ func (l *RunLoop) serveClaim(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// A signer outage is the server's fault, not the job's: it counts
 		// no failure (as the managed pool's ReleaseUnissued).
-		l.release(ctx, ref, jobs.ReleaseRetry, now)
+		l.release(ctx, ref, jobs.ReleaseRetry, now, j.TraceContext)
 		stop(w, err)
 		return
 	}
 	// Before the response: a fast worker's first turn must find the run.
-	l.timer.claimed(j.ID, j.CreatedAt)
+	l.timer.claimed(j.ID, j.CreatedAt, j.TraceContext)
+	var traceParent string
+	if tc, ok := parseRunContext(j.TraceContext); ok {
+		traceParent = tc.attemptParent(j.Attempts)
+	}
 	writeJSON(w, http.StatusOK, claimResponse{
 		JobID: j.ID, Attempt: j.Attempts, Token: tok, LeaseUntil: j.LeaseUntil, ToolSet: j.ToolSet, Tools: tools,
 		ActionsHint: l.claimActionsHint(j.Principal, tools),
@@ -701,7 +722,7 @@ func (l *RunLoop) serveClaim(w http.ResponseWriter, r *http.Request) {
 			MaxToolCalls: l.limits.MaxToolCalls, MaxContextTokens: l.limits.MaxContextTokens,
 			MaxToolOutputBytes: jobs.MaxToolOutputBytes, MaxJobCostUSD: l.budget.PerJobUSD,
 		},
-		Fragments: frags, Streaming: l.streaming(),
+		Fragments: frags, Streaming: l.streaming(), TraceParent: traceParent,
 	})
 	l.typing.begin(ref, j.LeaseUntil)
 }
@@ -912,9 +933,9 @@ func (l *RunLoop) serveReply(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]bool{"abandoned": true})
 		l.typing.stop(ref.JobID)
-		l.timer.drop(ref.JobID)
+		l.timer.ended(ref.JobID, UnansweredFailed, &j.TraceContext)
 		l.deliverAfter(r.Context(), j.Principal)
-		l.recordFailure(r.Context(), reason)
+		l.recordFailure(r.Context(), reason, ref.JobID, j.TraceContext)
 		return
 	}
 	if !overflow && (strings.TrimSpace(req.Text) == "" || (req.CostUSD != nil && !(*req.CostUSD >= 0))) {
@@ -989,7 +1010,7 @@ func (l *RunLoop) serveReply(w http.ResponseWriter, r *http.Request) {
 	// transaction and never holds up the worker. A failed send leaves the
 	// row due again; the worker's part is done either way.
 	writeJSON(w, http.StatusOK, map[string]bool{"queued": true})
-	l.timer.replied(ref.JobID)
+	l.timer.replied(ref.JobID, j.TraceContext)
 	l.deliverAfter(ctx, j.Principal)
 }
 
@@ -1064,19 +1085,27 @@ func (l *RunLoop) serveDraft(w http.ResponseWriter, r *http.Request) {
 
 // release undoes a claim whose token was never handed out and sends the
 // notice it may owe.
-func (l *RunLoop) release(ctx context.Context, ref jobs.Ref, mode jobs.ReleaseMode, now time.Time) {
+func (l *RunLoop) release(ctx context.Context, ref jobs.Ref, mode jobs.ReleaseMode, now time.Time, trace string) {
 	l.typing.stop(ref.JobID)
-	l.timer.drop(ref.JobID)
 	n, err := l.store.ReleasePAClaim(ctx, ref, mode, now)
 	if err != nil {
+		l.timer.fenced(ref.JobID)
 		slog.Warn("pa claim not released", "job_id", ref.JobID, "err", err)
 		return
 	}
-	if n != nil {
-		l.deliverAfter(ctx, n.Principal)
-		if n.Kind == jobs.NoticeRunFailed {
-			l.recordFailure(ctx, jobs.FailureClaimFailed)
-		}
+	if n == nil {
+		// Back to the queue (or superseded): not a terminal outcome.
+		l.timer.fenced(ref.JobID)
+		return
+	}
+	outcome := UnansweredFailed
+	if mode == jobs.ReleaseCancel {
+		outcome = UnansweredCancelled
+	}
+	l.timer.ended(ref.JobID, outcome, &trace)
+	l.deliverAfter(ctx, n.Principal)
+	if n.Kind == jobs.NoticeRunFailed {
+		l.recordFailure(ctx, jobs.FailureClaimFailed, ref.JobID, trace)
 	}
 }
 
@@ -1245,7 +1274,7 @@ func (l *RunLoop) AdmitToolCall(ctx context.Context, job PAJob, server, tool str
 	l.droppedNotice(ctx, job.ref, err)
 	if err != nil {
 		l.typing.stop(job.ref.JobID)
-		l.timer.drop(job.ref.JobID)
+		l.endRun(job.ref, err)
 		return Policy{}, err
 	}
 	l.typing.touch(job.ref.JobID)
@@ -1270,7 +1299,7 @@ func (l *RunLoop) StillRunning(ctx context.Context, job PAJob) error {
 	l.droppedNotice(ctx, job.ref, err)
 	if err != nil {
 		l.typing.stop(job.ref.JobID)
-		l.timer.drop(job.ref.JobID)
+		l.endRun(job.ref, err)
 	} else {
 		l.typing.touch(job.ref.JobID)
 		l.timer.toolEnd(job.ref.JobID)
@@ -1307,13 +1336,26 @@ func policyFromJob(j jobs.Job, ref jobs.Ref) (Policy, error) {
 	return ec.Policy(), nil
 }
 
+// endRun settles the local timing of a run a step could not continue. Only
+// the call whose gate cancelled the job (jobs.ErrGone: the store returns it
+// to that call alone) records a terminal observation; any other refusal
+// (stale attempt, cap, unreadable) is a request that lost, or a run that is
+// still going, and records none.
+func (l *RunLoop) endRun(ref jobs.Ref, err error) {
+	if errors.Is(err, jobs.ErrGone) {
+		l.timer.ended(ref.JobID, UnansweredCancelled, nil)
+		return
+	}
+	l.timer.fenced(ref.JobID)
+}
+
 // stopRun is stop for a step that ran the gate: a job cancelled because its
 // conversation expired mid-run, or its principal was disabled or taken off
 // the allowlist, owes the principal a notice.
 func (l *RunLoop) stopRun(ctx context.Context, w http.ResponseWriter, ref jobs.Ref, err error) {
 	l.typing.stop(ref.JobID)
-	l.timer.drop(ref.JobID)
 	l.droppedNotice(ctx, ref, err)
+	l.endRun(ref, err)
 	stop(w, err)
 }
 
@@ -1323,6 +1365,11 @@ func (l *RunLoop) stopRun(ctx context.Context, w http.ResponseWriter, ref jobs.R
 // errors only to the call that cancelled, so it is sent once.
 func (l *RunLoop) droppedNotice(ctx context.Context, ref jobs.Ref, err error) {
 	if _, owed := jobs.NoticeFor(err); owed {
+		attrs := []any{"job_id", ref.JobID}
+		if id := l.timer.traceID(ref.JobID); id != "" {
+			attrs = append(attrs, "trace_id", id)
+		}
+		slog.Info("pa run dropped", attrs...)
 		// The store wrote the notice with the cancellation.
 		l.deliverAfter(ctx, ref.Principal)
 	}
@@ -1340,10 +1387,15 @@ func uniquePositiveIDs(ids []int64) []int64 {
 
 // recordFailure counts reason and notifies configured TG_LOGIN_ADMINS directly
 // through the PA bot using fixed server templates (never prompt/body text).
-func (l *RunLoop) recordFailure(ctx context.Context, reason jobs.FailureReason) {
+func (l *RunLoop) recordFailure(ctx context.Context, reason jobs.FailureReason, jobID int64, trace string) {
 	if !reason.Valid() {
 		reason = jobs.FailureAbandoned
 	}
+	attrs := []any{"reason", string(reason), "job_id", jobID}
+	if id := traceIDOf(trace); id != "" {
+		attrs = append(attrs, "trace_id", id)
+	}
+	slog.Info("pa run failed", attrs...)
 	if l.failMetrics != nil {
 		l.failMetrics.CountPAJobFailure(string(reason))
 	}
@@ -1358,7 +1410,7 @@ func (l *RunLoop) recordFailure(ctx context.Context, reason jobs.FailureReason) 
 		defer cancel()
 		for _, adminID := range l.admins {
 			if err := l.sender.SendFrom(actx, adminID, msg, nil, 0, nil); err != nil {
-				slog.Warn("pa operator alert failed", "admin", adminID, "reason", string(reason), "err", err)
+				slog.Warn("pa operator alert failed", "admin", adminID, "reason", string(reason), "job_id", jobID, "err", err)
 			}
 		}
 	}()

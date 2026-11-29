@@ -57,7 +57,7 @@ func openAIClientFromEnv() (*agentworker.OpenAIClient, agentworker.Prices, error
 // paWorkerFromEnv builds the PA worker. The PA mode runs the model
 // in-process with no tools, so it needs the openai runner; the claude
 // runner's subprocess and MCP tool surface are not part of it.
-func paWorkerFromEnv(runnerName, poolToken string) (*agentworker.PAWorker, error) {
+func paWorkerFromEnv(runnerName, poolToken string, stages agentworker.PAStageObserver) (*agentworker.PAWorker, error) {
 	if runnerName != "openai" {
 		return nil, fmt.Errorf("AGENT_WORKER_PA requires AGENT_RUNNER=openai, got %q", runnerName)
 	}
@@ -92,7 +92,7 @@ func paWorkerFromEnv(runnerName, poolToken string) (*agentworker.PAWorker, error
 	}
 	return &agentworker.PAWorker{
 		BaseURL: base, PoolToken: poolToken, Model: oc, Prices: prices,
-		Health: &agentworker.Health{}, Concurrency: concurrency, Streaming: streaming,
+		Health: &agentworker.Health{}, Concurrency: concurrency, Streaming: streaming, Stages: stages,
 	}, nil
 }
 
