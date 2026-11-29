@@ -46,6 +46,7 @@ import (
 	"github.com/mctlhq/mctl-telegram/internal/acquisition"
 	"github.com/mctlhq/mctl-telegram/internal/auth/localjwt"
 	"github.com/mctlhq/mctl-telegram/internal/auth/telegramoidc"
+	"github.com/mctlhq/mctl-telegram/internal/canaryguard"
 	"github.com/mctlhq/mctl-telegram/internal/connectfunnel"
 	"github.com/mctlhq/mctl-telegram/internal/db"
 	"github.com/mctlhq/mctl-telegram/internal/notify"
@@ -245,6 +246,9 @@ type metricsIface interface {
 	// CountLoginCallbackRejected counts one rejected OIDC browser return:
 	// route is callbackRoute here, reason one of the reason* constants.
 	CountLoginCallbackRejected(route, reason string)
+	// CountConnectAudienceWriteError records one completed sign-in that the
+	// audience counters missed.
+	CountConnectAudienceWriteError()
 }
 
 // WithMetrics wires a metrics registry so oauth.Server can update the
@@ -663,6 +667,10 @@ type Config struct {
 	DemoReviewerUsername string
 	DemoReviewerPassword string // compared in constant time, never logged
 	DemoReviewerTGID     int64
+
+	// CanaryTelegramIDs are the monitoring canary accounts. Their sign-ins
+	// are left out of the connect audience counters.
+	CanaryTelegramIDs canaryguard.Set
 
 	// EnableAccessQREnabled turns on the web QR login in enable_access
 	// (#901): a "Sign in with a QR code" button on the phone step for desktop
@@ -2483,6 +2491,7 @@ func (s *Server) mintAuthCode(w http.ResponseWriter, r *http.Request, oc oauthCt
 		q.Set("state", oc.ClientState)
 	}
 	u.RawQuery = q.Encode()
+	s.countAudience(r, oc.TelegramID)
 	return u, true
 }
 

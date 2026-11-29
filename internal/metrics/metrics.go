@@ -197,6 +197,10 @@ type Registry struct {
 	// sign-in itself still succeeds.
 	AcquisitionWriteFailuresTotal prometheus.Counter
 
+	// ConnectAudienceWriteErrorsTotal counts completed sign-ins missing from
+	// the audience counters because the write failed.
+	ConnectAudienceWriteErrorsTotal prometheus.Counter
+
 	// TelegramReplicaID is an info-type gauge (constant value 1) labeled by
 	// replica_id. Operators use it to verify that a given user_id consistently
 	// hits the same replica by cross-referencing with pod-scoped pool metrics.
@@ -652,6 +656,11 @@ func (r *Registry) CountAcquisitionWriteFailure() {
 	r.AcquisitionWriteFailuresTotal.Inc()
 }
 
+// CountConnectAudienceWriteError records one failed audience counter write.
+func (r *Registry) CountConnectAudienceWriteError() {
+	r.ConnectAudienceWriteErrorsTotal.Inc()
+}
+
 // CountConnectFirstCallError records one connect funnel store error.
 // Satisfies connectfunnel.Metrics.
 func (r *Registry) CountConnectFirstCallError(op string) {
@@ -862,6 +871,11 @@ func New() *Registry {
 	r.AcquisitionWriteFailuresTotal = prometheus.NewCounter(prometheus.CounterOpts{
 		Name: "mctl_acquisition_write_failures_total",
 		Help: "Failed user_acquisition writes; the sign-in still succeeds.",
+	})
+
+	r.ConnectAudienceWriteErrorsTotal = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "mctl_telegram_connect_audience_write_errors_total",
+		Help: "Failed connect audience counter writes; the sign-in still succeeds.",
 	})
 
 	r.TelegramReplicaID = prometheus.NewGaugeVec(prometheus.GaugeOpts{
@@ -1093,6 +1107,7 @@ func New() *Registry {
 		r.ConnectFirstCallTotal,
 		r.ConnectFirstCallErrorsTotal,
 		r.AcquisitionWriteFailuresTotal,
+		r.ConnectAudienceWriteErrorsTotal,
 		r.SessionsBorrowTotal,
 		r.TelegramReplicaID,
 		r.BridgeActiveDaemons,
