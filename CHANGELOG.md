@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.155.1](https://github.com/mctlhq/mctl-telegram/compare/0.155.0...0.155.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **pa:** mount the pool token mint route when the PA is enabled ([0844d8d](https://github.com/mctlhq/mctl-telegram/commit/0844d8d8965cb6564f91f2a96790da05e83913b0))
+* **pa:** mount the pool token mint route when the PA is enabled ([6696492](https://github.com/mctlhq/mctl-telegram/commit/66964923a24189facd09e793045acdda268f99c0))
+
 ## [0.155.0](https://github.com/mctlhq/mctl-telegram/compare/0.154.0...0.155.0) (2026-11-29)
 
 
