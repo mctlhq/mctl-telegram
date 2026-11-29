@@ -4384,6 +4384,42 @@ not be read; nothing was sent and the rows stay due. `button_expired` and
 and "Reused update id" in the outbox section above. Inspect rows by principal with `Store.PAOutboxRows`;
 rows carry no message text.
 
+## MctlPAWorkerDown — production PA worker down (issue #1539)
+
+### Symptom
+
+- Fewer than 10 of the about 20 expected successful scrapes of
+  `labs-agent-worker-pa-base-service` in the last 10 minutes, for 5 more
+  minutes. Messages to the production bot wait or go unanswered.
+- The alert does not fire for a worker that serves `/metrics` but cannot
+  claim or finish jobs: if the bot is silent without this alert, read the
+  worker log for `pa worker: claim failed` and `pa worker: job finished`.
+
+### Likely causes
+
+- `replicaCount: 0` in `services/labs/agent-worker-pa/values.yaml`
+  (mctl-gitops), for example after a rollback. Silence the alert then.
+- A crash loop: the pool token is expired or revoked (the worker stops when
+  its credential is refused), an env value is refused at startup, or one of
+  the three ExternalSecrets is not synced.
+- The scrape itself is gone: `VMServiceScrape` `mctl-telegram-pa-worker`.
+
+### Diagnostic queries
+
+```promql
+up{namespace="labs", service="labs-agent-worker-pa-base-service"}
+sum(sum_over_time(up{namespace="labs", service="labs-agent-worker-pa-base-service"}[10m]))
+```
+
+### Remediation
+
+- Check the pod state, restart count and last termination reason, then the
+  log of the previous container.
+- Pool token: mint a new one (`POST /api/agent/pool-token`, pool_name
+  `agent-worker-pa`), write it to its Vault path without printing it, wait for
+  the ExternalSecret to sync and restart the pod, because the token is read
+  from the environment at start. Revoke the old token's jti.
+
 ## Personal Assistant: who may use it, and disabling one principal (issue #1318)
 
 Both controls exist only while `PA_ENABLED=true`, and both are checked at
