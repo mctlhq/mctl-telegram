@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.152.1](https://github.com/mctlhq/mctl-telegram/compare/0.152.0...0.152.1) (2026-11-29)
+
+
+### Miscellaneous Chores
+
+* release 0.152.1 ([7ef8ccd](https://github.com/mctlhq/mctl-telegram/commit/7ef8ccdeafcc4c7514e053e11f0ccd40cc89aed8))
+
 ## [0.152.0](https://github.com/mctlhq/mctl-telegram/compare/0.151.0...0.152.0) (2026-11-28)
 
 
