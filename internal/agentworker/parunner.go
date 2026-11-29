@@ -113,6 +113,18 @@ const (
 	paPromptWriteLimit = "You cannot change anything yourself, send messages to anyone, or open links. If asked to do something no tool offers, say so."
 )
 
+// paPromptAliceDevices is added to the write prompt when the claim offers
+// an alice tool that needs approval and alice_list_devices to find the
+// device with. The alice schemas describe their device argument as "name
+// or ID", and models then pass a room or a name, which the server refuses
+// as device_not_listed; a model bench on the real prompt and schemas
+// (mctl-telegram#1323) went from 5-13/16 to 47-48/48 correct with this
+// line. It also says which device types each tool takes, so a socket is
+// declined in the chat instead of producing a card the server refuses.
+const paPromptAliceDevices = "For a tool that changes something, first find the device with alice__alice_list_devices and pass its exact id as device: " +
+	"never a name or a room, and never a room argument. Only speakers take volume, playback and music; " +
+	"only lights and wall switches take alice__alice_set_light. A device of any other type (a socket, for example) cannot be changed: say so."
+
 // paActionsHint is the one sentence added to the read-only prompt for each
 // reason the server may give for offering no tool that needs approval
 // (pa.ActionsHintConsent, pa.ActionsHintScope). The sentences are fixed
@@ -130,13 +142,18 @@ var paActionsHint = map[string]string{
 // this is used.
 func paSystemPromptFor(c *PAClaim) string {
 	var writes []string
+	aliceWrite, aliceList := false, false
 	for _, t := range c.Tools {
+		server, tool, _ := strings.Cut(t.Name, "/")
+		if t.Name == "alice/alice_list_devices" && !t.Approval {
+			aliceList = true
+		}
 		if !t.Approval {
 			continue
 		}
-		server, tool, _ := strings.Cut(t.Name, "/")
 		if name, ok := paModelToolName(server, tool); ok {
 			writes = append(writes, name)
+			aliceWrite = aliceWrite || server == "alice"
 		}
 	}
 	if len(writes) == 0 {
@@ -150,7 +167,11 @@ func paSystemPromptFor(c *PAClaim) string {
 	}
 	slices.Sort(writes)
 	p := strings.Replace(paSystemPrompt, paPromptReadOnlyTools, fmt.Sprintf(paPromptWriteTools, strings.Join(writes, ", ")), 1)
-	return strings.Replace(p, paPromptReadOnlyLimit, paPromptWriteLimit, 1)
+	p = strings.Replace(p, paPromptReadOnlyLimit, paPromptWriteLimit, 1)
+	if aliceWrite && aliceList {
+		p += "\n" + paPromptAliceDevices
+	}
+	return p
 }
 
 // ErrPAFatalAuth: the pool credential was refused. The worker stops.
