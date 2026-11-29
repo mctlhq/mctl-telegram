@@ -183,43 +183,69 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/scripts
 
-      - name: Dispatch agent-worker release-deploy
+      - name: Dispatch agent-worker-managed release-deploy
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           READ_TOKEN: ${{ github.token }}
           TAG: ${{ needs.release-please.outputs.tag_name }}
-        # One image, two production workloads: the managed pool and the
-        # Personal Assistant worker (mctlhq/mctl-telegram#1539, stage C).
-        # Each is dispatched only when its values file exists, and an
-        # unreadable one fails the job after the others were tried.
         run: |
-          failed=0
-          for COMPONENT in agent-worker-managed agent-worker-pa; do
-            VALUES=platform-gitops/services/labs/$COMPONENT/values.yaml
-            rc=0; GH_TOKEN="$READ_TOKEN" .github/scripts/gitops-values-present.sh "$VALUES" || rc=$?
-            case "$rc" in
-              0)
-                gh workflow run release-deploy.yaml \
-                  --repo mctlhq/mctl-gitops \
-                  --ref main \
-                  -f repo=mctlhq/mctl-telegram \
-                  -f git_ref="$TAG" \
-                  -f image_name=ghcr.io/mctlhq/agent-worker \
-                  -f image_tag="$TAG" \
-                  -f dockerfile_path=Dockerfile.agent-worker \
-                  -f team_name=labs \
-                  -f component_name="$COMPONENT" || failed=1
-                ;;
-              3)
-                echo "::notice::$VALUES not on mctl-gitops main; skipping $COMPONENT dispatch"
-                ;;
-              *)
-                echo "::error::could not read $VALUES on mctl-gitops main (rc=$rc)"
-                failed=1
-                ;;
-            esac
-          done
-          exit "$failed"
+          VALUES=platform-gitops/services/labs/agent-worker-managed/values.yaml
+          rc=0; GH_TOKEN="$READ_TOKEN" .github/scripts/gitops-values-present.sh "$VALUES" || rc=$?
+          case "$rc" in
+            0)
+              gh workflow run release-deploy.yaml \
+                --repo mctlhq/mctl-gitops \
+                --ref main \
+                -f repo=mctlhq/mctl-telegram \
+                -f git_ref="$TAG" \
+                -f image_name=ghcr.io/mctlhq/agent-worker \
+                -f image_tag="$TAG" \
+                -f dockerfile_path=Dockerfile.agent-worker \
+                -f team_name=labs \
+                -f component_name=agent-worker-managed
+              ;;
+            3)
+              echo "::notice::$VALUES not on mctl-gitops main; skipping agent-worker-managed dispatch"
+              ;;
+            *)
+              echo "::error::could not read $VALUES on mctl-gitops main (rc=$rc)"
+              exit 1
+              ;;
+          esac
+
+      - name: Dispatch agent-worker-pa release-deploy
+        # The second production workload of the same image: the Personal
+        # Assistant worker (mctlhq/mctl-telegram#1539, stage C). It is
+        # dispatched even when the managed step failed; the job stays red.
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          READ_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          VALUES=platform-gitops/services/labs/agent-worker-pa/values.yaml
+          rc=0; GH_TOKEN="$READ_TOKEN" .github/scripts/gitops-values-present.sh "$VALUES" || rc=$?
+          case "$rc" in
+            0)
+              gh workflow run release-deploy.yaml \
+                --repo mctlhq/mctl-gitops \
+                --ref main \
+                -f repo=mctlhq/mctl-telegram \
+                -f git_ref="$TAG" \
+                -f image_name=ghcr.io/mctlhq/agent-worker \
+                -f image_tag="$TAG" \
+                -f dockerfile_path=Dockerfile.agent-worker \
+                -f team_name=labs \
+                -f component_name=agent-worker-pa
+              ;;
+            3)
+              echo "::notice::$VALUES not on mctl-gitops main; skipping agent-worker-pa dispatch"
+              ;;
+            *)
+              echo "::error::could not read $VALUES on mctl-gitops main (rc=$rc)"
+              exit 1
+              ;;
+          esac
 
   # Release-tagged image of the Glovo MCP facade (cmd/glovo-mcp,
   # Dockerfile.glovo-mcp). Modelled on agent-worker-release: this guard is the
