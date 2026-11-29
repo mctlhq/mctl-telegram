@@ -441,8 +441,8 @@ type Notice struct {
 	Principal int64
 	JobID     int64
 	Kind      NoticeKind
-	// TraceContext is the job's stored traceparent, set only by
-	// ExpirePAJobs (log correlation); empty otherwise.
+	// TraceContext is the job's stored traceparent, set by ExpirePAJobs and
+	// by the claim-failure cancellation (log correlation); empty otherwise.
 	TraceContext string
 }
 

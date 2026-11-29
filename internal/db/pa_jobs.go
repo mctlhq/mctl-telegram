@@ -471,7 +471,7 @@ func (s *Store) backoffPAJob(ctx context.Context, j jobs.Job, now time.Time, det
 	var notice *jobs.Notice
 	if deterministic || failures >= jobs.MaxClaimFailures {
 		_, err = tx.ExecContext(ctx, `UPDATE pa_jobs SET status = $1 WHERE id = $2`, string(jobs.StatusCancelled), j.ID)
-		notice = &jobs.Notice{Principal: j.Principal, JobID: j.ID, Kind: jobs.NoticeRunFailed}
+		notice = &jobs.Notice{Principal: j.Principal, JobID: j.ID, Kind: jobs.NoticeRunFailed, TraceContext: j.TraceContext}
 		if err == nil {
 			err = enqueuePANotice(ctx, tx, *notice, now.UnixMilli())
 		}
@@ -892,7 +892,7 @@ func (s *Store) ReleasePAClaim(ctx context.Context, ref jobs.Ref, mode jobs.Rele
 	}
 	switch {
 	case mode == jobs.ReleaseCancel || failures >= jobs.MaxClaimFailures:
-		notice = &jobs.Notice{Principal: j.Principal, JobID: j.ID, Kind: jobs.NoticeRunFailed}
+		notice = &jobs.Notice{Principal: j.Principal, JobID: j.ID, Kind: jobs.NoticeRunFailed, TraceContext: j.TraceContext}
 	default:
 		var queued int
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM pa_jobs WHERE principal = $1 AND status IN ($2, $3)`,
