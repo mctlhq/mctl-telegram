@@ -147,9 +147,10 @@ jobs:
   # the second time). A failed read therefore fails this job, red and
   # visible, and nothing is hidden behind continue-on-error.
   #
-  # Guarded: production agent-worker-managed does not exist in gitops until
-  # the production rollout after #889/#334, so until then every release
-  # emits the skip notice and publishes no ghcr.io/mctlhq/agent-worker image.
+  # Guarded per workload: production agent-worker-managed does not exist in
+  # gitops until the production rollout after #889/#334, and agent-worker-pa
+  # exists from stage C of #1539. A release publishes the
+  # ghcr.io/mctlhq/agent-worker image once either values file exists.
   # Absence (HTTP 404) skips; any read that could not be observed fails.
   agent-worker-release:
     needs: release-please
@@ -182,7 +183,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/scripts
 
-      - name: Dispatch agent-worker release-deploy
+      - name: Dispatch agent-worker-managed release-deploy
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           READ_TOKEN: ${{ github.token }}
@@ -205,6 +206,40 @@ jobs:
               ;;
             3)
               echo "::notice::$VALUES not on mctl-gitops main; skipping agent-worker-managed dispatch"
+              ;;
+            *)
+              echo "::error::could not read $VALUES on mctl-gitops main (rc=$rc)"
+              exit 1
+              ;;
+          esac
+
+      - name: Dispatch agent-worker-pa release-deploy
+        # The second production workload of the same image: the Personal
+        # Assistant worker (mctlhq/mctl-telegram#1539, stage C). It is
+        # dispatched even when the managed step failed; the job stays red.
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          READ_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          VALUES=platform-gitops/services/labs/agent-worker-pa/values.yaml
+          rc=0; GH_TOKEN="$READ_TOKEN" .github/scripts/gitops-values-present.sh "$VALUES" || rc=$?
+          case "$rc" in
+            0)
+              gh workflow run release-deploy.yaml \
+                --repo mctlhq/mctl-gitops \
+                --ref main \
+                -f repo=mctlhq/mctl-telegram \
+                -f git_ref="$TAG" \
+                -f image_name=ghcr.io/mctlhq/agent-worker \
+                -f image_tag="$TAG" \
+                -f dockerfile_path=Dockerfile.agent-worker \
+                -f team_name=labs \
+                -f component_name=agent-worker-pa
+              ;;
+            3)
+              echo "::notice::$VALUES not on mctl-gitops main; skipping agent-worker-pa dispatch"
               ;;
             *)
               echo "::error::could not read $VALUES on mctl-gitops main (rc=$rc)"
