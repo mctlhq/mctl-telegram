@@ -844,11 +844,10 @@ func main() {
 				agentSrv.WithJobTokenSigner(jobSigner)
 			}
 		}
-		// Managed runtime (ADR 0008): the claim-only pool credential, its mint
-		// route and the pool claim branch exist only while
+		// Managed runtime (ADR 0008): the pool credential is accepted on this
+		// surface, and the pool claim branch exists, only while
 		// MANAGED_RUNTIME_ENABLED is on.
-		agentProvider = wireManagedPool(cfg, mux, auth.Middleware(provider, true, m, resourceMeta),
-			agentProvider, agentSrv, workerTokenRevocationCache)
+		agentProvider = wireManagedPool(cfg, agentProvider, agentSrv, workerTokenRevocationCache)
 		warnManagedJobsPaused(ctx, cfg, store)
 		agentMux := chi.NewRouter()
 		agentSrv.Register(agentMux)
@@ -960,6 +959,10 @@ func main() {
 	// tools runtime holds any (#1389).
 	wirePARevokers(paRT, accountHandlers, mcpSrv)
 	paRT.Mount(mux)
+	// The admin mint route of the claim-only pool credential, for the managed
+	// pool and the PA worker. Outside the AGENT_ENABLED block: the PA does
+	// not depend on it.
+	wirePoolMint(cfg, mux, auth.Middleware(provider, true, m, resourceMeta))
 	paRT.Start(ctx)
 
 	srv := &http.Server{
