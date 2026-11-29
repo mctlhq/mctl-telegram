@@ -426,7 +426,7 @@ New `agent_jobs` status label values: `coalesced` (member of a coalesced turn, t
 | profile `autopilot_paused` | `true` on bootstrap | Per-account pause on autonomous recruiter-facing replies. Does not stop owner-facing notifications (send_owner_summary, request_owner_approval, or the throttled pause alert described above) — issue #581. |
 | profile `mode` | `observe` | `observe` always requires owner approval; `guarded` is production-gated. |
 | worker `AGENT_API_TOKEN` | required | Tenant-scoped bearer capability. Current JWTs are stateless and cannot be revoked individually before expiry. |
-| `MANAGED_RUNTIME_ENABLED` | `false` | Managed runtime (ADR 0008). Mounts `POST /api/agent/pool-token` and accepts the claim-only `aud=agent-pool` credential on `POST /api/agent/v1/jobs/claim`. Off: the mint route is 404 and a pool token is 401; jobs of accounts on `runtime: managed` are not claimed by anyone (own workers never claim them), so they wait, or are routed to the operator after `AGENT_UNCLAIMED_ROUTE_AFTER` when operator routing is on, until the account is switched back to `runtime: own`. The server logs `managed runtime disabled: jobs of managed accounts are paused` with the account count at start. |
+| `MANAGED_RUNTIME_ENABLED` | `false` | Managed runtime (ADR 0008). Mounts `POST /api/agent/pool-token` and accepts the claim-only `aud=agent-pool` credential on `POST /api/agent/v1/jobs/claim`. Off: that route refuses a pool token with 401 and the mint route is 404 unless `PA_ENABLED` is on; jobs of accounts on `runtime: managed` are not claimed by anyone (own workers never claim them), so they wait, or are routed to the operator after `AGENT_UNCLAIMED_ROUTE_AFTER` when operator routing is on, until the account is switched back to `runtime: own`. The server logs `managed runtime disabled: jobs of managed accounts are paused` with the account count at start. |
 | `MANAGED_RUNTIME_MAX_ACCOUNTS` | `1` | Most accounts that may be on `runtime: managed` at once (>= 0); further switches are refused with `managed_quota`. `MANAGED_RUNTIME_ENABLED=true` requires `AUTH_MODE=local-jwt` with the dedicated `OAUTH_JWT_SIGNING_KEY`; the server refuses to start otherwise (#1351). The pool and managed job tokens are signed and verified with that key only: `OAUTH_JWT_SECRET` (api.mctl.ai's shared secret in `shared-hmac`, the legacy fallback in `local-jwt`) is never accepted for them, because anyone holding it could mint a pool token and claim managed jobs. An `OAUTH_JWT_SIGNING_KEY` equal to `OAUTH_JWT_SECRET` is refused too. Deliberately, `AUTH_MODE=local-dev` (and `cmd/login`, which calls `config.Load`) also refuses to start with the managed runtime on, even with `OAUTH_JWT_SIGNING_KEY` set. |
 | `MANAGED_MAX_INFLIGHT_PER_ACCOUNT` | `1` | Processing jobs a managed account may have at once (>= 1). Enforced inside the claim transaction (a per-account advisory lock on Postgres), so concurrent pool workers cannot exceed it. |
 | `MANAGED_MAX_JOB_COST_USD` | `0.50` | Managed spend: the amount reserved against the budgets for every claimed managed job, and the `max_job_cost_usd` the claim envelope hands the worker (> 0, not above any cap below). ADR 0008 section 5. |
@@ -572,8 +572,13 @@ it can claim the jobs of every managed account. It can call
 and the worker uses that for everything else. Treat it like a signing key:
 it goes straight to Vault and is never pasted into a chat, a ticket or a log.
 
-**Mint.** With an `admin:users` bearer (`$ADMIN_BEARER`), and with
-`MANAGED_RUNTIME_ENABLED` on (otherwise the route is 404):
+**Mint.** With an `admin:users` bearer (`$ADMIN_BEARER`). The route exists
+with `MANAGED_RUNTIME_ENABLED` on (together with `AGENT_ENABLED`), or with
+`PA_ENABLED` on for the Personal Assistant worker; otherwise it is 404. Both
+need the dedicated `OAUTH_JWT_SIGNING_KEY`. A pool name does not scope the
+credential: the PA claim route accepts any pool token, and so does the managed
+claim route while the managed runtime is on. Keep one token per worker so that
+each can be revoked alone.
 
 ```sh
 resp=$(curl -fsS -X POST "$TG_BASE/api/agent/pool-token" \
@@ -736,8 +741,9 @@ disappear and no credential outlives the worker:
 3. Revoke the pool token with `revoke_worker_token` by `jti`.
 4. Set `MANAGED_RUNTIME_ENABLED: "false"` on `mctl-telegram-preview`.
 
-With the flag off, the mint route is 404, a pool token is 401, and jobs of
-accounts still on `managed` wait. At the next start the server logs
+With the flag off, a pool token is 401 on the managed claim route, the mint
+route is 404 unless `PA_ENABLED` is on, and jobs of accounts still on
+`managed` wait. At the next start the server logs
 `managed runtime disabled: jobs of managed accounts are paused`.
 
 ### Managed runtime preview soak (A6)

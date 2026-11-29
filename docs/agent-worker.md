@@ -33,7 +33,8 @@ account-scoped `aud=agent` token (`POST /api/agent/token`), and gets a
 job-bound `aud=agent-job` token in each claim where the server has a signer.
 The managed runtime (#1089-#1092, ADR 0008) is implemented behind
 `MANAGED_RUNTIME_ENABLED`. Its worker holds a claim-only `aud=agent-pool`
-credential (`POST /api/agent/pool-token`) and then uses the `aud=agent-job`
+credential (`POST /api/agent/pool-token`, also mounted with `PA_ENABLED` for
+the Personal Assistant worker) and then uses the `aud=agent-job`
 token of each claim for every per-job call; see [Pool mode](#pool-mode-managed-runtime-1090).
 It changes nothing for an own runtime. The worker never holds a Telegram
 credential, and every effect still goes through server-side policy and the
