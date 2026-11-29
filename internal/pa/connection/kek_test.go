@@ -48,6 +48,7 @@ func TestKEK_ProductionRefusesLocal(t *testing.T) {
 		{"transit over http", map[string]string{"PA_KEK_MODE": "transit", "PA_KEK_TRANSIT_ADDR": "http://vault.example", "PA_KEK_TRANSIT_MOUNT": "transit", "PA_KEK_TRANSIT_KEY": "pa"}, false},
 		{"transit from env alone (no token source, no client)", map[string]string{"PA_KEK_MODE": "transit", "PA_KEK_TRANSIT_ADDR": "https://vault.example", "PA_KEK_TRANSIT_MOUNT": "transit", "PA_KEK_TRANSIT_KEY": "pa"}, false},
 		{"transit without key name", map[string]string{"PA_KEK_MODE": "transit", "PA_KEK_TRANSIT_ADDR": "https://vault.example", "PA_KEK_TRANSIT_MOUNT": "transit"}, false},
+		{"transit with Kubernetes auth but no HTTP client", map[string]string{"PA_KEK_MODE": "transit", "PA_KEK_TRANSIT_ADDR": "http://vault.vault.svc.cluster.local:8200", "PA_KEK_TRANSIT_MOUNT": "transit", "PA_KEK_TRANSIT_KEY": "pa", "PA_KEK_TRANSIT_AUTH_MOUNT": "kubernetes", "PA_KEK_TRANSIT_ROLE": "pa-telegram", "PA_KEK_TRANSIT_JWT_PATH": "/var/run/secrets/vault/token"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, err := connection.LoadKEKConfig(func(k string) string { return tc.env[k] })
