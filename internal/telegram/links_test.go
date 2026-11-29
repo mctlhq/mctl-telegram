@@ -33,6 +33,7 @@ func TestDecodeLinks_RefusesUnsafe(t *testing.T) {
 		"tg://resolve?domain=x",
 		"https://user:pw@jobs.example.com/x",
 		"https:///nohost",
+		"https://:443/x",
 		"https://jobs.example.com/a b",
 	} {
 		if got := DecodeLinks(text, []tg.MessageEntityClass{&tg.MessageEntityTextURL{Offset: 0, Length: 5, URL: u}}); got != nil {
