@@ -4287,10 +4287,13 @@ mctl-gitops vm-rules is part of enabling the PA (#1318).
   job id, turns, tool calls and the same durations in milliseconds; it
   carries no principal and no text. `tool` is absent for a run that called
   no tool. The timing is kept in the replica's memory, so a run whose
-  requests reached more than one replica, or that ended without a reply, is
-  not reported at all: a missing sample means "not observed", never "fast".
-  The time between the reply and the message appearing in the chat (the
-  outbox send) is not part of any phase.
+  requests reached more than one replica is not given phase samples: a
+  missing sample means "not observed", never "fast". A run that ended
+  without a reply is observed in `mctl_pa_run_unanswered_seconds{outcome}`,
+  and every terminal run is counted once in
+  `mctl_pa_run_observations_total{completeness,reason}`. The `delivery`
+  phase is the time from the reply being queued to its terminal send
+  outcome. See [PA telemetry inventory](#pa-telemetry-inventory).
   `queue` and `total` start at the job's creation, so a job claimed again
   after a released or expired attempt counts the earlier attempts as wait.
 
@@ -4596,3 +4599,57 @@ make is refused), and step 2 sorts it out.
    wrong with the server.
 3. If every connection is refused, treat it like an outage of the server and
    check the token exchange configuration before anything else.
+
+<a id="pa-telemetry-inventory"></a>
+## PA telemetry inventory
+
+Every Personal Assistant (PA) series and log line, so a change to one is made
+knowingly. Correlation, metrics and logs do not depend on an OpenTelemetry
+SDK: they are on whenever `PA_ENABLED` is. The only new per-job state is the
+`pa_jobs.trace_context` column (a server-generated W3C traceparent, empty for
+jobs queued before it existed). Inbound `traceparent`, `tracestate` and
+`baggage` headers are ignored everywhere in the PA.
+
+Server series (`internal/metrics/pa.go`):
+
+| Series | Labels | Notes |
+|---|---|---|
+| `mctl_pa_run_phase_seconds` | `phase` = queue, model, tool, run, total, delivery | Existing semantics kept. `delivery` is new: the reply outbox row's creation to its terminal send outcome. |
+| `mctl_pa_run_unanswered_seconds` | `outcome` = failed, cancelled, lease_expired | New. Claim-to-end of a run that ended without a reply, only when this replica saw the claim. |
+| `mctl_pa_run_observations_total` | `completeness`, `reason` | New. One count per terminal run, from the process whose conditional terminal update affected the row. Pairs: complete/none, partial/timer_missing, partial/unknown_created_at, missing/no_trace_context. |
+| `mctl_pa_job_failures_total` | `reason` | Untouched. |
+| `mctl_pa_updates_total` | `outcome` | Untouched. |
+| `mctl_pa_outbox_total` | `outcome` | Untouched. |
+| `mctl_pa_callback_answers_total` | `outcome` | Untouched. |
+| `mctl_pa_webhook_*` | (see the webhook monitor section) | Untouched. |
+
+Worker series (the worker's own `/metrics`):
+
+| Series | Labels | Notes |
+|---|---|---|
+| `mctl_pa_worker_stage_seconds` | `stage` = model_call, tool_call, reply_post; `result` = ok, error, timeout, cancelled, denied, approval_pending | New. `model_call` is the model call alone and differs from the server's `model` phase. A scrape gap loses samples: the per-run totals in the worker log are the durable record, and the histogram is a lower bound. |
+
+The shared `mctl_agent_*` series (the communication-agent and managed
+runtime) are not PA series and are untouched.
+
+Log lines (ids and durations only; no message text, principal, chat or
+prompt):
+
+- `pa run timing` (server, replied runs): `job_id`, `trace_id` (when the job
+  has a parsable context), turns, tool calls and the millisecond totals.
+- `pa run failed` (server, every counted failure): `reason`, `job_id`,
+  `trace_id`.
+- `pa run dropped` (server, a run cancelled because its conversation closed
+  or its principal stopped): `job_id`, `trace_id` when this replica claimed
+  it.
+- `pa worker: job finished` (worker): `job_id`, `attempt`, `outcome`,
+  `trace_id` (from the claim's `trace_parent`), and `model_ms`,
+  `model_calls`, `tool_ms`, `tool_calls` for the stages that happened.
+
+A stage that did not happen (no tool call, no delivery yet, an unknown
+creation time, a boundary held by another replica or lost on restart) leaves
+no sample and no field. It is never recorded as zero.
+
+To follow one run, find its `job_id` in the server log and read `trace_id`
+from the same run's lines; the worker log line of the same attempt carries
+the same `trace_id`.

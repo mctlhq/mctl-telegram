@@ -104,7 +104,7 @@ func run() error {
 		return err
 	}
 	if paMode {
-		w, err := paWorkerFromEnv(runnerName, apiToken)
+		w, err := paWorkerFromEnv(runnerName, apiToken, m)
 		if err != nil {
 			return err
 		}

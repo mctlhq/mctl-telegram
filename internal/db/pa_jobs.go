@@ -111,7 +111,13 @@ func migratePAJobs(ctx context.Context, dbConn migrateDB, pg bool) error {
 	}
 	// The recorded handler error of an update acknowledged after too many
 	// failed attempts. Empty for every update that ran.
-	return addColumnIfMissing(ctx, dbConn, pg, "pa_updates", "handler_error", "TEXT NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''")
+	if err := addColumnIfMissing(ctx, dbConn, pg, "pa_updates", "handler_error", "TEXT NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	// The server-generated W3C traceparent of the job (internal/pa/trace.go).
+	// Empty for every job queued before this column existed. Appended last:
+	// later PA migrations are ordered after it.
+	return addColumnIfMissing(ctx, dbConn, pg, "pa_jobs", "trace_context", "TEXT NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''")
 }
 
 func jobsUnreadable(op string, err error) error {
@@ -199,9 +205,9 @@ func (s *Store) EnqueuePAJob(ctx context.Context, tx *sql.Tx, req jobs.EnqueueRe
 		}
 	}
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO pa_jobs(principal, conversation_id, update_id, consent_version, status, created_at_ms, updated_at_ms)
-		 VALUES($1, $2, $3, $4, $5, $6, $6)`,
-		req.Principal, req.ConversationID, req.UpdateID, req.ConsentVersion, string(jobs.StatusPending), nowMS); err != nil {
+		`INSERT INTO pa_jobs(principal, conversation_id, update_id, consent_version, status, created_at_ms, updated_at_ms, trace_context)
+		 VALUES($1, $2, $3, $4, $5, $6, $6, $7)`,
+		req.Principal, req.ConversationID, req.UpdateID, req.ConsentVersion, string(jobs.StatusPending), nowMS, req.TraceContext); err != nil {
 		return 0, fmt.Errorf("enqueue pa job: %w", err)
 	}
 	return jobs.Enqueued, nil
@@ -249,7 +255,7 @@ func (s *Store) ExpirePAJobs(ctx context.Context, now time.Time) ([]jobs.Notice,
 	nowMS := now.UnixMilli()
 	rows, err := tx.QueryContext(ctx,
 		`UPDATE pa_jobs SET status = $1, updated_at_ms = $2 WHERE status = $3 AND lease_until_ms <= $2
-		 RETURNING id, principal`,
+		 RETURNING id, principal, trace_context`,
 		string(jobs.StatusExpired), nowMS, string(jobs.StatusClaimed))
 	if err != nil {
 		return nil, fmt.Errorf("expire pa jobs: %w", err)
@@ -257,7 +263,7 @@ func (s *Store) ExpirePAJobs(ctx context.Context, now time.Time) ([]jobs.Notice,
 	var notices []jobs.Notice
 	for rows.Next() {
 		n := jobs.Notice{Kind: jobs.NoticeRunFailed}
-		if err := rows.Scan(&n.JobID, &n.Principal); err != nil {
+		if err := rows.Scan(&n.JobID, &n.Principal, &n.TraceContext); err != nil {
 			_ = rows.Close()
 			return nil, fmt.Errorf("expire pa jobs: scan: %w", err)
 		}
@@ -288,7 +294,7 @@ func (s *Store) ExpirePAJobs(ctx context.Context, now time.Time) ([]jobs.Notice,
 
 const paJobColumns = `id, principal, conversation_id, update_id, consent_version, status, attempts, turns,
 	tool_calls, execution_context, context_digest, tool_set, lease_until_ms, held_until_ms, created_at_ms,
-	hold_notified, claim_failures, retry_at_ms`
+	hold_notified, claim_failures, retry_at_ms, trace_context`
 
 func scanPAJob(row interface{ Scan(...any) error }) (jobs.Job, error) {
 	var (
@@ -300,7 +306,7 @@ func scanPAJob(row interface{ Scan(...any) error }) (jobs.Job, error) {
 	)
 	if err := row.Scan(&j.ID, &j.Principal, &j.ConversationID, &j.UpdateID, &j.ConsentVersion, &status,
 		&j.Attempts, &j.Turns, &j.ToolCalls, &ec, &j.ContextDigest, &tools, &leaseMS, &heldMS, &createMS,
-		&holdNotified, &j.ClaimFailures, &retryMS); err != nil {
+		&holdNotified, &j.ClaimFailures, &retryMS, &j.TraceContext); err != nil {
 		return jobs.Job{}, err
 	}
 	if retryMS > 0 {

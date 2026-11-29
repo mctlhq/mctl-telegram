@@ -4,6 +4,7 @@ package metrics
 // the outbox, and the getWebhookInfo monitor (threat model T4).
 
 import (
+	"slices"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -35,7 +36,31 @@ var PAUpdateOutcomes = []string{
 
 // PARunPhases is the closed phase label set of mctl_pa_run_phase_seconds
 // (pa.RunPhases(); TestPARunPhaseLabels in internal/pa keeps them equal).
-var PARunPhases = []string{"queue", "model", "tool", "run", "total"}
+var PARunPhases = []string{"queue", "model", "tool", "run", "total", "delivery"}
+
+// PARunUnansweredOutcomes is the closed outcome label set of
+// mctl_pa_run_unanswered_seconds (the pa.Unanswered* constants).
+var PARunUnansweredOutcomes = []string{"failed", "cancelled", "lease_expired"}
+
+// PARunObservations are the valid (completeness, reason) pairs of
+// mctl_pa_run_observations_total (the pa.Obs* constants).
+var PARunObservations = [][2]string{
+	{"complete", "none"},
+	{"partial", "timer_missing"},
+	{"partial", "unknown_created_at"},
+	{"missing", "no_trace_context"},
+}
+
+// PAWorkerStages and PAWorkerResults are the closed label sets of
+// mctl_pa_worker_stage_seconds (the agentworker.PAStage* and PAResult*
+// constants).
+var (
+	PAWorkerStages  = []string{"model_call", "tool_call", "reply_post"}
+	PAWorkerResults = []string{"ok", "error", "timeout", "cancelled", "denied", "approval_pending"}
+)
+
+// paRunBuckets are the buckets of every PA duration histogram.
+var paRunBuckets = []float64{0.25, 0.5, 1, 2, 4, 8, 15, 30, 60, 120, 300}
 
 // PAFailureReasons is the closed reason label set of mctl_pa_job_failures_total
 // (jobs.FailureReasons(); TestPAFailureReasonLabels in internal/pa keeps them equal).
@@ -63,6 +88,9 @@ var PAFailureReasons = []string{
 type paCollectors struct {
 	// phases is where a run's time went, per phase (internal/pa/timing.go).
 	phases      *prometheus.HistogramVec
+	unanswered  *prometheus.HistogramVec
+	observed    *prometheus.CounterVec
+	workerStage *prometheus.HistogramVec
 	jobFailures *prometheus.CounterVec
 	updates     *prometheus.CounterVec
 	outbox  *prometheus.CounterVec
@@ -89,8 +117,22 @@ func newPACollectors() *paCollectors {
 		phases: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    "mctl_pa_run_phase_seconds",
 			Help:    "Time a Personal Assistant run spent per phase: queue (created to claimed), model and tool (summed over the run), run (claimed to reply), total (created to reply). Only runs one replica saw end to end.",
-			Buckets: []float64{0.25, 0.5, 1, 2, 4, 8, 15, 30, 60, 120, 300},
+			Buckets: paRunBuckets,
 		}, []string{"phase"}),
+		unanswered: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name:    "mctl_pa_run_unanswered_seconds",
+			Help:    "Claim-to-end time of a Personal Assistant run that ended without a reply, by outcome: failed, cancelled or lease_expired. Only runs whose claim this replica saw.",
+			Buckets: paRunBuckets,
+		}, []string{"outcome"}),
+		observed: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "mctl_pa_run_observations_total",
+			Help: "Terminal Personal Assistant runs by how completely they were observed: complete, partial (timer_missing: this replica did not see the claim, a restart or another replica; unknown_created_at) or missing (no_trace_context). Counted once, by the process whose terminal update affected the row. Not cross-replica coverage.",
+		}, []string{"completeness", "reason"}),
+		workerStage: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name:    "mctl_pa_worker_stage_seconds",
+			Help:    "Duration of one PA worker stage: model_call (the model call alone; it differs from the server's model phase), tool_call or reply_post, by result. Lost with a scrape gap: the per-run totals in the worker log are the durable record.",
+			Buckets: paRunBuckets,
+		}, []string{"stage", "result"}),
 		jobFailures: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "mctl_pa_job_failures_total",
 			Help: "Personal Assistant runs that ended without an answer, by closed failure reason.",
@@ -149,6 +191,9 @@ func newPACollectors() *paCollectors {
 	for _, o := range PACallbackAnswerOutcomes {
 		c.answers.WithLabelValues(o).Add(0)
 	}
+	for _, o := range PARunObservations {
+		c.observed.WithLabelValues(o[0], o[1]).Add(0)
+	}
 	for _, r := range PAFailureReasons {
 		c.jobFailures.WithLabelValues(r).Add(0)
 	}
@@ -159,7 +204,7 @@ func newPACollectors() *paCollectors {
 }
 
 func (c *paCollectors) collectors() []prometheus.Collector {
-	return []prometheus.Collector{c.phases, c.jobFailures, c.updates, c.outbox, c.answers, c.checks, c.problemChecks, c.up, c.ok, c.lastOK, c.problem, c.pending, c.lastErr}
+	return []prometheus.Collector{c.phases, c.unanswered, c.observed, c.workerStage, c.jobFailures, c.updates, c.outbox, c.answers, c.checks, c.problemChecks, c.up, c.ok, c.lastOK, c.problem, c.pending, c.lastErr}
 }
 
 // CountPAJobFailure counts one PA run that ended without an answer. Satisfies
@@ -188,6 +233,38 @@ func (r *Registry) ObservePARunPhase(phase string, d time.Duration) {
 			return
 		}
 	}
+}
+
+// ObservePARunUnanswered records the claim-to-end time of a run that ended
+// without a reply. Satisfies pa.RunObserver. An outcome outside the closed
+// set is dropped.
+func (r *Registry) ObservePARunUnanswered(outcome string, d time.Duration) {
+	for _, o := range PARunUnansweredOutcomes {
+		if o == outcome {
+			r.pa.unanswered.WithLabelValues(outcome).Observe(d.Seconds())
+			return
+		}
+	}
+}
+
+// CountPARunObservation counts one terminal run by completeness. Satisfies
+// pa.RunObserver. A pair outside the closed set is dropped.
+func (r *Registry) CountPARunObservation(completeness, reason string) {
+	for _, o := range PARunObservations {
+		if o[0] == completeness && o[1] == reason {
+			r.pa.observed.WithLabelValues(completeness, reason).Inc()
+			return
+		}
+	}
+}
+
+// ObservePAWorkerStage records one PA worker stage duration. A stage or
+// result outside the closed sets is dropped.
+func (r *Registry) ObservePAWorkerStage(stage, result string, d time.Duration) {
+	if !slices.Contains(PAWorkerStages, stage) || !slices.Contains(PAWorkerResults, result) {
+		return
+	}
+	r.pa.workerStage.WithLabelValues(stage, result).Observe(d.Seconds())
 }
 
 // CountPAOutbox counts one outbox outcome. Satisfies pa.OutboxCounter.

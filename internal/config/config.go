@@ -580,6 +580,13 @@ type Config struct {
 	// and with it off no PA route is registered, no PA bot token is read and
 	// nothing PA-related starts. Set via PA_ENABLED.
 	PAEnabled bool
+	// PATracingEnabled lets new PA jobs be sampled for spans
+	// (PA_TRACING_ENABLED). Default false; the correlation context, metrics
+	// and logs do not depend on it. Read only when PAEnabled.
+	PATracingEnabled bool
+	// PATraceSampleRatio is the share of jobs sampled when tracing is
+	// enabled (PA_TRACE_SAMPLE_RATIO), in [0,1]. Default 1.
+	PATraceSampleRatio float64
 	// PABotToken is the dedicated PA Bot API token (PA_BOT_TOKEN). It has no
 	// default, is read only when PAEnabled is true, and must belong to a
 	// different bot than TELEGRAM_LOGIN_BOT_TOKEN: the PA bot is its own
@@ -698,7 +705,33 @@ func loadPA(c *Config) error {
 	if err := loadPAAllowlist(c); err != nil {
 		return err
 	}
+	if err := loadPATracing(c); err != nil {
+		return err
+	}
 	return loadPALimits(c)
+}
+
+// loadPATracing reads PA_TRACING_ENABLED (default false) and
+// PA_TRACE_SAMPLE_RATIO (default 1, within [0,1]). An unusable value is
+// refused rather than defaulted.
+func loadPATracing(c *Config) error {
+	c.PATracingEnabled = false
+	if v := os.Getenv("PA_TRACING_ENABLED"); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return errors.New("PA_TRACING_ENABLED must be true or false")
+		}
+		c.PATracingEnabled = b
+	}
+	c.PATraceSampleRatio = 1
+	if v := os.Getenv("PA_TRACE_SAMPLE_RATIO"); v != "" {
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil || math.IsNaN(f) || f < 0 || f > 1 {
+			return errors.New("PA_TRACE_SAMPLE_RATIO must be a number between 0 and 1")
+		}
+		c.PATraceSampleRatio = f
+	}
+	return nil
 }
 
 func loadPALimits(c *Config) error {

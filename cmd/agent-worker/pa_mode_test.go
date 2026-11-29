@@ -65,7 +65,7 @@ func TestRun_PAModeFailsClosedPerSetting(t *testing.T) {
 func TestPAWorkerFromEnv(t *testing.T) {
 	paEnv(t)
 	t.Setenv("AGENT_PA_BASE_URL", "https://example.org/")
-	w, err := paWorkerFromEnv("openai", "pool-token")
+	w, err := paWorkerFromEnv("openai", "pool-token", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestPAWorkerFromEnv_Streaming(t *testing.T) {
 			paEnv(t)
 			t.Setenv("AGENT_PA_BASE_URL", "https://example.org/")
 			t.Setenv("AGENT_PA_STREAMING", tc.val)
-			w, err := paWorkerFromEnv("openai", "pool-token")
+			w, err := paWorkerFromEnv("openai", "pool-token", nil)
 			if tc.bad {
 				if err == nil || !strings.Contains(err.Error(), "AGENT_PA_STREAMING") {
 					t.Fatalf("err = %v, want one naming AGENT_PA_STREAMING", err)

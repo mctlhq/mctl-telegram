@@ -245,6 +245,9 @@ type PAWorker struct {
 	// paDraftMinDelta).
 	DraftInterval time.Duration
 	DraftDelta    int
+	// Stages observes the duration of each model call, tool call and reply
+	// post (*metrics.Registry). Optional.
+	Stages PAStageObserver
 }
 
 type (
@@ -286,6 +289,11 @@ type (
 		ActionsHint string `json:"actions_hint,omitempty"`
 		// Streaming is set by the server when drafts are on.
 		Streaming bool `json:"streaming,omitempty"`
+		// TraceParent is the attempt-scoped W3C traceparent the server
+		// derived for this claim. It correlates the worker's log line
+		// with the server's; absent from an older server. Never sent
+		// anywhere.
+		TraceParent string `json:"trace_parent,omitempty"`
 	}
 	// paToolRef is where a model-facing tool name is dispatched.
 	paToolRef struct {
@@ -485,15 +493,18 @@ func (w *PAWorker) loop(ctx context.Context) error {
 			}
 		}
 		if c != nil {
-			out, err := w.Run(ctx, c)
+			jctx, stages := withPAStageRun(ctx)
+			out, err := w.Run(jctx, c)
 			if err != nil {
 				reason := paFailureReason(err)
-				slog.Warn("pa worker: job finished", "job_id", c.JobID, "attempt", c.Attempt, "outcome", string(out), "reason", string(reason), "err", err)
+				attrs := append([]any{"job_id", c.JobID, "attempt", c.Attempt, "outcome", string(out), "reason", string(reason), "err", err}, stages.attrs(c.TraceParent)...)
+				slog.Warn("pa worker: job finished", attrs...)
 				if out == PAAbandoned {
 					w.reportAbandoned(ctx, c.Token, reason)
 				}
 			} else {
-				slog.Info("pa worker: job finished", "job_id", c.JobID, "attempt", c.Attempt, "outcome", string(out))
+				attrs := append([]any{"job_id", c.JobID, "attempt", c.Attempt, "outcome", string(out)}, stages.attrs(c.TraceParent)...)
+				slog.Info("pa worker: job finished", attrs...)
 			}
 			continue
 		}
@@ -653,7 +664,19 @@ func (w *PAWorker) turn(ctx context.Context, token string, tokens int) error {
 // reply sends the answer. A 503 or a transport failure is retried until
 // the deadline. A stale answer after a retry means an earlier attempt
 // landed: the job is done.
-func (w *PAWorker) reply(ctx context.Context, token, text string, cost *float64) (PAOutcome, error) {
+func (w *PAWorker) reply(ctx context.Context, token, text string, cost *float64) (out PAOutcome, err error) {
+	start := time.Now()
+	defer func() {
+		result := PAResultOK
+		switch {
+		case out == PAReplied:
+		case out == PAAbandoned && errors.Is(err, errPAReplyTimeout):
+			result = PAResultTimeout
+		default:
+			result = paStageResult(err)
+		}
+		w.observeStage(ctx, PAStageReplyPost, result, time.Since(start))
+	}()
 	body := struct {
 		Text    string   `json:"text"`
 		CostUSD *float64 `json:"cost_usd"`
@@ -765,11 +788,13 @@ func (w *PAWorker) chat(ctx context.Context, token string, tokens int, msgs []Ch
 		}
 		var res *ChatResult
 		var err error
+		start := time.Now()
 		if sm, ok := w.Model.(PAStreamModel); ok && dr.streaming() {
 			res, err = sm.ChatPAStream(ctx, msgs, tools, dr.update)
 		} else {
 			res, err = w.Model.ChatPA(ctx, msgs, tools)
 		}
+		w.observeStage(ctx, PAStageModelCall, paStageResult(err), time.Since(start))
 		if err == nil {
 			return res, "", nil
 		}
@@ -846,7 +871,26 @@ func (w *PAWorker) callTool(ctx context.Context, token string, byName map[string
 		return paToolArgsTooBig, false, "", nil
 	}
 	var res paToolResponse
-	if _, err := w.postTimeout(ctx, PARouteTool, token, req, &res, PAToolCallTimeout); err != nil {
+	start := time.Now()
+	_, err = w.postTimeout(ctx, PARouteTool, token, req, &res, PAToolCallTimeout)
+	// The dispatch is timed once it was attempted; a call answered here
+	// (unknown tool, bad arguments) is not a tool call and records nothing.
+	switch {
+	case err != nil:
+		var he *paHTTPError
+		result := paStageResult(err)
+		if errors.As(err, &he) && he.Stop != "" {
+			result = PAResultDenied
+		}
+		w.observeStage(ctx, PAStageToolCall, result, time.Since(start))
+	case res.Status == PAStatusApprovalPending:
+		w.observeStage(ctx, PAStageToolCall, PAResultApprovalPending, time.Since(start))
+	case res.Status == "ok":
+		w.observeStage(ctx, PAStageToolCall, PAResultOK, time.Since(start))
+	default:
+		w.observeStage(ctx, PAStageToolCall, PAResultError, time.Since(start))
+	}
+	if err != nil {
 		var he *paHTTPError
 		if errors.As(err, &he) && he.Stop != "" {
 			return "", false, PAStopped, err
