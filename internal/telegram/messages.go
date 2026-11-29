@@ -36,6 +36,8 @@ type Message struct {
 	Text      string     `json:"text"`
 	Date      time.Time  `json:"date"`
 	MediaInfo *MediaInfo `json:"media_info,omitempty"`
+	// Links are the text-URL entities of the message (see DecodeLinks).
+	Links []Link `json:"links,omitempty"`
 	// MediaData holds the raw bytes of the message's media as a
 	// standard-base64 string. It is non-nil only when the caller requested
 	// inline bulk media fetch (get_messages/get_unread_messages
@@ -519,6 +521,7 @@ func decodeMessagesRaw(r tg.MessagesMessagesClass, hint *Dialog, users map[int64
 			Text:      msg.Message,
 			Date:      time.Unix(int64(msg.Date), 0).UTC(),
 			MediaInfo: DecodeMediaInfo(msg.Media),
+			Links:     messageLinks(msg),
 		})
 		rawOut = append(rawOut, msg)
 		if len(out) >= max {
