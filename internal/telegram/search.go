@@ -222,6 +222,7 @@ func decodeGlobalSearchMessages(r tg.MessagesMessagesClass, users map[int64]*tg.
 			From:      resolveSender(msg.FromID, users, chats),
 			Text:      msg.Message,
 			Date:      time.Unix(int64(msg.Date), 0).UTC(),
+			Links:     DecodeLinks(msg.Message, msg.Entities),
 		})
 		if len(out) >= max {
 			break
