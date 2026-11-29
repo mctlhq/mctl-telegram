@@ -38,6 +38,7 @@ var toolClasses = map[string]toolClass{
 	// Reads.
 	"draft_reply":                     {tier: tierRead, idempotent: false},
 	"get_acquisition_report":          {tier: tierRead, idempotent: true},
+	"get_connect_audience_report":     {tier: tierRead, idempotent: true},
 	"get_pa_principal_status":         {tier: tierRead, idempotent: true},
 	"get_broadcast":                   {tier: tierRead, idempotent: true},
 	"get_media":                       {tier: tierRead, idempotent: false},

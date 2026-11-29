@@ -152,6 +152,15 @@
       "reason": "Admin-only aggregate of sign-ups, tool-call users and 2+ active-day users per acquisition source label; no per-user data. The upstream refuses it without admin:users(:read)."
     },
     {
+      "name": "get_connect_audience_report",
+      "enabled": true,
+      "upstream_gates": [
+        "admin:users",
+        "admin:users:read"
+      ],
+      "reason": "Admin-only monthly counts of completed sign-ins by country and, separately, by browser language, with counts below 5 merged; no per-user data. The upstream refuses it without admin:users(:read)."
+    },
+    {
       "name": "mark_read",
       "enabled": true,
       "upstream_gates": [

@@ -431,7 +431,8 @@ type Config struct {
 	// it, with no redeploy of this repository required beyond the env change.
 	// Set via MCP_APPS_ENABLED.
 	AppsEnabled bool
-	// AppsWorkspaceOnly publishes only the read-only Workspace App when Apps are enabled.
+	// AppsWorkspaceOnly publishes only the read-only Apps, Workspace and the
+	// admin sign-in audience report, when Apps are enabled.
 	AppsWorkspaceOnly bool // MCP_APPS_WORKSPACE_ONLY
 	// AppsPilot exposes Workspace to existing OAuth accounts in CanaryTelegramIDs.
 	AppsPilot bool // MCP_APPS_PILOT

@@ -399,7 +399,7 @@ func (s *Server) addToolUI(srv *mcpserver.MCPServer, tool mcplib.Tool, handler m
 // addToolUITo is addToolUI for a chosen ui:// document. The dashboard tools
 // and the two writes the dashboard prepares point at the dashboard document.
 func (s *Server) addToolUITo(srv *mcpserver.MCPServer, tool mcplib.Tool, handler mcpserver.ToolHandlerFunc, uri string) {
-	if s.legacyAppsEnabled() || (s.AppsEnabled && uri == mcpui.WorkspaceResourceURI) {
+	if s.legacyAppsEnabled() || (s.AppsEnabled && (uri == mcpui.WorkspaceResourceURI || uri == mcpui.AudienceResourceURI)) {
 		withUIResourceURI(uri)(&tool)
 	}
 	s.addTool(srv, tool, handler)
@@ -413,7 +413,8 @@ func (s *Server) addToolUITo(srv *mcpserver.MCPServer, tool mcplib.Tool, handler
 func (s *Server) handleReadAppResource(ctx context.Context, req mcplib.ReadResourceRequest) ([]mcplib.ResourceContents, error) {
 	version := mcpui.WorkspaceResourceVersion(req.Params.URI)
 	workspace := version != ""
-	if (s.AppsWorkspaceOnly || s.ToolFilter == config.TelegramWorkspaceReadOnly) && !workspace {
+	audience := req.Params.URI == mcpui.AudienceResourceURI && s.ToolFilter != config.TelegramWorkspaceReadOnly
+	if (s.AppsWorkspaceOnly || s.ToolFilter == config.TelegramWorkspaceReadOnly) && !workspace && !audience {
 		return nil, errors.New("unknown resource")
 	}
 	if auth.From(ctx) == nil {
@@ -422,7 +423,7 @@ func (s *Server) handleReadAppResource(ctx context.Context, req mcplib.ReadResou
 		}
 		return nil, errors.New("authentication required")
 	}
-	if req.Params.URI != mcpui.ResourceURI && req.Params.URI != mcpui.DashboardResourceURI && !workspace {
+	if req.Params.URI != mcpui.ResourceURI && req.Params.URI != mcpui.DashboardResourceURI && !workspace && !audience {
 		return nil, errors.New("unknown resource")
 	}
 	contents := mcpui.Contents(req.Params.URI)
@@ -574,6 +575,11 @@ func (s *Server) newMCPServer() *mcpserver.MCPServer {
 			workspace.URI = uri
 			srv.AddResource(workspace, s.handleReadAppResource)
 		}
+		// The audience report view belongs to an admin tool, which the
+		// read-only Workspace endpoint does not publish.
+		if s.ToolFilter != config.TelegramWorkspaceReadOnly {
+			srv.AddResource(mcpui.AudienceResource(), s.handleReadAppResource)
+		}
 		t, h := s.toolTelegramDashboard()
 		s.addToolUITo(srv, t, h, mcpui.WorkspaceResourceURI)
 	}
@@ -670,6 +676,10 @@ func (s *Server) newMCPServer() *mcpserver.MCPServer {
 	{
 		t, h := s.toolGetAcquisitionReport()
 		s.addTool(srv, t, h)
+	}
+	{
+		t, h := s.toolGetConnectAudienceReport()
+		s.addToolUITo(srv, t, h, mcpui.AudienceResourceURI)
 	}
 	{
 		t, h := s.toolSetAccess()

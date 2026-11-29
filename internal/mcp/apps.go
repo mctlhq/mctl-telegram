@@ -37,13 +37,16 @@ func setWorkspaceToolVisibility(tool *mcplib.Tool) {
 	visibility := []string{"model"}
 	appAccessible := false
 	switch tool.Name {
-	case "telegram_dashboard", "list_dialogs", "get_messages", "search_messages":
+	case "telegram_dashboard", "list_dialogs", "get_messages", "search_messages", "get_connect_audience_report":
 		visibility = append(visibility, "app")
 		appAccessible = true
 	}
 	ui := map[string]any{"visibility": visibility}
-	if tool.Name == "telegram_dashboard" {
+	switch tool.Name {
+	case "telegram_dashboard":
 		ui["resourceUri"] = mcpui.WorkspaceResourceURI
+	case "get_connect_audience_report":
+		ui["resourceUri"] = mcpui.AudienceResourceURI
 	}
 	mergeToolMeta(tool, map[string]any{
 		"ui":                      ui,
