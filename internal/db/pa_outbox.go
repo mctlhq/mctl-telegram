@@ -344,15 +344,18 @@ func (s *Store) EnqueuePAOutbox(ctx context.Context, tx *sql.Tx, item jobs.Outbo
 
 // paOutboxColumns reads a conversation-level row's NULL job_id as 0.
 const paOutboxColumns = `id, principal, COALESCE(job_id, 0), update_id, kind, button, conversation_id, fragment_seq,
-	connection_id, approval_id, attempts, sent_parts, status, next_at_ms`
+	connection_id, approval_id, attempts, sent_parts, status, next_at_ms, created_at_ms`
 
 func scanPAOutbox(row interface{ Scan(...any) error }) (jobs.OutboxItem, error) {
 	var it jobs.OutboxItem
 	var kind, status string
-	var nextMS int64
+	var nextMS, createdMS int64
 	if err := row.Scan(&it.ID, &it.Principal, &it.JobID, &it.UpdateID, &kind, &it.Button, &it.ConversationID, &it.FragmentSeq,
-		&it.ConnectionID, &it.ApprovalID, &it.Attempts, &it.SentParts, &status, &nextMS); err != nil {
+		&it.ConnectionID, &it.ApprovalID, &it.Attempts, &it.SentParts, &status, &nextMS, &createdMS); err != nil {
 		return jobs.OutboxItem{}, err
+	}
+	if createdMS > 0 {
+		it.CreatedAt = time.UnixMilli(createdMS).UTC()
 	}
 	// An unknown kind is handed to the deliverer as is: it refuses to send
 	// it and fails the row, rather than the claim failing for every row.

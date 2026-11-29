@@ -357,6 +357,9 @@ type OutboxItem struct {
 	SentParts int
 	Status    OutboxStatus
 	NextAt    time.Time
+	// CreatedAt is when the row was queued (pa_outbox.created_at_ms); zero
+	// when unknown. Delivery latency is measured from it.
+	CreatedAt time.Time
 }
 
 // Valid reports whether the item can be enqueued.

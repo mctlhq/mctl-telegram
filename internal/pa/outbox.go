@@ -215,12 +215,33 @@ func (l *RunLoop) deliverItem(ctx context.Context, it jobs.OutboxItem) delivery 
 		// not sent twice.
 		slog.Warn("pa outbox outcome not recorded", "job_id", it.JobID, "update_id", it.UpdateID, "kind", string(it.Kind), "err", err)
 	}
+	if err == nil {
+		l.observeDelivery(it, c.Status)
+	}
 	l.count(outcome)
 	if c.Status != jobs.OutboxSent {
 		slog.Warn("pa outbox row not sent", "job_id", it.JobID, "update_id", it.UpdateID, "kind", string(it.Kind),
 			"attempt", it.Attempts, "outcome", outcome)
 	}
 	return delivery{item: it, status: c.Status, outcome: outcome}
+}
+
+// observeDelivery records the delivery phase of a job's reply row: from the
+// row's creation to a terminal send outcome that this process recorded. A
+// retry (pending), an unknown creation time or a row that is not a job's
+// reply records nothing; the duration is never taken as zero.
+func (l *RunLoop) observeDelivery(it jobs.OutboxItem, status jobs.OutboxStatus) {
+	if l.phases == nil || it.Kind != jobs.OutboxReply || it.JobID <= 0 || it.CreatedAt.IsZero() {
+		return
+	}
+	switch status {
+	case jobs.OutboxSent, jobs.OutboxFailed, jobs.OutboxDropped, jobs.OutboxUnknown:
+	default:
+		return
+	}
+	if d := l.now().Sub(it.CreatedAt); d >= 0 {
+		l.phases.ObservePARunPhase(PhaseDelivery, d)
+	}
 }
 
 func (l *RunLoop) count(outcome string) {
