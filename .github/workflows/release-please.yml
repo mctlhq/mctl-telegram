@@ -147,9 +147,10 @@ jobs:
   # the second time). A failed read therefore fails this job, red and
   # visible, and nothing is hidden behind continue-on-error.
   #
-  # Guarded: production agent-worker-managed does not exist in gitops until
-  # the production rollout after #889/#334, so until then every release
-  # emits the skip notice and publishes no ghcr.io/mctlhq/agent-worker image.
+  # Guarded per workload: production agent-worker-managed does not exist in
+  # gitops until the production rollout after #889/#334, and agent-worker-pa
+  # exists from stage C of #1539. A release publishes the
+  # ghcr.io/mctlhq/agent-worker image once either values file exists.
   # Absence (HTTP 404) skips; any read that could not be observed fails.
   agent-worker-release:
     needs: release-please
@@ -187,30 +188,38 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           READ_TOKEN: ${{ github.token }}
           TAG: ${{ needs.release-please.outputs.tag_name }}
+        # One image, two production workloads: the managed pool and the
+        # Personal Assistant worker (mctlhq/mctl-telegram#1539, stage C).
+        # Each is dispatched only when its values file exists, and an
+        # unreadable one fails the job after the others were tried.
         run: |
-          VALUES=platform-gitops/services/labs/agent-worker-managed/values.yaml
-          rc=0; GH_TOKEN="$READ_TOKEN" .github/scripts/gitops-values-present.sh "$VALUES" || rc=$?
-          case "$rc" in
-            0)
-              gh workflow run release-deploy.yaml \
-                --repo mctlhq/mctl-gitops \
-                --ref main \
-                -f repo=mctlhq/mctl-telegram \
-                -f git_ref="$TAG" \
-                -f image_name=ghcr.io/mctlhq/agent-worker \
-                -f image_tag="$TAG" \
-                -f dockerfile_path=Dockerfile.agent-worker \
-                -f team_name=labs \
-                -f component_name=agent-worker-managed
-              ;;
-            3)
-              echo "::notice::$VALUES not on mctl-gitops main; skipping agent-worker-managed dispatch"
-              ;;
-            *)
-              echo "::error::could not read $VALUES on mctl-gitops main (rc=$rc)"
-              exit 1
-              ;;
-          esac
+          failed=0
+          for COMPONENT in agent-worker-managed agent-worker-pa; do
+            VALUES=platform-gitops/services/labs/$COMPONENT/values.yaml
+            rc=0; GH_TOKEN="$READ_TOKEN" .github/scripts/gitops-values-present.sh "$VALUES" || rc=$?
+            case "$rc" in
+              0)
+                gh workflow run release-deploy.yaml \
+                  --repo mctlhq/mctl-gitops \
+                  --ref main \
+                  -f repo=mctlhq/mctl-telegram \
+                  -f git_ref="$TAG" \
+                  -f image_name=ghcr.io/mctlhq/agent-worker \
+                  -f image_tag="$TAG" \
+                  -f dockerfile_path=Dockerfile.agent-worker \
+                  -f team_name=labs \
+                  -f component_name="$COMPONENT" || failed=1
+                ;;
+              3)
+                echo "::notice::$VALUES not on mctl-gitops main; skipping $COMPONENT dispatch"
+                ;;
+              *)
+                echo "::error::could not read $VALUES on mctl-gitops main (rc=$rc)"
+                failed=1
+                ;;
+            esac
+          done
+          exit "$failed"
 
   # Release-tagged image of the Glovo MCP facade (cmd/glovo-mcp,
   # Dockerfile.glovo-mcp). Modelled on agent-worker-release: this guard is the
