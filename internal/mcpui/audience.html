@@ -49,7 +49,7 @@ td.num,th.num { text-align:right; }
 <header>
   <h1>Sign-in audience</h1>
   <div class="controls">
-    <label>Range<select id="range" disabled><option value="3">3 months</option><option value="6">6 months</option><option value="12">12 months</option><option value="25">25 months</option></select></label>
+    <label>Range<select id="range" disabled></select></label>
     <label>Month<select id="month" disabled></select></label>
     <button id="refresh" type="button" disabled>Refresh</button>
   </div>
@@ -178,6 +178,21 @@ function drawMonth() {
   bars(byId("languages"), month.language || [], languageNames);
 }
 
+const RANGES = [3, 6, 12, 25];
+
+// The range control always names what is drawn, so a report of another length
+// (the model may ask for any from 1 to 25) gets its own entry, and Refresh
+// asks for the same one again.
+function showRange(length) {
+  const lengths = [...new Set([...RANGES, length])].sort((a, b) => a - b);
+  byId("range").replaceChildren(...lengths.map(months => {
+    const option = element("option", months === 1 ? "1 month" : months + " months");
+    option.value = String(months);
+    return option;
+  }));
+  byId("range").value = String(length);
+}
+
 function accept(value) {
   if (!value || !Array.isArray(value.months) || !value.months.length) {
     showError("The report could not be read.");
@@ -195,9 +210,7 @@ function accept(value) {
   }).reverse());
   byId("month").value = selected;
   byId("month").disabled = false;
-  if (byId("range").querySelector('option[value="' + report.months.length + '"]')) {
-    byId("range").value = String(report.months.length);
-  }
+  showRange(report.months.length);
   byId("months").replaceChildren(...report.months.map(entry => {
     const row = element("tr");
     row.append(
@@ -294,6 +307,7 @@ window.addEventListener("message", event => {
   }
 });
 
+showRange(RANGES[0]);
 byId("month").addEventListener("change", () => {
   selected = byId("month").value;
   drawMonth();

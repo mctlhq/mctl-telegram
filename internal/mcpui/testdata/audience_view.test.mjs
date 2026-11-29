@@ -15,7 +15,6 @@ function node() {
     append(...items) { this.children.push(...items); },
     replaceChildren(...items) { this.children = items; },
     addEventListener(type, fn) { listeners[type] = fn; },
-    querySelector: () => ({}),
   };
 }
 
@@ -97,6 +96,15 @@ for (const [name, params] of [
     assert.equal(view.get("status").textContent, "The report could not be read.");
   });
 }
+
+test("the range control names the length of the drawn report", async () => {
+  const view = await start();
+  view.result({ structuredContent: report });
+  assert.equal(view.get("range").value, "2");
+  assert.deepEqual(view.get("range").children.map(option => option.value), ["2", "3", "6", "12", "25"]);
+  view.get("refresh").listeners.click();
+  assert.equal(view.sent.at(-1).params.arguments.months, 2);
+});
 
 test("refresh calls the report tool and shows a refused call as an error", async () => {
   const view = await start();
