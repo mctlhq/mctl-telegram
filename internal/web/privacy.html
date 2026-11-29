@@ -151,6 +151,12 @@
         <td>Removed by account deletion</td>
       </tr>
       <tr>
+        <td><code>connect_audience_monthly</code></td>
+        <td>The monthly counts described under <a href="#audience-statistics">Audience statistics</a>: a month, a country or a language, and a number. No account identifier.</td>
+        <td>Learning where the service is used</td>
+        <td>25 months. Account deletion does not change them.</td>
+      </tr>
+      <tr>
         <td>Database backups</td>
         <td>Copies of the database, including the tables above</td>
         <td>Disaster recovery</td>
@@ -185,7 +191,7 @@
 
   <h2 id="audience-statistics">Audience statistics</h2>
   <p>To operate the service and understand where it is used, we look at aggregate request statistics from Cloudflare, our network provider, such as counts of requests or of distinct IP addresses by country, device type, operating system, and client software. These figures also cover the sign-in and connect pages. IP addresses are read only to produce a count and are not copied into the service database or into the resulting figures. We do not attach these figures to an account.</p>
-  <p>We may also keep our own monthly counts of completed sign-ins by country, as reported by Cloudflare, and separately by the preferred language your browser sends. Each count holds only a month, a country or a language, and a number. It holds no account or Telegram identifier, IP address, user agent, or exact time, and country and language are not combined. A browser that sends the Global Privacy Control signal is not counted. Counts are deleted after 25 months. Because they are not linked to an account, deleting your account does not change them. In a month with very few sign-ins, the operator, who can also see database backups and audit times, might be able to infer which sign-in changed a count.</p>
+  <p>We also keep our own monthly counts of completed sign-ins by country, as reported by Cloudflare, and separately by the preferred language your browser sends. Each count holds only a month, a country or a language, and a number. It holds no account or Telegram identifier, IP address, user agent, or exact time, and country and language are not combined. A browser that sends the Global Privacy Control signal is not counted. Counts are deleted after 25 months. Because they are not linked to an account, deleting your account does not change them. In a month with very few sign-ins, the operator, who can also see database backups and audit times, might be able to infer which sign-in changed a count.</p>
 
   <h2>Communication Agent controls</h2>
   <ul>

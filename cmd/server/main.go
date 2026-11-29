@@ -426,6 +426,8 @@ func main() {
 	// Fork eval runs (P4.3 S2): expires runs left open past their TTL. Runs
 	// whether or not ASSISTANT_FORK_EVAL_ENABLED is on.
 	go sweeper.ForkEvals(ctx, store)
+	// Connect audience counters: deletes months past the 25-month window.
+	go sweeper.ConnectAudience(ctx, store)
 	// Connect first-call reconciler: classifies grants whose window is over
 	// and deletes classified rows after connectfunnel.Retention.
 	go funnel.Run(ctx)
@@ -1233,6 +1235,7 @@ func registerOAuth(ctx context.Context, cfg *config.Config, store *db.Store, mux
 		DemoReviewerUsername:         cfg.DemoReviewerUsername,
 		DemoReviewerPassword:         cfg.DemoReviewerPassword,
 		DemoReviewerTGID:             cfg.DemoReviewerTGID,
+		CanaryTelegramIDs:            cfg.CanaryTelegramIDs,
 		EnableAccessQREnabled:        cfg.EnableAccessQREnabled,
 		TelegramAppName:              cfg.TelegramAppName,
 	}, store)
