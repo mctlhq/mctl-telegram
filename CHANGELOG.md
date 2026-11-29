@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.153.0](https://github.com/mctlhq/mctl-telegram/compare/0.152.1...0.153.0) (2026-11-29)
+
+
+### Features
+
+* **oauth:** count completed sign-ins by country and language ([6bd6c0d](https://github.com/mctlhq/mctl-telegram/commit/6bd6c0d2eac75a344b885fa490813c5313d7ee4b))
+* **oauth:** count completed sign-ins by country and language ([bc265eb](https://github.com/mctlhq/mctl-telegram/commit/bc265eb707e54c0a49dcb6d9fbe6c29c3f7f73d2))
+
 ## [0.152.1](https://github.com/mctlhq/mctl-telegram/compare/0.152.0...0.152.1) (2026-11-29)
 
 
