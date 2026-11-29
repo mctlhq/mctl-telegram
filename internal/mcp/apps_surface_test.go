@@ -11,6 +11,7 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 	"github.com/mctlhq/mctl-telegram/internal/auth"
+	"github.com/mctlhq/mctl-telegram/internal/config"
 	"github.com/mctlhq/mctl-telegram/internal/mcpui"
 )
 
@@ -314,7 +315,11 @@ func TestWorkspaceOnlyOnSharedServer(t *testing.T) {
 			}
 			continue
 		}
-		if _, ok := ui["resourceUri"]; ok {
+		if tool.Name == "get_connect_audience_report" {
+			if ui["resourceUri"] != mcpui.AudienceResourceURI {
+				t.Errorf("audience report binding = %v", ui["resourceUri"])
+			}
+		} else if _, ok := ui["resourceUri"]; ok {
 			t.Errorf("%s carries an unexpected App binding", tool.Name)
 		}
 		original, ok := baseline[tool.Name]
@@ -334,13 +339,30 @@ func TestWorkspaceOnlyOnSharedServer(t *testing.T) {
 		t.Errorf("shared mode omitted %d existing tools", len(baseline))
 	}
 	slices.Sort(appTools)
-	if want := []string{"get_messages", "list_dialogs", "search_messages", "telegram_dashboard"}; !slices.Equal(appTools, want) {
+	if want := []string{"get_connect_audience_report", "get_messages", "list_dialogs", "search_messages", "telegram_dashboard"}; !slices.Equal(appTools, want) {
 		t.Errorf("app tools = %v, want %v", appTools, want)
 	}
 	resources := srv.ListResources()
-	if len(resources) != 3 || resources[mcpui.WorkspaceResourceURI] == nil ||
+	if len(resources) != 4 || resources[mcpui.WorkspaceResourceURI] == nil ||
+		resources[mcpui.AudienceResourceURI] == nil ||
 		resources[mcpui.WorkspaceResourceV2URI] == nil || resources[mcpui.PreviousWorkspaceResourceURI] == nil {
-		t.Fatalf("shared mode must publish only the Workspace resource")
+		t.Fatalf("shared mode must publish only the Workspace and audience resources")
+	}
+	var audienceRead mcp.ReadResourceRequest
+	audienceRead.Params.URI = mcpui.AudienceResourceURI
+	if _, err := shared.handleReadAppResource(ctx, audienceRead); err != nil {
+		t.Errorf("audience resource was refused in shared mode: %v", err)
+	}
+	if _, err := shared.handleReadAppResource(context.Background(), audienceRead); err == nil {
+		t.Error("audience resource was served without authentication")
+	}
+	readOnlyEndpoint := &Server{AppsEnabled: true, ToolFilter: config.TelegramWorkspaceReadOnly}
+	endpoint := readOnlyEndpoint.newMCPServer()
+	if endpoint.ListResources()[mcpui.AudienceResourceURI] != nil || endpoint.ListTools()["get_connect_audience_report"] != nil {
+		t.Error("the read-only Workspace endpoint publishes the admin audience report")
+	}
+	if _, err := readOnlyEndpoint.handleReadAppResource(ctx, audienceRead); err == nil {
+		t.Error("the read-only Workspace endpoint served the audience resource")
 	}
 	for _, uri := range []string{mcpui.ResourceURI, mcpui.DashboardResourceURI} {
 		var request mcp.ReadResourceRequest

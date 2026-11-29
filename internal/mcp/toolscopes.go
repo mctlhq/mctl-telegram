@@ -114,10 +114,11 @@ var toolScopes = map[string][]string{
 
 	// Operator lookups: the lookup tier's admin:users:read is accepted here
 	// and nowhere else (see requireAnyScope).
-	"list_telegram_identities": {"admin:users", "admin:users:read"},
-	"get_user_audit_log":       {"admin:users", "admin:users:read"},
-	"get_acquisition_report":   {"admin:users", "admin:users:read"},
-	"get_pa_principal_status":  {"admin:users", "admin:users:read"},
+	"list_telegram_identities":    {"admin:users", "admin:users:read"},
+	"get_user_audit_log":          {"admin:users", "admin:users:read"},
+	"get_acquisition_report":      {"admin:users", "admin:users:read"},
+	"get_connect_audience_report": {"admin:users", "admin:users:read"},
+	"get_pa_principal_status":     {"admin:users", "admin:users:read"},
 
 	// Operator writes.
 	"set_telegram_access":       {"admin:users"},
