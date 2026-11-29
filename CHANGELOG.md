@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.155.0](https://github.com/mctlhq/mctl-telegram/compare/0.154.0...0.155.0) (2026-11-29)
+
+
+### Features
+
+* **mcp:** add the sign-in audience report and its view ([af6e318](https://github.com/mctlhq/mctl-telegram/commit/af6e318b854daeb0e2f91ef07d97317e062a4bef))
+* **mcp:** add the sign-in audience report and its view ([6b2a9f0](https://github.com/mctlhq/mctl-telegram/commit/6b2a9f0923f22daa52dfd82e5bdc3568c933ba78))
+* **pa:** Vault transit KEK with Kubernetes auth for production ([98c347b](https://github.com/mctlhq/mctl-telegram/commit/98c347b373f0ca04b0781a8ac40b4a78664e17b6))
+
+
+### Bug Fixes
+
+* **local:** give the bridge daemon a peer cache ([e1ad339](https://github.com/mctlhq/mctl-telegram/commit/e1ad33929b3fd144d1c45dd79fb86b1766fd287a))
+* **local:** give the bridge daemon a peer cache ([c933fc5](https://github.com/mctlhq/mctl-telegram/commit/c933fc503289b6be3480a35e597d08f040253fc6))
+* **mcp:** name the drawn range in the audience view ([ec3f26d](https://github.com/mctlhq/mctl-telegram/commit/ec3f26d61dff5b614a3d209bd6b172ab1660d3c0))
+* **pa:** address review nits on the transit Kubernetes login ([25209b0](https://github.com/mctlhq/mctl-telegram/commit/25209b051cc8734241444219a99a294b601276b6)), closes [#1539](https://github.com/mctlhq/mctl-telegram/issues/1539)
+
 ## [0.154.0](https://github.com/mctlhq/mctl-telegram/compare/0.153.0...0.154.0) (2026-11-29)
 
 
