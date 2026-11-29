@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.156.0](https://github.com/mctlhq/mctl-telegram/compare/0.155.1...0.156.0) (2026-11-29)
+
+
+### Features
+
+* **messages:** return text-URL links behind message words ([a09ee6b](https://github.com/mctlhq/mctl-telegram/commit/a09ee6bc30cdcc301dd8dee82db7117b259d1e30))
+
+
+### Bug Fixes
+
+* **messages:** refuse a link with a port-only authority ([addbc2d](https://github.com/mctlhq/mctl-telegram/commit/addbc2d90d10692ade2ab6665429224a7682f6ff))
+
 ## [0.155.1](https://github.com/mctlhq/mctl-telegram/compare/0.155.0...0.155.1) (2026-11-29)
 
 
