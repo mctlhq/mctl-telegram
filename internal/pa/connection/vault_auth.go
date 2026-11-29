@@ -63,14 +63,21 @@ func (a *kubernetesAuth) Token(ctx context.Context) (string, error) {
 	if reuse < minTokenReuse {
 		reuse = minTokenReuse
 	}
+	// The floor never keeps a token past its own lease.
+	if lease > 0 && reuse > lease {
+		reuse = lease
+	}
 	a.token, a.renewAt = tok, now.Add(reuse)
 	return tok, nil
 }
 
-// Invalidate drops the cached token.
-func (a *kubernetesAuth) Invalidate() {
+// Invalidate drops the cached token if it is the one Vault refused; a
+// token a concurrent call has logged in for since is kept.
+func (a *kubernetesAuth) Invalidate(refused string) {
 	a.mu.Lock()
-	a.token = ""
+	if a.token == refused {
+		a.token = ""
+	}
 	a.mu.Unlock()
 }
 

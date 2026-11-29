@@ -245,7 +245,7 @@ type TransitKEK struct {
 	client *http.Client
 	// invalidate drops a cached Vault token after Vault refuses it, so the
 	// next call logs in again. Nil for a caller-supplied token source.
-	invalidate func()
+	invalidate func(token string)
 }
 
 // maxVaultBody caps a Vault response body.
@@ -327,6 +327,12 @@ func (k *TransitKEK) Unwrap(ctx context.Context, wrapped []byte) ([]byte, error)
 func (k *TransitKEK) call(ctx context.Context, op string, body map[string]string, out any) error {
 	tok, err := k.token(ctx)
 	if err != nil || tok == "" {
+		// The built-in Kubernetes login returns fixed, value-free errors
+		// (status code, unreadable token file), which tell a missing token
+		// volume from a mis-bound role; a caller's source is not wrapped.
+		if err != nil && k.invalidate != nil {
+			return fmt.Errorf("pa connection: no vault token: %w", err)
+		}
 		return errors.New("pa connection: no vault token")
 	}
 	b, err := json.Marshal(body)
@@ -353,7 +359,7 @@ func (k *TransitKEK) call(ctx context.Context, op string, body map[string]string
 		// A refused token (expired, revoked) is dropped so the next call
 		// logs in again; this call still fails.
 		if resp.StatusCode == http.StatusForbidden && k.invalidate != nil {
-			k.invalidate()
+			k.invalidate(tok)
 		}
 		// The body may echo request material; it is never included.
 		return fmt.Errorf("pa connection: transit %s: status %d", op, resp.StatusCode)
