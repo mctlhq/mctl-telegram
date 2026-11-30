@@ -375,6 +375,10 @@ type toolResponse struct {
 
 type refusalResponse struct {
 	Stop string `json:"stop"`
+	// ToolError is set only for a card refusal the model is told about
+	// (cardRefusalOutputs): one fixed sentence. Without it the refusal
+	// ends the run. A worker that does not know the field ends the run too.
+	ToolError string `json:"tool_error,omitempty"`
 }
 
 // refusal is a decided "no": its reason and HTTP status.
@@ -485,7 +489,24 @@ func (d *Dispatcher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Args: req.Arguments, Token: token, Flags: flags,
 		})
 		if ref != nil {
-			d.refuse(w, r, with(base, ref.reason), ref.code)
+			output := cardRefusalOutputs[ref.reason]
+			if output != "" {
+				// The run goes on only if it is still allowed to: what a
+				// dispatched call is checked for afterwards. A
+				// connection that changed or a job that stopped while the
+				// devices were read ends the run, as does a failed
+				// check.
+				dispatched = true
+				fctx := context.WithoutCancel(ctx)
+				ferr := call.Finish(fctx)
+				if ferr == nil {
+					ferr = d.cfg.Jobs.StillRunning(fctx, job)
+				}
+				if ferr != nil {
+					output = ""
+				}
+			}
+			d.refuseWith(w, r, with(base, ref.reason), ref.code, output)
 			return
 		}
 		if lowered != nil {
@@ -1015,6 +1036,14 @@ func (d *Dispatcher) logDrift(server string, s *catalog.Surface) {
 }
 
 func (d *Dispatcher) refuse(w http.ResponseWriter, r *http.Request, ref Refusal, code int) {
+	d.refuseWith(w, r, ref, code, "")
+}
+
+// refuseWith is refuse with the sentence the model may be told
+// (cardRefusalOutputs), "" for none. A refusal whose audit entry was due
+// and could not be appended is answered without it: an unavailable audit
+// log ends the run.
+func (d *Dispatcher) refuseWith(w http.ResponseWriter, r *http.Request, ref Refusal, code int, output string) {
 	server := ref.Server
 	if !d.pinned(server) {
 		server = invalidServer
@@ -1027,12 +1056,14 @@ func (d *Dispatcher) refuse(w http.ResponseWriter, r *http.Request, ref Refusal,
 		d.recordSuppressed(r.Context(), closed)
 	}
 	if audit {
-		d.cfg.Executor.RecordRefusal(r.Context(), ref, d.pinned)
+		if err := d.cfg.Executor.RecordRefusal(r.Context(), ref, d.pinned); err != nil {
+			output = ""
+		}
 	} else {
 		status = statusRefusedUnaudited
 	}
 	d.count(server, status, ref.Reason)
-	writeJSON(w, code, refusalResponse{Stop: ref.Reason})
+	writeJSON(w, code, refusalResponse{Stop: ref.Reason, ToolError: output})
 }
 
 // allowRefusalAudit reports whether a refusal for reason may be written to
@@ -1096,7 +1127,7 @@ func (d *Dispatcher) closeRefusalWindowsLocked(now time.Time) []suppressedRefusa
 // recordSuppressed writes one summary row per class of each closed window.
 func (d *Dispatcher) recordSuppressed(ctx context.Context, closed []suppressedRefusals) {
 	for _, c := range closed {
-		d.cfg.Executor.RecordRefusal(ctx, Refusal{
+		_ = d.cfg.Executor.RecordRefusal(ctx, Refusal{
 			Principal: c.principal, Reason: c.reason, Suppressed: int64(c.n),
 		}, d.pinned)
 	}

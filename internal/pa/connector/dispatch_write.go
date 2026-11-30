@@ -439,7 +439,7 @@ func (w *WriteExecutor) DispatchApproved(ctx context.Context, principal int64, a
 	if !found {
 		// No row of this principal to describe the call with: the refusal
 		// is recorded like a dispatcher refusal, with markers.
-		w.cfg.Executor.RecordRefusal(ctx, Refusal{Principal: principal, Reason: reason}, func(string) bool { return false })
+		_ = w.cfg.Executor.RecordRefusal(ctx, Refusal{Principal: principal, Reason: reason}, func(string) bool { return false })
 		w.count(invalidServer, StatusRefused, reason)
 		return WriteOutcome{Status: StatusRefused, Reason: reason}, nil
 	}
@@ -980,7 +980,7 @@ func (w *WriteExecutor) record(ctx context.Context, base Entry, status Status, r
 	if status == StatusOK || status == StatusToolError {
 		post.ResultSHA256 = digest(output)
 	}
-	w.cfg.Executor.appendDetached(ctx, post)
+	_ = w.cfg.Executor.appendDetached(ctx, post)
 	w.count(base.Server, status, reason)
 }
 
@@ -1105,7 +1105,7 @@ func (s StaleWriteSweeper) SweepOnce(ctx context.Context) (int, error) {
 			// was never made.
 			status, reason = StatusRefused, ReasonNeverSent
 		}
-		s.Executor.appendDetached(ctx, Entry{
+		_ = s.Executor.appendDetached(ctx, Entry{
 			CallID:            d.ID,
 			Phase:             PhaseResult,
 			Principal:         d.Principal,

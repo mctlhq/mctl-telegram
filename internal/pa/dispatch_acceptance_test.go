@@ -531,6 +531,7 @@ type answer struct {
 	Status    string `json:"status"`
 	Output    string `json:"output"`
 	Truncated bool   `json:"truncated"`
+	ToolError string `json:"tool_error"`
 	raw       string
 }
 

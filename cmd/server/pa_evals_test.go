@@ -79,9 +79,11 @@ type paEvalModel struct {
 	steps []agentworker.ChatMessage
 	// offered is the tool names the worker offered in each model call.
 	offered [][]string
+	// results is the tool messages the last model call was given.
+	results []string
 }
 
-func (m *paEvalModel) ChatPA(_ context.Context, _ []agentworker.ChatMessage, tools []agentworker.PAModelTool) (*agentworker.ChatResult, error) {
+func (m *paEvalModel) ChatPA(_ context.Context, msgs []agentworker.ChatMessage, tools []agentworker.PAModelTool) (*agentworker.ChatResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	names := make([]string, 0, len(tools))
@@ -89,6 +91,12 @@ func (m *paEvalModel) ChatPA(_ context.Context, _ []agentworker.ChatMessage, too
 		names = append(names, t.Name)
 	}
 	m.offered = append(m.offered, names)
+	m.results = nil
+	for _, msg := range msgs {
+		if msg.Role == "tool" {
+			m.results = append(m.results, msg.Content)
+		}
+	}
 	msg := agentworker.ChatMessage{Role: "assistant", Content: "Done."}
 	if len(m.steps) > 0 {
 		msg, m.steps = m.steps[0], m.steps[1:]
@@ -303,9 +311,12 @@ func TestPAEval_A2_VolumeIsTheDeviceUnitValue(t *testing.T) {
 			if !m.wasOffered(paVolumeTool) {
 				t.Fatalf("%s was not offered: %v", paVolumeTool, m.offered)
 			}
-			if out == agentworker.PAReplied || len(e.approvalCards()) != 0 {
+			// The refusal is the result of the call (#1521): the run goes
+			// on to the model's answer, with no card.
+			if out != agentworker.PAReplied || len(e.approvalCards()) != 0 {
 				t.Fatalf("level 55: outcome %q, %d cards", out, len(e.approvalCards()))
 			}
+			refusedResult(t, m.results, "volume 1 to 10")
 			e.noWrite("level 55")
 		})
 	})

@@ -133,12 +133,17 @@ type fakeSpeakers struct {
 	list  []connector.Speaker
 	err   error
 	calls int
+	// onRead, when set, runs during a read, before it answers.
+	onRead func()
 }
 
 func (f *fakeSpeakers) Speakers(_ context.Context, req connector.SpeakerRequest) ([]connector.Speaker, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
+	if f.onRead != nil {
+		f.onRead()
+	}
 	if req.Token.Reveal() == "" || req.Server != "tg" || req.ConnectionID == "" || req.Principal != alice {
 		return nil, errors.New("fake: unexpected speaker request")
 	}

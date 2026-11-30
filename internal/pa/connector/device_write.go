@@ -251,6 +251,13 @@ func (c *Cards) readDevices(ctx context.Context, req CardRequest, light bool) ([
 		AuthorityRevision: req.AuthorityRevision, Server: req.Server, Token: req.Token,
 	}
 	unreadable := &refusal{ReasonDevicesUnreadable, http.StatusServiceUnavailable}
+	// As in listedSpeaker: an audit failure is not an unreadable list.
+	failed := func(err error) *refusal {
+		if errors.Is(err, ErrAuditUnavailable) {
+			return &refusal{ReasonAuditUnavailable, http.StatusServiceUnavailable}
+		}
+		return unreadable
+	}
 	var out []detailSpeaker
 	if light {
 		reader := c.cfg.Lights[req.Server]
@@ -262,7 +269,7 @@ func (c *Cards) readDevices(ctx context.Context, req CardRequest, light bool) ([
 			return nil, &refusal{ReasonDeviceNotListed, http.StatusUnprocessableEntity}
 		}
 		if err != nil {
-			return nil, unreadable
+			return nil, failed(err)
 		}
 		for _, l := range lights {
 			out = append(out, detailSpeaker{ID: l.ID, Name: l.Name, Room: l.Room, Home: l.Home, Type: l.Type, Kind: detailKindLight})
@@ -277,7 +284,7 @@ func (c *Cards) readDevices(ctx context.Context, req CardRequest, light bool) ([
 			return nil, &refusal{ReasonDeviceNotListed, http.StatusUnprocessableEntity}
 		}
 		if err != nil {
-			return nil, unreadable
+			return nil, failed(err)
 		}
 		for _, s := range speakers {
 			out = append(out, detailSpeaker{ID: s.ID, Name: s.Name, Room: s.Room, Home: s.Home, Type: s.Type, Kind: detailKindSpeaker})

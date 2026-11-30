@@ -64,6 +64,9 @@ type paFakeAlice struct {
 	// drifted makes the listing describe alice_play_music in other words
 	// than the pin holds.
 	drifted atomic.Bool
+	// failReads is how many of the next alice_list_devices calls answer
+	// with a tool error, as for an upstream failure.
+	failReads atomic.Int32
 	// summary, when set, is the text alice_get_home_summary returns: a
 	// read whose content the tests choose.
 	summary atomic.Value
@@ -71,6 +74,9 @@ type paFakeAlice struct {
 	// test releases it (paAliceHold).
 	hold atomic.Pointer[paAliceHold]
 }
+
+// paUpstreamMarker is text only the upstream server's error holds.
+const paUpstreamMarker = "SYNTHETIC-ECONNRESET"
 
 // paAliceHold is one approved call held on the wire. entered is closed
 // when the server has the call, cancelled when the caller's context ends
@@ -109,6 +115,9 @@ func (a *paFakeAlice) CallTool(_ context.Context, _ connection.Secret, tool stri
 			return out, err
 		}
 	case "alice_list_devices":
+		if a.failReads.Add(-1) >= 0 {
+			return []byte(`{"isError":true,"content":[{"type":"text","text":"[upstream-failure] cause=` + paUpstreamMarker + `"}]}`), nil
+		}
 		return []byte(`{"content":[{"type":"text","text":"two devices"}],"structuredContent":{"only_speakers":false,"devices":[` + paKitchenSpeaker + `,` + paDeskLamp + `]}}`), nil
 	}
 	return []byte(`{"content":[{"type":"text","text":"nothing"}]}`), nil

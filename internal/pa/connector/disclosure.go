@@ -267,6 +267,11 @@ func listedSpeaker(ctx context.Context, reader SpeakerReader, req CardRequest, d
 	if errors.Is(err, ErrNoSuchDevices) {
 		return nil, &refusal{ReasonDeviceNotListed, http.StatusUnprocessableEntity}
 	}
+	// A read whose audit entry could not be written is an audit failure,
+	// not an unreadable list: it ends the run (cardRefusalOutputs).
+	if errors.Is(err, ErrAuditUnavailable) {
+		return nil, &refusal{ReasonAuditUnavailable, http.StatusServiceUnavailable}
+	}
 	if err != nil || len(speakers) == 0 {
 		return nil, &refusal{ReasonDevicesUnreadable, http.StatusServiceUnavailable}
 	}
