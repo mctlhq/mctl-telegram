@@ -388,7 +388,7 @@ func TestRunLoop_S1R1(t *testing.T) {
 		for _, f := range c.Fragments {
 			total += jobs.EstimateTokens(f.Text)
 		}
-		if total > lim.MaxContextTokens || len(c.Fragments) == 0 ||
+		if total > historyBudget(lim.MaxContextTokens) || len(c.Fragments) == 0 ||
 			!strings.HasPrefix(c.Fragments[len(c.Fragments)-1].Text, "third") {
 			t.Fatalf("context of %d tokens, %d fragments", total, len(c.Fragments))
 		}
