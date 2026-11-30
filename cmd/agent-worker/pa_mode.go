@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 
 	"github.com/mctlhq/mctl-telegram/internal/agentworker"
@@ -72,6 +73,13 @@ func paWorkerFromEnv(runnerName, poolToken string, stages agentworker.PAStageObs
 	if err != nil {
 		return nil, err
 	}
+	// Telemetry labels of the cost figure; neither changes cost_usd.
+	if prices.Source, err = envPriceSource("MODEL_PRICE_SOURCE"); err != nil {
+		return nil, err
+	}
+	if prices.Basis, err = envPricingBasis("MODEL_PRICING_BASIS"); err != nil {
+		return nil, err
+	}
 	if !(prices.InputUSDPerMTok > 0) || !(prices.OutputUSDPerMTok > 0) {
 		// A zero price would report every run as free and defeat the
 		// worker's own job-cost check.
@@ -92,8 +100,35 @@ func paWorkerFromEnv(runnerName, poolToken string, stages agentworker.PAStageObs
 	}
 	return &agentworker.PAWorker{
 		BaseURL: base, PoolToken: poolToken, Model: oc, Prices: prices,
-		Health: &agentworker.Health{}, Concurrency: concurrency, Streaming: streaming, Stages: stages,
+		Health: &agentworker.Health{}, Concurrency: concurrency, Streaming: streaming, Stages: stages, ModelName: oc.Model,
 	}, nil
+}
+
+var priceSourcePattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,64}$`)
+
+// envPriceSource reads the optional price provenance label; unset is
+// agentworker.PriceSourceDefault.
+func envPriceSource(name string) (string, error) {
+	v := strings.TrimSpace(os.Getenv(name))
+	if v == "" {
+		return agentworker.PriceSourceDefault, nil
+	}
+	if !priceSourcePattern.MatchString(v) {
+		return "", fmt.Errorf("%s must match [A-Za-z0-9._:-]{1,64}", name)
+	}
+	return v, nil
+}
+
+// envPricingBasis reads the optional pricing basis: token (default) or
+// subscription. Anything else is a startup error.
+func envPricingBasis(name string) (string, error) {
+	switch v := strings.ToLower(strings.TrimSpace(os.Getenv(name))); v {
+	case "", agentworker.PricingBasisToken:
+		return agentworker.PricingBasisToken, nil
+	case agentworker.PricingBasisSubscription:
+		return v, nil
+	}
+	return "", fmt.Errorf("%s must be %q or %q", name, agentworker.PricingBasisToken, agentworker.PricingBasisSubscription)
 }
 
 // validatePABaseURL accepts an http(s) origin: the PA routes are absolute

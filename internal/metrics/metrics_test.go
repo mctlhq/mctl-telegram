@@ -752,9 +752,9 @@ func TestNew_RegistersUsageLedgerMetrics(t *testing.T) {
 // (enums, route patterns, tool names, model ids). A label not in this set, and
 // not in reviewedIdentifierLabels, fails TestMetricLabelNamesAreAllowlisted.
 var boundedLabelNames = map[string]bool{
-	"class": true, "client": true, "completeness": true, "direction": true, "event": true,
+	"basis": true, "class": true, "client": true, "completeness": true, "coverage": true, "direction": true, "event": true,
 	"identity_kind": true, "kind": true, "method": true, "model": true,
-	"op": true, "outcome": true, "phase": true, "problem": true, "provider": true,
+	"op": true, "outcome": true, "phase": true, "returned": true, "usage": true, "problem": true, "provider": true,
 	"reason": true, "result": true, "route": true, "runner": true,
 	"scope": true, "server": true, "stage": true, "status": true, "status_code": true,
 	"surface": true, "tool": true, "traffic": true, "ua_family": true,

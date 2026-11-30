@@ -248,6 +248,12 @@ type PAWorker struct {
 	// Stages observes the duration of each model call, tool call and reply
 	// post (*metrics.Registry). Optional.
 	Stages PAStageObserver
+	// ModelName is the configured model id (AGENT_MODEL), the reference for
+	// the returned-model class of usage telemetry. Optional.
+	ModelName string
+	// Usage observes provider attempts, tokens and the list-price estimate
+	// (*metrics.Registry). Optional; telemetry only.
+	Usage PAUsageObserver
 }
 
 type (
@@ -494,16 +500,18 @@ func (w *PAWorker) loop(ctx context.Context) error {
 		}
 		if c != nil {
 			jctx, stages := withPAStageRun(ctx)
+			jctx, usage := withPAUsageRun(jctx)
 			out, err := w.Run(jctx, c)
+			w.finishUsage(jctx, out)
 			if err != nil {
 				reason := paFailureReason(err)
-				attrs := append([]any{"job_id", c.JobID, "attempt", c.Attempt, "outcome", string(out), "reason", string(reason), "err", err}, stages.attrs(c.TraceParent)...)
+				attrs := append([]any{"job_id", c.JobID, "attempt", c.Attempt, "outcome", string(out), "reason", string(reason), "err", err}, append(stages.attrs(c.TraceParent), usage.attrs(w)...)...)
 				slog.Warn("pa worker: job finished", attrs...)
 				if out == PAAbandoned {
 					w.reportAbandoned(ctx, c.Token, reason)
 				}
 			} else {
-				attrs := append([]any{"job_id", c.JobID, "attempt", c.Attempt, "outcome", string(out)}, stages.attrs(c.TraceParent)...)
+				attrs := append([]any{"job_id", c.JobID, "attempt", c.Attempt, "outcome", string(out)}, append(stages.attrs(c.TraceParent), usage.attrs(w)...)...)
 				slog.Info("pa worker: job finished", attrs...)
 			}
 			continue
@@ -525,6 +533,9 @@ func (w *PAWorker) Run(ctx context.Context, c *PAClaim) (PAOutcome, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, remaining)
 	defer cancel()
+	// The usage totals: the loop's context carries one; a direct Run makes
+	// its own.
+	ctx, usage := withPAUsageRun(ctx)
 
 	maxTools := min(c.Limits.MaxToolCalls, PAMaxToolCalls)
 	maxContext := min(c.Limits.MaxContextTokens, PAMaxContextTokens)
@@ -640,7 +651,7 @@ func (w *PAWorker) Run(ctx context.Context, c *PAClaim) (PAOutcome, error) {
 		if dr != nil {
 			dr.close()
 		}
-		return w.reply(ctx, c.Token, answer, reported)
+		return w.reply(ctx, c.Token, answer, reported, usage.body(w))
 	}
 }
 
@@ -664,7 +675,7 @@ func (w *PAWorker) turn(ctx context.Context, token string, tokens int) error {
 // reply sends the answer. A 503 or a transport failure is retried until
 // the deadline. A stale answer after a retry means an earlier attempt
 // landed: the job is done.
-func (w *PAWorker) reply(ctx context.Context, token, text string, cost *float64) (out PAOutcome, err error) {
+func (w *PAWorker) reply(ctx context.Context, token, text string, cost *float64, usage *paUsageBody) (out PAOutcome, err error) {
 	start := time.Now()
 	defer func() {
 		result := PAResultOK
@@ -678,9 +689,10 @@ func (w *PAWorker) reply(ctx context.Context, token, text string, cost *float64)
 		w.observeStage(ctx, PAStageReplyPost, result, time.Since(start))
 	}()
 	body := struct {
-		Text    string   `json:"text"`
-		CostUSD *float64 `json:"cost_usd"`
-	}{text, cost}
+		Text    string       `json:"text"`
+		CostUSD *float64     `json:"cost_usd"`
+		Usage   *paUsageBody `json:"usage,omitempty"`
+	}{text, cost, usage}
 	backoff := time.Second
 	for attempt := 1; ; attempt++ {
 		_, err := w.post(ctx, PARouteReply, token, body, nil)
@@ -795,6 +807,7 @@ func (w *PAWorker) chat(ctx context.Context, token string, tokens int, msgs []Ch
 			res, err = w.Model.ChatPA(ctx, msgs, tools)
 		}
 		w.observeStage(ctx, PAStageModelCall, paStageResult(err), time.Since(start))
+		w.observeAttempt(ctx, res, err)
 		if err == nil {
 			return res, "", nil
 		}

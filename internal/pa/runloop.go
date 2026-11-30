@@ -144,6 +144,9 @@ type RunLoopConfig struct {
 	CallbackMetrics CallbackCounter
 	// FailureMetrics counts PA jobs that ended without an answer. Optional.
 	FailureMetrics FailureCounter
+	// UsageMetrics records the settled amount and the usage report of a
+	// finished run. Optional.
+	UsageMetrics UsageObserver
 	// Admins receives direct PA bot alerts when a run fails without an answer
 	// (TG_LOGIN_ADMINS). Optional; empty sends no operator alert.
 	Admins []int64
@@ -203,6 +206,15 @@ type FailureCounter interface {
 	CountPAJobFailure(reason string)
 }
 
+// UsageObserver records the settled run and its usage report after the
+// finish committed (*metrics.Registry). basis is a jobs.SettleBasis*
+// value, coverage a jobs.UsageCoverage* value or jobs.UsageCoverageNone,
+// model the reported configured model ("" when none). A nil token
+// pointer is a count the provider did not report.
+type UsageObserver interface {
+	ObservePASettled(basis string, settledUSD float64, coverage, model string, inputTokens, outputTokens *int64)
+}
+
 // RunLoop serves the run-loop routes and implements RunEnqueuer and
 // Limiter for Conversations.
 type RunLoop struct {
@@ -220,6 +232,7 @@ type RunLoop struct {
 	metrics     OutboxCounter
 	cbCount     CallbackCounter
 	failMetrics FailureCounter
+	usageObs    UsageObserver
 	admins      []int64
 	allowed     PrincipalAllowlist
 	typing      *typingTracker
@@ -306,7 +319,7 @@ func NewRunLoop(cfg RunLoopConfig) (*RunLoop, error) {
 	loop := &RunLoop{
 		store: cfg.Store, sealer: cfg.Sealer, pool: cfg.Pool, minter: cfg.Minter, verifier: cfg.Verifier,
 		sender: cfg.Sender, tools: cfg.Tools, limits: cfg.Limits, budget: cfg.Budget, lease: lease, now: now,
-		readTools: read, modelTools: modelTools, metrics: cfg.Metrics, cbCount: cfg.CallbackMetrics, failMetrics: cfg.FailureMetrics,
+		readTools: read, modelTools: modelTools, metrics: cfg.Metrics, cbCount: cfg.CallbackMetrics, failMetrics: cfg.FailureMetrics, usageObs: cfg.UsageMetrics,
 		admins:  uniquePositiveIDs(cfg.Admins),
 		allowed: cfg.Allowed, typing: newTypingTracker(cfg.Typing, now), timer: newRunTimer(cfg.Phases, now), phases: cfg.Phases, tracing: cfg.Tracing,
 		cards: cfg.Cards, approveTools: approve, actionsHint: cfg.ActionsHint,
@@ -575,6 +588,10 @@ type (
 		// reservation.
 		CostUSD    *float64 `json:"cost_usd"`
 		FailReason string   `json:"fail_reason,omitempty"`
+		// Usage is the worker's optional usage telemetry (#1446). It is
+		// kept raw so that a malformed object can never turn a valid reply
+		// into a refusal: it is decoded and validated apart (parseUsage).
+		Usage json.RawMessage `json:"usage,omitempty"`
 	}
 	stopResponse struct {
 		Stop string `json:"stop"`
@@ -983,8 +1000,11 @@ func (l *RunLoop) serveReply(w http.ResponseWriter, r *http.Request) {
 			slog.Warn("pa reported cost above the reservation", "job_id", ref.JobID)
 		}
 	}
+	usage := l.parseUsage(ref.JobID, req.Usage)
+	var settled jobs.FinishResult
 	j, err := l.store.FinishPAJob(ctx, ref, jobs.FinishRequest{
 		Now: l.now(), CostUSD: cost, MinTurnUSD: l.budget.MinTurnUSD, Gate: l.gate,
+		Usage: usage, Result: &settled,
 		// The answer is stored as conversation state and queued in the
 		// outbox in the finish transaction; the send happens after the
 		// commit, through the outbox, which renders it again from the
@@ -1010,6 +1030,7 @@ func (l *RunLoop) serveReply(w http.ResponseWriter, r *http.Request) {
 	// transaction and never holds up the worker. A failed send leaves the
 	// row due again; the worker's part is done either way.
 	writeJSON(w, http.StatusOK, map[string]bool{"queued": true})
+	l.observeSettled(ref.JobID, settled, usage)
 	l.timer.replied(ref.JobID, j.TraceContext)
 	l.deliverAfter(ctx, j.Principal)
 }

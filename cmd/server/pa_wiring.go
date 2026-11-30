@@ -37,6 +37,7 @@ type paMetrics interface {
 	pa.OutboxCounter
 	pa.CallbackCounter
 	pa.FailureCounter
+	pa.UsageObserver
 	pa.PhaseObserver
 	connector.Metrics
 	connector.AuditEventMetrics
@@ -219,14 +220,16 @@ func buildPA(ctx context.Context, cfg *config.Config, store *db.Store, rc *local
 	var callbackCounter pa.CallbackCounter
 	var failureCounter pa.FailureCounter
 	var phases pa.PhaseObserver
+	var usageObserver pa.UsageObserver
 	if m != nil {
 		counter, outboxCounter, callbackCounter, failureCounter, phases = m, m, m, m, m
+		usageObserver = m
 	}
 	loopCfg := pa.RunLoopConfig{
 		Store: store, Sealer: sealer, Pool: pool, Minter: minter, Verifier: verifier, Sender: sender,
 		Tools:  resolver,
 		Limits: cfg.PALimits(), Budget: cfg.PABudget(),
-		Metrics: outboxCounter, CallbackMetrics: callbackCounter, FailureMetrics: failureCounter,
+		Metrics: outboxCounter, CallbackMetrics: callbackCounter, FailureMetrics: failureCounter, UsageMetrics: usageObserver,
 		Admins:  cfg.TGLoginAdmins,
 		Allowed: allowed, Typing: sender, Drafts: sender, Getenv: os.Getenv, Phases: phases,
 		Tracing: pa.TracingConfig{Enabled: cfg.PATracingEnabled, Ratio: cfg.PATraceSampleRatio},
