@@ -7,6 +7,8 @@ package pa_test
 // conversation state, which taints the conversation.
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -131,6 +133,48 @@ func TestS2I6_ToolErrorResultTaints(t *testing.T) {
 		}
 		if got := e.preDispatchTaints(alice); len(got) != 2 || got[0] != "clean" || got[1] != "external" {
 			t.Fatalf("taints %v, want [clean external]", got)
+		}
+	})
+}
+
+// TestDispatchSendsADuplicatedResultOnce: a result that carries one value
+// both as text and as structuredContent is answered, and recorded, once; a
+// get_messages page too long for the output cap loses whole messages and
+// says so (#1594).
+func TestDispatchSendsADuplicatedResultOnce(t *testing.T) {
+	forEachDialect(t, func(t *testing.T, s *db.Store) {
+		e := newDispatchEnv(t, s)
+		token, _ := e.run(alice)
+		result := func(n int) []byte {
+			var msgs []string
+			for i := range n {
+				msgs = append(msgs, fmt.Sprintf(`{"id":%d,"text":"post-%d %s"}`, 9000-i, i, strings.Repeat("x", 1000)))
+			}
+			value := `{"messages":[` + strings.Join(msgs, ",") + `],"next_before_id":1}`
+			text, err := json.Marshal(value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return []byte(`{"content":[{"type":"text","text":` + string(text) + `}],"structuredContent":` + value + `}`)
+		}
+		for _, c := range []struct {
+			messages  int
+			truncated bool
+		}{{3, false}, {200, true}} {
+			e.tg.mu.Lock()
+			e.tg.out = result(c.messages)
+			e.tg.mu.Unlock()
+			a := e.call(token, req("tg", "get_messages", ""))
+			if a.code != http.StatusOK || strings.Contains(a.Output, "structuredContent") ||
+				strings.Count(a.Output, "post-0 ") != 1 || !json.Valid([]byte(a.Output)) {
+				t.Fatalf("%d messages: %d, %d bytes", c.messages, a.code, len(a.Output))
+			}
+			if got := strings.Contains(a.raw, `"truncated":true`); got != c.truncated {
+				t.Fatalf("%d messages: truncated %v", c.messages, got)
+			}
+			if got := e.jobs.recorded.Load(); got == nil || string(*got) != a.Output {
+				t.Fatalf("%d messages: the stored fragment differs from the answer", c.messages)
+			}
 		}
 	})
 }
