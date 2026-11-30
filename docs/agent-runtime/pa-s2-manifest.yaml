@@ -220,6 +220,7 @@
 # The change for #1585 (runs kept under the context ceiling) pointed the
 # guards in parunner.go and runloop.go at their new line numbers; their
 # code did not change.
+# Raising the ceiling moved a guard in jobs.go the same way.
 #
 # The P2S14c-* records (S2-F3, S2-A8, S2-C9) ran on the P2-S14c branch, cut
 # from cfce1134, the same way, on sqlite, restored from saved bytes; the
@@ -1399,7 +1400,7 @@ S2-I6:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.483s
     - id: P2S7-I6e
-      guard: internal/pa/jobs/jobs.go:90
+      guard: internal/pa/jobs/jobs.go:92
       guard_text: 'MaxToolOutputBytes = 64 << 10'
       mutation: "tool output cap raised past the fragment cap: `MaxToolOutputBytes = 64 << 10` -> `128 << 10`"
       killed_by:
