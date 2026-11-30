@@ -145,7 +145,7 @@ const paMenuTimeout = 30 * time.Second
 // what it uses again, so a hand-built Config cannot start a half-configured
 // PA. Any error refuses startup. ctx is main's: a SIGTERM during startup
 // cancels the tools runtime's metadata fetch.
-func buildPA(ctx context.Context, cfg *config.Config, store *db.Store, rc *localjwt.RevocationCache, m paMetrics, tracer ...trace.Tracer) (*paRuntime, error) {
+func buildPA(ctx context.Context, cfg *config.Config, store *db.Store, rc *localjwt.RevocationCache, m paMetrics, tracer trace.Tracer) (*paRuntime, error) {
 	if !cfg.PAEnabled {
 		return nil, nil
 	}
@@ -234,9 +234,7 @@ func buildPA(ctx context.Context, cfg *config.Config, store *db.Store, rc *local
 		Admins:  cfg.TGLoginAdmins,
 		Allowed: allowed, Typing: sender, Drafts: sender, Getenv: os.Getenv, Phases: phases,
 		Tracing: pa.TracingConfig{Enabled: cfg.PATracingEnabled, Ratio: cfg.PATraceSampleRatio},
-	}
-	if len(tracer) > 0 {
-		loopCfg.Tracer = tracer[0]
+		Tracer:  tracer,
 	}
 	if pf, ok := sender.(pa.PhotoFetcher); ok {
 		loopCfg.Photos = pf

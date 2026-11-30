@@ -154,7 +154,7 @@ func newPACollectors() *paCollectors {
 		}, []string{"phase"}),
 		traceDrops: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "mctl_pa_trace_spans_dropped_total",
-			Help: "Personal Assistant trace spans dropped before export: queue overflow, or a batch whose export failed or timed out. Always 0 while tracing is disabled.",
+			Help: "Personal Assistant trace spans not confirmed exported: queue overflow, a span ended after shutdown, a batch whose export failed or timed out (it may still have arrived), or spans left at the shutdown deadline. Always 0 while tracing is disabled.",
 		}),
 		unanswered: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    "mctl_pa_run_unanswered_seconds",

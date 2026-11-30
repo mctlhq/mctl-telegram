@@ -192,8 +192,10 @@ func (s *runSpans) emitWith(tc traceCtx, kind spanKind, attempt int, name string
 		return
 	}
 	defer func() { _ = recover() }()
+	// Every parent is built here, on a fresh context, from the stored run
+	// context: the sampler follows only such a parent.
 	remote := func(span [8]byte) context.Context {
-		return trace.ContextWithRemoteSpanContext(context.Background(), trace.NewSpanContext(trace.SpanContextConfig{
+		return telemetry.TrustedParent(context.Background(), trace.NewSpanContext(trace.SpanContextConfig{
 			TraceID: tc.traceID, SpanID: span, TraceFlags: trace.FlagsSampled, Remote: true,
 		}))
 	}
@@ -404,7 +406,8 @@ func (s *runSpans) toolDone(job int64, stored string, attempt int, result string
 		return
 	}
 	a := new(runAttrs).jobID(job).attempt(attempt).result(result).tool(name, known)
-	s.emitWith(tc, kindUnderAttept, attempt, SpanTool, start, end, a, result == ResultError, [8]byte{}, self)
+	errored := result != ResultOK && result != ResultApprovalPending
+	s.emitWith(tc, kindUnderAttept, attempt, SpanTool, start, end, a, errored, [8]byte{}, self)
 }
 
 // RecordMCPCall records the connector's downstream call of an admitted tool
@@ -423,8 +426,10 @@ func (l *RunLoop) RecordMCPCall(job PAJob, name, result string, start, end time.
 		l.spans.toolSpanOf(job.ref.JobID), [8]byte{})
 }
 
-// RecordToolOutcome closes the pa.tool.dispatch span of a call that ends
-// without a recorded result (an approval card, a refusal after admission).
+// RecordToolOutcome closes the pa.tool.dispatch span of an admitted call
+// with what became of it: ok, error, timeout, fenced, refused, denied or
+// approval_pending. A span already closed (fenced by StillRunning) is left
+// as it is.
 func (l *RunLoop) RecordToolOutcome(job PAJob, result string) {
 	if l.spans == nil || !job.ref.Valid() {
 		return
@@ -434,6 +439,9 @@ func (l *RunLoop) RecordToolOutcome(job PAJob, result string) {
 
 // toolKnown reports whether name is a tool the catalog pin admits.
 func (l *RunLoop) toolKnown(name string) bool { return l.readTools[name] || l.approveTools[name] }
+
+// deliveryTraceReadTimeout bounds the pa.delivery context read.
+const deliveryTraceReadTimeout = 250 * time.Millisecond
 
 // traceContextReader is the optional store read behind pa.delivery.
 type traceContextReader interface {
@@ -459,7 +467,11 @@ func (l *RunLoop) spanDelivery(ctx context.Context, it jobs.OutboxItem, status j
 	if !ok {
 		return
 	}
-	stored, err := r.PAJobTraceContext(ctx, it.JobID)
+	// Bounded: this read runs on the delivery path, and a slow store must
+	// not hold a delivery up for a span.
+	rctx, cancel := context.WithTimeout(ctx, deliveryTraceReadTimeout)
+	stored, err := r.PAJobTraceContext(rctx, it.JobID)
+	cancel()
 	if err != nil {
 		return
 	}

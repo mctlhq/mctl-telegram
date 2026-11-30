@@ -2,8 +2,9 @@ package agentworker
 
 // paspans.go emits the worker's PA trace spans. A span exists only for a job
 // whose claim carried a sampled trace_parent (flag 01), and is parented under
-// that job's own attempt span: the parent is put in the job's context in
-// loop, so concurrent jobs never share one. Spans are retroactive (started
+// that job's own attempt span: the parent is kept in the job's context under
+// a private key (never as its active span), so concurrent jobs never share
+// one and no other code in the job sees a span. Spans are retroactive (started
 // and ended in observeStage) and carry only the closed result label. The
 // worker never sends the trace context anywhere: no propagator is installed,
 // and the requests it builds carry no trace header.
@@ -17,6 +18,8 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
+
+	"github.com/mctlhq/mctl-telegram/internal/telemetry"
 )
 
 // Span attribute key shared with the server (pa.AttrResult).
@@ -42,7 +45,13 @@ func paSpanContext(tp string) (trace.SpanContext, bool) {
 	return trace.NewSpanContext(trace.SpanContextConfig{TraceID: t, SpanID: s, TraceFlags: trace.FlagsSampled, Remote: true}), true
 }
 
-// withPASpanParent puts the claim's attempt context in ctx, for this job
+// paParentKey holds a job's attempt span context under a private key. It
+// is never the context's active span: code that reads the span in a
+// context (trace.SpanFromContext: an audit label, an HTTP client's
+// instrumentation) sees none in a job's context.
+type paParentKey struct{}
+
+// withPASpanParent keeps the claim's attempt context in ctx, for this job
 // only. Without a sampled trace_parent ctx is returned unchanged.
 func (w *PAWorker) withPASpanParent(ctx context.Context, traceParent string) context.Context {
 	if w.Tracer == nil {
@@ -52,7 +61,14 @@ func (w *PAWorker) withPASpanParent(ctx context.Context, traceParent string) con
 	if !ok {
 		return ctx
 	}
-	return trace.ContextWithRemoteSpanContext(ctx, sc)
+	return context.WithValue(ctx, paParentKey{}, sc)
+}
+
+// paSpanParent returns the job's attempt span context kept by
+// withPASpanParent.
+func paSpanParent(ctx context.Context) (trace.SpanContext, bool) {
+	sc, ok := ctx.Value(paParentKey{}).(trace.SpanContext)
+	return sc, ok && sc.IsValid() && sc.IsSampled()
 }
 
 // spanStage records one finished stage as a span ending now. It never
@@ -62,7 +78,8 @@ func (w *PAWorker) spanStage(ctx context.Context, stage, result string, d time.D
 		return
 	}
 	defer func() { _ = recover() }()
-	if !trace.SpanContextFromContext(ctx).IsSampled() {
+	sc, ok := paSpanParent(ctx)
+	if !ok {
 		return
 	}
 	end := w.now()
@@ -70,7 +87,9 @@ func (w *PAWorker) spanStage(ctx context.Context, stage, result string, d time.D
 	if slices.Contains(paSpanResults, result) {
 		kv = append(kv, attribute.String(paSpanResultKey, result))
 	}
-	_, sp := w.Tracer.Start(ctx, "pa.worker."+stage, trace.WithTimestamp(end.Add(-d)), trace.WithAttributes(kv...))
+	// Started on a fresh context: nothing of the job's context reaches the
+	// span, and the span never enters the job's context.
+	_, sp := w.Tracer.Start(telemetry.TrustedParent(context.Background(), sc), "pa.worker."+stage, trace.WithTimestamp(end.Add(-d)), trace.WithAttributes(kv...))
 	if result != PAResultOK {
 		sp.SetStatus(codes.Error, "")
 	}

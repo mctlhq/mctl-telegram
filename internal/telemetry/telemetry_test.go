@@ -48,27 +48,17 @@ func TestSamplerAndIDs(t *testing.T) {
 	if got := len(exp.GetSpans()); got != 0 {
 		t.Fatalf("unsampled hint recorded: %d", got)
 	}
-	// Hinted sampled root uses hinted ids; a child follows the parent.
-	ctx, root := tr.Start(WithIDs(context.Background(), tid, sid, true), "root")
-	_, child := tr.Start(ctx, "child")
-	child.End()
+	// Hinted sampled root uses hinted ids.
+	_, root := tr.Start(WithIDs(context.Background(), tid, sid, true), "root")
 	root.End()
 	spans := exp.GetSpans()
-	if len(spans) != 2 {
-		t.Fatalf("spans = %d", len(spans))
+	if len(spans) != 1 || spans[0].SpanContext.TraceID() != tid || spans[0].SpanContext.SpanID() != sid {
+		t.Fatalf("root = %+v", spans)
 	}
-	for _, sp := range spans {
-		if sp.SpanContext.TraceID() != tid {
-			t.Fatalf("trace id %s", sp.SpanContext.TraceID())
-		}
-		if sp.Name == "root" && sp.SpanContext.SpanID() != sid {
-			t.Fatalf("root span id %s", sp.SpanContext.SpanID())
-		}
-	}
-	// Child of an unsampled remote parent is dropped; of a sampled one, kept.
+	// A child of a trusted remote parent: unsampled dropped, sampled kept.
 	exp.Reset()
 	remote := func(flags trace.TraceFlags) context.Context {
-		return trace.ContextWithRemoteSpanContext(context.Background(), trace.NewSpanContext(trace.SpanContextConfig{TraceID: tid, SpanID: sid, TraceFlags: flags, Remote: true}))
+		return TrustedParent(context.Background(), trace.NewSpanContext(trace.SpanContextConfig{TraceID: tid, SpanID: sid, TraceFlags: flags, Remote: true}))
 	}
 	_, s = tr.Start(remote(0), "off")
 	s.End()

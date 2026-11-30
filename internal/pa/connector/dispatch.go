@@ -451,9 +451,11 @@ func (d *Dispatcher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A call admitted but never recorded ends its dispatch span as denied;
-	// a recorded result has closed it already (a no-op then).
-	toolResult := "denied"
+	// The dispatch span ends with what became of the admitted call: denied
+	// when it was refused before anything was sent, else the call's own
+	// result. A span StillRunning already closed as fenced is not reopened
+	// (a no-op then).
+	toolResult := pa.ResultDenied
 	if sr := d.spanRecorder(); sr != nil {
 		defer func() { sr.RecordToolOutcome(job, toolResult) }()
 	}
@@ -527,17 +529,19 @@ func (d *Dispatcher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					output = ""
 				}
 			}
+			toolResult = pa.ResultRefused
 			d.refuseWith(w, r, with(base, ref.reason), ref.code, output)
 			return
 		}
 		if lowered != nil {
 			// A standing permission stood in for the card and the write
 			// executor handled the call (lower.go).
+			toolResult = loweredResult(lowered.Status)
 			d.answerLowered(w, req.Server, *lowered)
 			return
 		}
 		d.count(req.Server, StatusApprovalPending, "")
-		toolResult = "approval_pending"
+		toolResult = pa.ResultApprovalPending
 		writeJSON(w, http.StatusOK, toolResponse{Status: StatusApprovalPending, Output: approvalPendingOutput})
 		return
 	}
@@ -637,6 +641,7 @@ func (d *Dispatcher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return Result{Output: out, ToolError: isErr}, nil
 	})
+	toolResult = executeResult(ctx, dispatched, res, err)
 	if err != nil {
 		d.answerExecuteError(w, req.Server, err)
 		return
@@ -648,6 +653,41 @@ func (d *Dispatcher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	out, truncated := jobs.TruncateToolOutput(res.Output)
 	d.count(req.Server, string(status), "")
 	writeJSON(w, http.StatusOK, toolResponse{Status: string(status), Output: string(out), Truncated: truncated})
+}
+
+// executeResult is the dispatch span's result for an executed call: ok, a
+// tool-level error, fenced (the result was discarded because the run or
+// connection changed), timeout, refused when nothing was sent, else error.
+func executeResult(ctx context.Context, dispatched bool, res Result, err error) string {
+	var rr *refreshRefusal
+	switch {
+	case err == nil && res.ToolError:
+		return pa.ResultError
+	case err == nil:
+		return pa.ResultOK
+	case errors.Is(err, ErrDispatchFenced):
+		return pa.ResultFenced
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return pa.ResultTimeout
+	case !dispatched || errors.As(err, &rr) || errors.Is(err, ErrDispatchRefused):
+		return pa.ResultRefused
+	}
+	return pa.ResultError
+}
+
+// loweredResult is the dispatch span's result for a call the write
+// executor handled under a standing permission.
+func loweredResult(s Status) string {
+	switch s {
+	case StatusOK:
+		return pa.ResultOK
+	case StatusFenced:
+		return pa.ResultFenced
+	case StatusRefused:
+		return pa.ResultRefused
+	}
+	// A tool error, or sent with an unknown outcome.
+	return pa.ResultError
 }
 
 // taint is the run's taint for the audit record: the conversation's

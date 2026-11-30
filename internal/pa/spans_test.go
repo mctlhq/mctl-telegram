@@ -7,15 +7,19 @@ package pa_test
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/mctlhq/mctl-telegram/internal/agentworker"
 	"github.com/mctlhq/mctl-telegram/internal/pa"
@@ -120,6 +124,7 @@ func TestSpans_RunWithToolTree(t *testing.T) {
 		t.Fatal("job has no sampled stored context")
 	}
 	spans := r.exp.GetSpans()
+	uniqueSpanIDs(t, spans)
 	names := byName(spans)
 	for _, n := range []string{"pa.update", "pa.queue", "pa.attempt", "pa.turn", "pa.tool.dispatch", "pa.mcp.call", "pa.reply", "pa.job", "pa.delivery",
 		"pa.worker.model_call", "pa.worker.tool_call", "pa.worker.reply_post"} {
@@ -349,5 +354,125 @@ func TestSpans_ConcurrentWorkerIsolation(t *testing.T) {
 	}
 	if workers < 4 {
 		t.Fatalf("worker spans = %d, want a model_call and reply_post per job", workers)
+	}
+}
+
+func attrOf(s tracetest.SpanStub, key string) string {
+	for _, kv := range s.Attributes {
+		if string(kv.Key) == key {
+			return kv.Value.Emit()
+		}
+	}
+	return ""
+}
+
+// uniqueSpanIDs fails when two spans of one trace share a span id.
+func uniqueSpanIDs(t *testing.T, spans tracetest.SpanStubs) {
+	t.Helper()
+	seen := map[[24]byte]string{}
+	for _, s := range spans {
+		var k [24]byte
+		tid, sid := s.SpanContext.TraceID(), s.SpanContext.SpanID()
+		copy(k[:16], tid[:])
+		copy(k[16:], sid[:])
+		if prev, ok := seen[k]; ok {
+			t.Fatalf("%s and %s share span id %s", prev, s.Name, sid)
+		}
+		seen[k] = s.Name
+	}
+}
+
+// P3 (#1584 review): pa.tool.dispatch ends with what the call did, not with
+// the post-call liveness check. A failed or tool-error call is an errored
+// dispatch span with that result; two calls in one run are two sibling
+// dispatch spans with distinct ids, each with its own pa.mcp.call.
+func TestSpans_ToolDispatchResultIsTheCall(t *testing.T) {
+	// A call that fails outright (sent, outcome unknown) stops the run, so
+	// that case makes one call; the others make two.
+	for name, tc := range map[string]struct {
+		set   func(*fakeMCP)
+		want  string
+		calls int
+	}{
+		"ok":         {func(*fakeMCP) {}, pa.ResultOK, 2},
+		"call error": {func(f *fakeMCP) { f.callErr = errors.New("injected") }, pa.ResultError, 1},
+		"tool error": {func(f *fakeMCP) { f.out = []byte(`{"isError":true,"content":[]}`) }, pa.ResultError, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := &toolLoopModel{results: []*agentworker.ChatResult{toolCallResult(), toolCallResult(), answerResult("done")}}
+			r := newSpanRig(t, 1, m)
+			r.e.h.Consent(alice)
+			r.e.tg.mu.Lock()
+			tc.set(r.e.tg)
+			r.e.tg.mu.Unlock()
+			r.e.h.Text(alice, "who wrote to me?")
+			c, err := r.w.Claim(context.Background())
+			if err != nil || c == nil {
+				t.Fatalf("claim = %v, %v", c, err)
+			}
+			_, _ = r.w.Run(context.Background(), c)
+			r.e.h.Loop().WaitDeliveries()
+			spans := r.exp.GetSpans()
+			uniqueSpanIDs(t, spans)
+			names := byName(spans)
+			disp, calls := names[pa.SpanTool], names[pa.SpanMCPCall]
+			if len(disp) != tc.calls || len(calls) != tc.calls {
+				t.Fatalf("dispatch spans = %d, mcp spans = %d, want %d each", len(disp), len(calls), tc.calls)
+			}
+			parents := map[[8]byte]bool{}
+			for _, d := range disp {
+				if got := attrOf(d, pa.AttrResult); got != tc.want {
+					t.Errorf("dispatch result = %q, want %q", got, tc.want)
+				}
+				if errored := d.Status.Code == codes.Error; errored != (tc.want != pa.ResultOK) {
+					t.Errorf("dispatch status = %v for result %q", d.Status.Code, tc.want)
+				}
+				parents[d.SpanContext.SpanID()] = true
+			}
+			for _, c := range calls {
+				if !parents[c.Parent.SpanID()] {
+					t.Errorf("pa.mcp.call parent %s is not a dispatch span", c.Parent.SpanID())
+				}
+				delete(parents, c.Parent.SpanID())
+			}
+		})
+	}
+}
+
+// ctxModel reports whether a model call's context carries any span: the
+// worker keeps the PA parent out of the job's context (#1584 review, P1).
+type ctxModel struct {
+	*toolLoopModel
+	sawSpan atomic.Bool
+}
+
+func (m *ctxModel) ChatPA(ctx context.Context, msgs []agentworker.ChatMessage, tools []agentworker.PAModelTool) (*agentworker.ChatResult, error) {
+	if trace.SpanContextFromContext(ctx).IsValid() || trace.SpanFromContext(ctx).IsRecording() {
+		m.sawSpan.Store(true)
+	}
+	return m.toolLoopModel.ChatPA(ctx, msgs, tools)
+}
+
+// P1 (#1584 review): with recording enabled on both sides, no span,
+// recording or not, is in the context the worker hands its model and tool
+// calls, nor in the one the server's connector calls the MCP server with, so nothing there (an audit label,
+// an HTTP client's instrumentation) can write to or propagate a PA span;
+// the worker's own spans are still parented under the attempt.
+func TestSpans_WorkerJobContextCarriesNoSpan(t *testing.T) {
+	m := &ctxModel{toolLoopModel: &toolLoopModel{results: []*agentworker.ChatResult{toolCallResult(), answerResult("ok")}}}
+	r := newSpanRig(t, 1, m)
+	r.e.h.Consent(alice)
+	r.runOne(t, "hello")
+	if m.sawSpan.Load() {
+		t.Fatal("the model call's context carries a span")
+	}
+	if r.e.tg.spanSeen.Load() {
+		t.Fatal("the connector's downstream call context carries a span")
+	}
+	if len(r.e.tg.calls) == 0 {
+		t.Fatal("no downstream call was made")
+	}
+	if len(byName(r.exp.GetSpans())["pa.worker.model_call"]) == 0 {
+		t.Fatal("no worker span recorded")
 	}
 }

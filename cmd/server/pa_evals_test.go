@@ -896,7 +896,7 @@ func TestPAWrites_StartsAsPreviewWill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rt, err := buildPA(context.Background(), cfg, store, localjwt.NewRevocationCache(store, localjwt.DefaultRevocationCacheTTL), nil)
+	rt, err := buildPA(context.Background(), cfg, store, localjwt.NewRevocationCache(store, localjwt.DefaultRevocationCacheTTL), nil, nil)
 	if err != nil || rt == nil {
 		t.Fatalf("the preview configuration with writes on: runtime=%v err=%v\n%s", rt, err, logged.String())
 	}

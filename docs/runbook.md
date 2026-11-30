@@ -4653,7 +4653,7 @@ Server series (`internal/metrics/pa.go`):
 | `mctl_pa_run_phase_seconds` | `phase` = queue, model, tool, run, total, delivery | Existing semantics kept. `delivery` is new: the reply outbox row's creation to its terminal send outcome. |
 | `mctl_pa_run_unanswered_seconds` | `outcome` = failed, cancelled, lease_expired | New. Claim-to-end of a run that ended without a reply, only when this replica saw the claim. It also includes a claim this request committed and then released terminally before the token was handed out (a conversation read that cannot open, a tool set the pin does not know, a signer outage at the claim-failure cap): that run is observed from the claim time it holds, as complete/none, or partial/unknown_created_at when the creation time is unknown, never partial/timer_missing, and it has no `queue` sample because the claim never reached a worker. A release that puts the job back in the queue records nothing. |
 | `mctl_pa_run_observations_total` | `completeness`, `reason` | New. One count per terminal run, from the process whose conditional terminal update affected the row. Pairs: complete/none, partial/timer_missing, partial/unknown_created_at, missing/no_trace_context. |
-| `mctl_pa_trace_spans_dropped_total` | none | Spans dropped before export: queue overflow, or a batch whose export failed or timed out. Always 0 while tracing is disabled. Present on the server and the worker `/metrics`. |
+| `mctl_pa_trace_spans_dropped_total` | none | Spans not confirmed exported: queue overflow, a span ended after shutdown, a batch whose export failed or timed out, or spans still held when shutdown's deadline passed. A timed-out batch may still have reached the Collector, so this is an upper bound on loss. Always 0 while tracing is disabled. Present on the server and the worker `/metrics`. |
 | `mctl_pa_job_failures_total` | `reason` | Untouched. |
 | `mctl_pa_updates_total` | `outcome` | Untouched. |
 | `mctl_pa_outbox_total` | `outcome` | Untouched. |
@@ -4757,9 +4757,27 @@ affected the row.
 
 Drops. `rate(mctl_pa_trace_spans_dropped_total[5m])` is the exporter health. A
 slow, unreachable or refusing Collector makes the bounded in-memory queue drop
-spans, and every drop is counted. Export has a 2 s timeout and no retry, and no
-claim, turn, tool, reply or delivery path waits on it: a Collector outage never
-changes a run, only its spans.
+spans, and every span is counted exactly once, as exported or as dropped.
+"Dropped" means not confirmed exported: a batch whose export timed out is
+counted although the Collector may have received it, so the counter is an
+upper bound on loss, never an undercount. Export has a 2 s timeout and no
+retry, and no claim, turn, tool, reply or delivery path waits on it: a
+Collector outage never changes a run, only its spans. The one read a span adds
+on a delivery path (the stored context behind `pa.delivery`) is bounded at
+250 ms and skipped on error. Shutdown flushes for at most 2 s; what is left
+then is counted as dropped and never sent.
+
+Destination. Spans go only to the in-cluster Collector:
+`OTEL_EXPORTER_OTLP_ENDPOINT` must be an `http`/`https` URL whose host is a
+`*.svc` or `*.svc.cluster.local` name or loopback, with no user info, query or
+fragment; anything else leaves tracing off and logs `pa tracing disabled:
+setup failed reason=endpoint`. `OTEL_EXPORTER_OTLP_HEADERS`,
+`OTEL_EXPORTER_OTLP_TRACES_HEADERS` and `HTTP(S)_PROXY` are not used by the
+PA exporter. Each exported span carries only `service.name` (fixed per
+process: `mctl-telegram` or `agent-worker-pa`; `OTEL_SERVICE_NAME` does not
+change it), `service.namespace` when `OTEL_RESOURCE_ATTRIBUTES` sets a valid
+namespace name, and `mctl.pa.*` attributes; any other resource or span
+attribute is removed before export.
 
 Kill switch. Set `PA_TRACING_ENABLED=false` (or `otel.enabled: false` in
 gitops) and roll out. The provider becomes a no-op; correlation, the metrics and

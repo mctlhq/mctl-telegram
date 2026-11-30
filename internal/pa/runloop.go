@@ -248,9 +248,9 @@ type RunLoop struct {
 	cards       CardRenderer
 	drafts      DraftSender
 	photos      PhotoFetcher
-	getenv   func(string) string
-	limiter  *draftLimiter
-	spans    *runSpans
+	getenv      func(string) string
+	limiter     *draftLimiter
+	spans       *runSpans
 	// pending tracks the deliveries request paths started (deliverAfter).
 	pending sync.WaitGroup
 	// readTools is every tool the pin admits without approval, as
@@ -1359,14 +1359,16 @@ func (l *RunLoop) StillRunning(ctx context.Context, job PAJob) error {
 	if !job.ref.Valid() {
 		return ErrNoJob
 	}
-	cur, err := l.store.RunningPAJob(ctx, job.ref, l.now(), l.gate)
+	_, err := l.store.RunningPAJob(ctx, job.ref, l.now(), l.gate)
 	l.droppedNotice(ctx, job.ref, err)
 	if err != nil {
 		l.spans.toolDone(job.ref.JobID, "", job.ref.Attempt, ResultFenced, l.now())
 		l.typing.stop(job.ref.JobID)
 		l.endRun(job.ref, err)
 	} else {
-		l.spans.toolDone(job.ref.JobID, cur.TraceContext, job.ref.Attempt, ResultOK, l.now())
+		// The dispatch span stays open: the dispatcher closes it with the
+		// call's own result (RecordToolOutcome), not with this liveness
+		// check's.
 		l.typing.touch(job.ref.JobID)
 		l.timer.toolEnd(job.ref.JobID)
 	}
