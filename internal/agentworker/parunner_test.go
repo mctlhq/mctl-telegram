@@ -188,7 +188,7 @@ func toolCall(in, out int) *ChatResult {
 func paClaimFor(now time.Time) *PAClaim {
 	return &PAClaim{
 		JobID: 7, Attempt: 1, Token: "job-token", LeaseUntil: now.Add(5 * time.Minute),
-		Limits:    paLimits{MaxJobCostUSD: 0.25, MaxToolCalls: 8, MaxContextTokens: 32000, MaxToolOutputBytes: 16 << 10},
+		Limits:    paLimits{MaxJobCostUSD: 0.25, MaxToolCalls: 8, MaxContextTokens: PAMaxContextTokens, MaxToolOutputBytes: 16 << 10},
 		Fragments: []paFragment{{Kind: "text", Provenance: "user", Text: "hello"}},
 	}
 }

@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.158.0](https://github.com/mctlhq/mctl-telegram/compare/0.157.0...0.158.0) (2026-11-30)
+
+
+### Features
+
+* **pa:** raise the context ceiling to 64000 tokens ([6e39eea](https://github.com/mctlhq/mctl-telegram/commit/6e39eeaf73c5679ce72bbef85f15f59f17cc0e18))
+* **pa:** raise the context ceiling to 64000 tokens ([6b1f92b](https://github.com/mctlhq/mctl-telegram/commit/6b1f92b84bc575296b87a1c69f5d37450042b9ea)), closes [#1585](https://github.com/mctlhq/mctl-telegram/issues/1585)
+
+
+### Bug Fixes
+
+* **pa:** keep runs under the context ceiling instead of abandoning them ([9b8c194](https://github.com/mctlhq/mctl-telegram/commit/9b8c194c9f80e1e523ef04a4152ffb13e978b775))
+* **pa:** keep runs under the context ceiling instead of abandoning them ([cea5062](https://github.com/mctlhq/mctl-telegram/commit/cea5062c140cae54053b717a78afda49fb9579be)), closes [#1585](https://github.com/mctlhq/mctl-telegram/issues/1585)
+* **pa:** tell the model why a tool call got no approval card ([f0293c0](https://github.com/mctlhq/mctl-telegram/commit/f0293c0b0b0c45d19dc99b7369c55ef5b2c0caee))
+* **pa:** tell the model why a tool call got no approval card ([5af720e](https://github.com/mctlhq/mctl-telegram/commit/5af720ed741c7f6bb01384d9f587f36af6219957)), closes [#1521](https://github.com/mctlhq/mctl-telegram/issues/1521)
+
 ## [0.157.0](https://github.com/mctlhq/mctl-telegram/compare/0.156.0...0.157.0) (2026-11-30)
 
 

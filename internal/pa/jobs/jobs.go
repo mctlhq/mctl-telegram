@@ -63,12 +63,14 @@ const (
 	ScopePrincipalMonth = "principal_month"
 )
 
-// Defaults (owner decisions, 2026-11-18). Config may override them.
+// Defaults (owner decisions, 2026-11-18; the context ceiling raised from
+// 32000 on 2026-11-30, #1585). Config may override them; the worker never
+// goes above DefaultMaxContextTokens, whatever the server's config says.
 const (
 	DefaultRateMessages     = 20
 	DefaultRateWindow       = time.Hour
 	DefaultMaxToolCalls     = 8
-	DefaultMaxContextTokens = 32000
+	DefaultMaxContextTokens = 64000
 	DefaultBudgetJobUSD     = 0.25
 	DefaultBudgetDayUSD     = 2
 	DefaultBudgetMonthUSD   = 20
