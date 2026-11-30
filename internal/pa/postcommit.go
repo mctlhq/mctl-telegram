@@ -3,6 +3,7 @@ package pa
 import (
 	"context"
 	"errors"
+	"time"
 )
 
 // postcommit.go carries what an update's handler decided inside its
@@ -56,6 +57,10 @@ type postCommitSlot struct {
 	// TypingAfter reads it after the commit, so an update that rolled
 	// back, or queued nothing, shows no status.
 	runQueued bool
+	// runTrace is the stored context of the run queued, and started when
+	// the delivery began: the pa.update span (spans.go). Empty without one.
+	runTrace string
+	started  time.Time
 }
 
 // markRunQueued records that this delivery queued a run. Without a slot
@@ -64,6 +69,13 @@ type postCommitSlot struct {
 func markRunQueued(ctx context.Context) {
 	if s, ok := ctx.Value(postCommitKey{}).(*postCommitSlot); ok && s != nil {
 		s.runQueued = true
+	}
+}
+
+// setRunTrace keeps the stored context of the run this delivery queued.
+func setRunTrace(ctx context.Context, stored string) {
+	if s, ok := ctx.Value(postCommitKey{}).(*postCommitSlot); ok && s != nil {
+		s.runTrace = stored
 	}
 }
 
@@ -76,7 +88,7 @@ func runQueuedIn(ctx context.Context) bool {
 // WithPostCommit returns ctx with an empty slot for one update's action.
 // The webhook calls it once per delivery, before the transaction.
 func WithPostCommit(ctx context.Context) context.Context {
-	return context.WithValue(ctx, postCommitKey{}, &postCommitSlot{})
+	return context.WithValue(ctx, postCommitKey{}, &postCommitSlot{started: time.Now()})
 }
 
 // setPostCommit records a for after the commit. It replaces an earlier

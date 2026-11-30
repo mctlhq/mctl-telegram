@@ -69,6 +69,7 @@ func (w *PAWorker) observeStage(ctx context.Context, stage, result string, d tim
 	if w.Stages != nil {
 		w.Stages.ObservePAWorkerStage(stage, result, d)
 	}
+	w.spanStage(ctx, stage, result, d)
 	r, _ := ctx.Value(paStageRunKey{}).(*paStageRun)
 	if r == nil {
 		return

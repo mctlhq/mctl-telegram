@@ -1263,7 +1263,7 @@ func buildPAWritesFor(t *testing.T, ep connector.MCPEndpoint, writes string) (*p
 		t.Fatal(err)
 	}
 	store, _ := paTestStoreConn(t)
-	return buildPA(context.Background(), cfg, store, localjwt.NewRevocationCache(store, localjwt.DefaultRevocationCacheTTL), nil)
+	return buildPA(context.Background(), cfg, store, localjwt.NewRevocationCache(store, localjwt.DefaultRevocationCacheTTL), nil, nil)
 }
 
 // TestBuildPAWrites_RefusesAHalfWiredStart: with PA_WRITES_ENABLED true a
@@ -1332,7 +1332,7 @@ func TestBuildPAWrites_SealerKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	store, _ := paTestStoreConn(t)
-	rt, err := buildPA(context.Background(), cfg, store, localjwt.NewRevocationCache(store, localjwt.DefaultRevocationCacheTTL), nil)
+	rt, err := buildPA(context.Background(), cfg, store, localjwt.NewRevocationCache(store, localjwt.DefaultRevocationCacheTTL), nil, nil)
 	if err != nil || rt == nil || rt.writes == nil {
 		t.Fatalf("runtime=%v err=%v", rt != nil, err)
 	}

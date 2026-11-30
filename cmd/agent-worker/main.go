@@ -38,6 +38,7 @@ import (
 	"github.com/mctlhq/mctl-telegram/internal/agentworker"
 	"github.com/mctlhq/mctl-telegram/internal/audit"
 	"github.com/mctlhq/mctl-telegram/internal/metrics"
+	"github.com/mctlhq/mctl-telegram/internal/telemetry"
 )
 
 // version is set via -ldflags "-X main.version=..." at build time (see
@@ -111,7 +112,24 @@ func run() error {
 		if m != nil {
 			w.Usage = m
 		}
-		return serveLoop(m, credentialDomainID, w.Health, "pa", w.BaseURL, w.Loop)
+		// PA tracing is off unless PA_TRACING_ENABLED and an OTLP endpoint
+		// are both set; an invalid flag disables it, never the worker.
+		tracing, terr := envBoolStrict("PA_TRACING_ENABLED")
+		if terr != nil {
+			slog.Warn("agent-worker: PA_TRACING_ENABLED is invalid; tracing disabled")
+			tracing = false
+		}
+		prov := telemetry.Setup(context.Background(), telemetry.Config{
+			Enabled: tracing, Endpoint: os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"),
+			ServiceName: "agent-worker-pa", Dropped: m,
+		})
+		if prov.Enabled() {
+			w.Tracer = prov.Tracer()
+		}
+		err = serveLoop(m, credentialDomainID, w.Health, "pa", w.BaseURL, w.Loop)
+		// After the health server stopped: flush the exporter, bounded.
+		_ = prov.Shutdown(context.Background())
+		return err
 	}
 	poolMode, err := envBoolStrict("AGENT_POOL_MODE")
 	if err != nil {
