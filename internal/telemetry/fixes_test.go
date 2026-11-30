@@ -306,3 +306,38 @@ func TestEnvHeadersNotSent(t *testing.T) {
 		t.Fatalf("env headers sent: %q", v)
 	}
 }
+
+// #1584 review: the exporter follows no redirect. A collector answering 307
+// to another host gets the batch counted as dropped, and the other host
+// sees nothing. (No proxy is exportClient's Proxy == nil; Go never proxies
+// a loopback target, so a loopback test could not show it.)
+func TestExportFollowsNoRedirect(t *testing.T) {
+	var elsewhere atomic.Int64
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { elsewhere.Add(1) }))
+	defer other.Close()
+	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+"/v1/traces", http.StatusTemporaryRedirect)
+	}))
+	defer collector.Close()
+	c := &counter{}
+	p := Setup(context.Background(), Config{Enabled: true, Endpoint: collector.URL, ServiceName: "t", Dropped: c})
+	if !p.Enabled() {
+		t.Fatal("not enabled")
+	}
+	_, s := p.Tracer().Start(WithIDs(context.Background(), tid, sid, true), "s")
+	s.End()
+	_ = p.Shutdown(context.Background())
+	if elsewhere.Load() != 0 {
+		t.Fatalf("redirected %d times", elsewhere.Load())
+	}
+	if c.n.Load() != 1 {
+		t.Fatalf("dropped = %d, want the redirected span counted", c.n.Load())
+	}
+}
+
+func TestExportClientHasNoProxy(t *testing.T) {
+	c := exportClient()
+	if tr, ok := c.Transport.(*http.Transport); !ok || tr.Proxy != nil || c.CheckRedirect == nil {
+		t.Fatal("export client follows a proxy or redirects")
+	}
+}

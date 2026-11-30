@@ -115,8 +115,9 @@ func Setup(_ context.Context, cfg Config) *Provider {
 		// in-cluster collector needs none, and a credential put there for
 		// another exporter must not travel with PA spans.
 		otlptracehttp.WithHeaders(map[string]string{}),
-		// HTTP(S)_PROXY is not followed: spans go to the collector only.
-		otlptracehttp.WithProxy(func(*http.Request) (*url.URL, error) { return nil, nil }),
+		// Spans go to the collector only: no HTTP(S)_PROXY, and no redirect
+		// (a 3xx from the collector ends the export as a failed batch).
+		otlptracehttp.WithHTTPClient(exportClient()),
 	)
 	if err != nil {
 		slog.Warn("pa tracing disabled: setup failed", "reason", "exporter")
@@ -158,6 +159,17 @@ const attrPrefix = "mctl.pa."
 // namespaceRE is what a service.namespace value from the environment must
 // match to be exported: a Kubernetes namespace name.
 var namespaceRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// exportClient is the exporter's HTTP client: no proxy and no redirect.
+func exportClient() *http.Client {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.Proxy = nil
+	return &http.Client{
+		Transport:     tr,
+		Timeout:       exportTimeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
 
 // exportResource is the whole resource every exported span carries:
 // service.name (ours, never the environment's) and service.namespace when

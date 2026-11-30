@@ -16,6 +16,8 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/mctlhq/mctl-telegram/internal/auth/localjwt"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/mctlhq/mctl-telegram/internal/config"
 	"github.com/mctlhq/mctl-telegram/internal/db"
 	"github.com/mctlhq/mctl-telegram/internal/pa"
@@ -97,6 +99,10 @@ var paE2EMetrics paMetrics
 
 // buildEnabledPA loads the enabled configuration through config.Load and
 // builds the runtime on store.
+// paE2ETracer is the PA tracer buildEnabledPA wires in (nil: off). A test
+// that sets it restores it with t.Cleanup; cmd/server tests are serial.
+var paE2ETracer trace.Tracer
+
 func buildEnabledPA(t *testing.T, store *db.Store) (*config.Config, *paRuntime) {
 	t.Helper()
 	enablePAEnv(t)
@@ -104,7 +110,7 @@ func buildEnabledPA(t *testing.T, store *db.Store) (*config.Config, *paRuntime) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	rt, err := buildPA(context.Background(), cfg, store, localjwt.NewRevocationCache(store, localjwt.DefaultRevocationCacheTTL), paE2EMetrics, nil)
+	rt, err := buildPA(context.Background(), cfg, store, localjwt.NewRevocationCache(store, localjwt.DefaultRevocationCacheTTL), paE2EMetrics, paE2ETracer)
 	if err != nil || rt == nil {
 		t.Fatalf("PA_ENABLED on: runtime=%v err=%v", rt, err)
 	}

@@ -54,10 +54,13 @@ import (
 	"github.com/mctlhq/mctl-telegram/internal/auth/localjwt"
 	"github.com/mctlhq/mctl-telegram/internal/config"
 	"github.com/mctlhq/mctl-telegram/internal/db"
+	"github.com/mctlhq/mctl-telegram/internal/pa"
 	"github.com/mctlhq/mctl-telegram/internal/pa/approval"
 	"github.com/mctlhq/mctl-telegram/internal/pa/connection"
 	"github.com/mctlhq/mctl-telegram/internal/pa/connector"
 	"github.com/mctlhq/mctl-telegram/internal/pa/output/safetext"
+	"github.com/mctlhq/mctl-telegram/internal/telemetry"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 const (
@@ -951,6 +954,42 @@ func TestPAWrites_PreviewOffersTheFourTools(t *testing.T) {
 		slices.Sort(shown)
 		if !slices.Equal(claimed, paShippedTools) || !slices.Equal(shown, paShippedTools) {
 			t.Fatalf("the claim holds %v and the model was offered %v, want %v", claimed, shown, paShippedTools)
+		}
+	})
+}
+
+// #1584 review: a call run under a standing permission (lowered, no card)
+// ends its pa.tool.dispatch span with the call's own result, ok, through
+// the shipped wiring; it was once recorded as denied.
+func TestPAWrites_LoweredCallSpanResult(t *testing.T) {
+	forEachPAStore(t, func(t *testing.T, store *db.Store, conn *sql.DB) {
+		exp := tracetest.NewInMemoryExporter()
+		prev := paE2ETracer
+		paE2ETracer = telemetry.NewProvider(exp).Tracer("t")
+		t.Cleanup(func() { paE2ETracer = prev })
+		e := newPAEvalEnv(t, store, conn, map[string]string{"PA_TRACING_ENABLED": "true", "PA_TRACE_SAMPLE_RATIO": "1"})
+		if !e.grant(paVolumeTool + " " + paKitchenID + " 5") {
+			t.Fatal("the standing permission was not granted")
+		}
+		if out, _ := e.turn("quieter", paAsk(paVolumeTool, paVolume("5"))); out != agentworker.PAReplied {
+			t.Fatalf("outcome %q", out)
+		}
+		if got := e.alice.sent(); len(got) != 1 {
+			t.Fatalf("the server was sent %q, want one lowered call", got)
+		}
+		var results []string
+		for _, s := range exp.GetSpans() {
+			if s.Name != pa.SpanTool {
+				continue
+			}
+			for _, kv := range s.Attributes {
+				if kv.Key == pa.AttrResult {
+					results = append(results, kv.Value.Emit())
+				}
+			}
+		}
+		if !slices.Equal(results, []string{pa.ResultOK}) {
+			t.Fatalf("pa.tool.dispatch results = %q, want [ok]", results)
 		}
 	})
 }

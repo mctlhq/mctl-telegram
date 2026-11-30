@@ -4773,7 +4773,9 @@ Destination. Spans go only to the in-cluster Collector:
 fragment; anything else leaves tracing off and logs `pa tracing disabled:
 setup failed reason=endpoint`. `OTEL_EXPORTER_OTLP_HEADERS`,
 `OTEL_EXPORTER_OTLP_TRACES_HEADERS` and `HTTP(S)_PROXY` are not used by the
-PA exporter. Each exported span carries only `service.name` (fixed per
+PA exporter, and it follows no redirect (a 3xx answer counts the batch as
+dropped). The short form `otel-collector.monitoring:4318` is not accepted:
+use the full `*.svc.cluster.local` name, as the chart does. Each exported span carries only `service.name` (fixed per
 process: `mctl-telegram` or `agent-worker-pa`; `OTEL_SERVICE_NAME` does not
 change it), `service.namespace` when `OTEL_RESOURCE_ATTRIBUTES` sets a valid
 namespace name, and `mctl.pa.*` attributes; any other resource or span
