@@ -115,9 +115,27 @@ func migratePAJobs(ctx context.Context, dbConn migrateDB, pg bool) error {
 		return err
 	}
 	// The server-generated W3C traceparent of the job (internal/pa/trace.go).
-	// Empty for every job queued before this column existed. Appended last:
+	// Empty for every job queued before this column existed.
+	if err := addColumnIfMissing(ctx, dbConn, pg, "pa_jobs", "trace_context", "TEXT NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	// Usage telemetry of the worker's report (#1446), written in the
+	// settling UPDATE. Observational: no budget query reads these. NULL or
+	// empty means the worker did not report it, never zero. Appended last:
 	// later PA migrations are ordered after it.
-	return addColumnIfMissing(ctx, dbConn, pg, "pa_jobs", "trace_context", "TEXT NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''")
+	for _, c := range []struct{ name, pgType, liteType string }{
+		{"model", "TEXT NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''"},
+		{"input_tokens", "BIGINT", "INTEGER"},
+		{"output_tokens", "BIGINT", "INTEGER"},
+		{"usage_coverage", "TEXT NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''"},
+		{"cost_basis", "TEXT NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''"},
+		{"price_source", "TEXT NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''"},
+	} {
+		if err := addColumnIfMissing(ctx, dbConn, pg, "pa_usage", c.name, c.pgType, c.liteType); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func jobsUnreadable(op string, err error) error {
@@ -1076,10 +1094,25 @@ func (s *Store) FinishPAJob(ctx context.Context, ref jobs.Ref, req jobs.FinishRe
 	// answer, since every tool call follows a model turn. A worker that
 	// skips /turn cannot shrink the floor.
 	cost := jobs.Settle(req.CostUSD, reserved, max(j.Turns, j.ToolCalls+1), req.MinTurnUSD)
+	// Usage telemetry rides in the same UPDATE: a duplicate finish matches
+	// no reserved row, so it writes nothing.
+	var uModel, uCoverage, uBasis, uSource string
+	var uIn, uOut sql.NullInt64
+	if u := req.Usage; u != nil {
+		uModel, uCoverage, uBasis, uSource = u.Model, u.Coverage, u.CostBasis, u.PriceSource
+		if u.InputTokens != nil {
+			uIn = sql.NullInt64{Int64: *u.InputTokens, Valid: true}
+		}
+		if u.OutputTokens != nil {
+			uOut = sql.NullInt64{Int64: *u.OutputTokens, Valid: true}
+		}
+	}
 	res, err := tx.ExecContext(ctx,
-		`UPDATE pa_usage SET status = $1, cost_usd = $2, reported_cost_usd = $3, updated_at_ms = $4
+		`UPDATE pa_usage SET status = $1, cost_usd = $2, reported_cost_usd = $3, updated_at_ms = $4,
+		        model = $8, input_tokens = $9, output_tokens = $10, usage_coverage = $11, cost_basis = $12, price_source = $13
 		  WHERE job_id = $5 AND attempt = $6 AND status = $7`,
-		jobs.UsageSettled, cost, reported, nowMS, j.ID, j.Attempts, jobs.UsageReserved)
+		jobs.UsageSettled, cost, reported, nowMS, j.ID, j.Attempts, jobs.UsageReserved,
+		uModel, uIn, uOut, uCoverage, uBasis, uSource)
 	if err != nil {
 		return jobs.Job{}, fmt.Errorf("finish pa job: settle: %w", err)
 	}
@@ -1098,6 +1131,10 @@ func (s *Store) FinishPAJob(ctx context.Context, ref jobs.Ref, req jobs.FinishRe
 		return jobs.Job{}, fmt.Errorf("finish pa job: commit: %w", err)
 	}
 	j.Status = jobs.StatusDone
+	if req.Result != nil {
+		turns := max(j.Turns, j.ToolCalls+1)
+		*req.Result = jobs.FinishResult{Basis: jobs.SettleBasis(req.CostUSD, reserved, turns, req.MinTurnUSD), SettledUSD: cost}
+	}
 	return j, nil
 }
 
@@ -1210,6 +1247,41 @@ func (s *Store) PAUsageFor(ctx context.Context, principal int64) ([]PAUsageRow, 
 	}
 	if err := rows.Err(); err != nil {
 		return nil, jobsUnreadable("usage: rows", err)
+	}
+	return out, nil
+}
+
+// PAUsageTelemetry is the usage telemetry stored beside one settled
+// pa_usage row (#1446), for tests and reconciliation. A NULL token count
+// reads as Valid == false: not reported, never zero.
+type PAUsageTelemetry struct {
+	JobID                   int64
+	Attempt                 int
+	Model                   string
+	InputTokens             sql.NullInt64
+	OutputTokens            sql.NullInt64
+	Coverage, Basis, Source string
+}
+
+// PAUsageTelemetryFor returns the principal's telemetry columns in id order.
+func (s *Store) PAUsageTelemetryFor(ctx context.Context, principal int64) ([]PAUsageTelemetry, error) {
+	rows, err := s.DB.QueryContext(ctx,
+		`SELECT job_id, attempt, model, input_tokens, output_tokens, usage_coverage, cost_basis, price_source
+		   FROM pa_usage WHERE principal = $1 ORDER BY id`, principal)
+	if err != nil {
+		return nil, jobsUnreadable("usage telemetry", err)
+	}
+	defer rows.Close()
+	var out []PAUsageTelemetry
+	for rows.Next() {
+		var r PAUsageTelemetry
+		if err := rows.Scan(&r.JobID, &r.Attempt, &r.Model, &r.InputTokens, &r.OutputTokens, &r.Coverage, &r.Basis, &r.Source); err != nil {
+			return nil, jobsUnreadable("usage telemetry: scan", err)
+		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, jobsUnreadable("usage telemetry: rows", err)
 	}
 	return out, nil
 }

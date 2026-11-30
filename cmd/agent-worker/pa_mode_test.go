@@ -128,3 +128,39 @@ func TestPAWorkerFromEnv_Streaming(t *testing.T) {
 		})
 	}
 }
+
+// TestPAWorkerFromEnv_PricingTelemetry: MODEL_PRICE_SOURCE and
+// MODEL_PRICING_BASIS label the cost telemetry; unset keeps today's startup,
+// and an invalid value refuses to start.
+func TestPAWorkerFromEnv_PricingTelemetry(t *testing.T) {
+	paEnv(t)
+	t.Setenv("AGENT_PA_BASE_URL", "https://example.org/")
+	w, err := paWorkerFromEnv("openai", "pool-token", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.Prices.Source != "env" || w.Prices.Basis != "token" || w.ModelName != "m" {
+		t.Fatalf("defaults: %+v model %q", w.Prices, w.ModelName)
+	}
+	t.Setenv("MODEL_PRICE_SOURCE", "nebius-list-2026-11")
+	t.Setenv("MODEL_PRICING_BASIS", "Subscription")
+	w, err = paWorkerFromEnv("openai", "pool-token", nil)
+	if err != nil || w.Prices.Source != "nebius-list-2026-11" || w.Prices.Basis != "subscription" {
+		t.Fatalf("set: %+v, %v", w, err)
+	}
+	for _, tc := range []struct{ key, val string }{
+		{"MODEL_PRICE_SOURCE", "has space"},
+		{"MODEL_PRICE_SOURCE", strings.Repeat("a", 65)},
+		{"MODEL_PRICING_BASIS", "actual"},
+		{"MODEL_PRICING_BASIS", "free"},
+	} {
+		paEnv(t)
+		t.Setenv("AGENT_PA_BASE_URL", "https://example.org/")
+		t.Setenv("MODEL_PRICE_SOURCE", "")
+		t.Setenv("MODEL_PRICING_BASIS", "")
+		t.Setenv(tc.key, tc.val)
+		if _, err := paWorkerFromEnv("openai", "pool-token", nil); err == nil || !strings.Contains(err.Error(), tc.key) {
+			t.Errorf("%s=%q: err = %v", tc.key, tc.val, err)
+		}
+	}
+}

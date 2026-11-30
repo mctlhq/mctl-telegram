@@ -108,6 +108,9 @@ func run() error {
 		if err != nil {
 			return err
 		}
+		if m != nil {
+			w.Usage = m
+		}
 		return serveLoop(m, credentialDomainID, w.Health, "pa", w.BaseURL, w.Loop)
 	}
 	poolMode, err := envBoolStrict("AGENT_POOL_MODE")

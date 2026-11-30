@@ -188,6 +188,8 @@ only answers PA claims when `PA_ENABLED` is set there.
 | `AGENT_RUNNER` | `openai` | The PA mode runs the model in-process with no tools; `claude` is refused. |
 | `AGENT_OPENAI_MAX_OUTPUT_TOKENS` | in PA mode | Bounds what the last model call can add past the job's cost limit. |
 | `MODEL_INPUT_USD_PER_MTOK`, `MODEL_OUTPUT_USD_PER_MTOK` | positive in PA mode | A zero price would report every run as free. |
+| `MODEL_PRICE_SOURCE` | no | PA mode: free-form label of where the list prices come from (for example `nebius-list-2026-11`), `[A-Za-z0-9._:-]{1,64}`; unset is `env`. Telemetry only. |
+| `MODEL_PRICING_BASIS` | no | PA mode: `token` (default) or `subscription`; anything else refuses to start. It only labels the cost telemetry; `cost_usd` is the same list-price estimate under either. See [PA usage telemetry](agent-runtime/pa-usage-telemetry.md). |
 
 `AGENT_API_TOKEN` is the pool credential for the claim; the turn and reply
 routes use the per-job token the claim returns. The loop:

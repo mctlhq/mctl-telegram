@@ -117,6 +117,57 @@ func (t *ToolCall) UnmarshalJSON(data []byte) error {
 type ChatUsage struct {
 	PromptTokens     int `json:"prompt_tokens"`
 	CompletionTokens int `json:"completion_tokens"`
+	// The detail objects are optional in the OpenAI-compatible shape. They
+	// feed telemetry only; Prices.Cost ignores them.
+	PromptTokensDetails     *PromptTokensDetails     `json:"prompt_tokens_details,omitempty"`
+	CompletionTokensDetails *CompletionTokensDetails `json:"completion_tokens_details,omitempty"`
+}
+
+// PromptTokensDetails is usage.prompt_tokens_details.
+type PromptTokensDetails struct {
+	CachedTokens *int `json:"cached_tokens"`
+}
+
+// CompletionTokensDetails is usage.completion_tokens_details.
+type CompletionTokensDetails struct {
+	ReasoningTokens *int `json:"reasoning_tokens"`
+}
+
+// CachedTokens is the provider's cached input token count, and false when
+// the provider did not supply a usable one (absent or negative): unknown,
+// never zero.
+func (u ChatUsage) CachedTokens() (int, bool) {
+	if u.PromptTokensDetails == nil || u.PromptTokensDetails.CachedTokens == nil || *u.PromptTokensDetails.CachedTokens < 0 {
+		return 0, false
+	}
+	return *u.PromptTokensDetails.CachedTokens, true
+}
+
+// ReasoningTokens is the provider's reasoning token count, and false when
+// the provider did not supply a usable one.
+func (u ChatUsage) ReasoningTokens() (int, bool) {
+	if u.CompletionTokensDetails == nil || u.CompletionTokensDetails.ReasoningTokens == nil || *u.CompletionTokensDetails.ReasoningTokens < 0 {
+		return 0, false
+	}
+	return *u.CompletionTokensDetails.ReasoningTokens, true
+}
+
+// paMaxModelBytes bounds a returned model string.
+const paMaxModelBytes = 128
+
+// paSafeModel returns a provider-returned model id when it is printable
+// ASCII of at most paMaxModelBytes, and "" otherwise. The provider is not
+// trusted: the string reaches a log field, never a metric label.
+func paSafeModel(m string) string {
+	if m == "" || len(m) > paMaxModelBytes {
+		return ""
+	}
+	for i := 0; i < len(m); i++ {
+		if m[i] < 0x20 || m[i] > 0x7e {
+			return ""
+		}
+	}
+	return m
 }
 
 type ChatResult struct {
@@ -127,6 +178,10 @@ type ChatResult struct {
 	// least one prompt token, so that shape means "unknown spend", not "free".
 	UsageReported bool
 	FinishReason  string
+	// ReturnedModel is the sanitized top-level "model" of the provider's
+	// answer, "" when absent or unusable. It is never replaced by the
+	// configured model.
+	ReturnedModel string
 }
 
 // ProviderError carries only transport-safe metadata. It deliberately never
@@ -192,6 +247,7 @@ func (c *OpenAIClient) chat(ctx context.Context, msgs []ChatMessage, wireTools [
 			FinishReason string      `json:"finish_reason"`
 		} `json:"choices"`
 		Usage *ChatUsage `json:"usage"`
+		Model string     `json:"model"`
 	}
 	dec := json.NewDecoder(io.LimitReader(resp.Body, 8<<20))
 	if err := dec.Decode(&out); err != nil {
@@ -200,7 +256,7 @@ func (c *OpenAIClient) chat(ctx context.Context, msgs []ChatMessage, wireTools [
 	if len(out.Choices) == 0 {
 		return nil, fmt.Errorf("decode chat response: no choices")
 	}
-	res := &ChatResult{Message: out.Choices[0].Message, FinishReason: out.Choices[0].FinishReason}
+	res := &ChatResult{Message: out.Choices[0].Message, FinishReason: out.Choices[0].FinishReason, ReturnedModel: paSafeModel(out.Model)}
 	if out.Usage != nil {
 		res.Usage = *out.Usage
 		res.UsageReported = out.Usage.PromptTokens > 0 || out.Usage.CompletionTokens > 0

@@ -163,6 +163,81 @@ func Settle(reported, reserved float64, turns int, minTurn float64) float64 {
 	return max(cost, float64(max(turns, 1))*minTurn)
 }
 
+// Settle bases: which branch of Settle decided the settled amount. They
+// are observational labels (mctl_pa_run_settled_usd_total{basis}) and
+// change nothing about the settlement.
+const (
+	SettleBasisReported    = "reported"
+	SettleBasisCapped      = "capped"
+	SettleBasisFloor       = "floor"
+	SettleBasisReservation = "reservation"
+)
+
+// SettleBases are the closed settle-basis labels.
+func SettleBases() []string {
+	return []string{SettleBasisReported, SettleBasisCapped, SettleBasisFloor, SettleBasisReservation}
+}
+
+// SettleBasis names the branch Settle takes for the same arguments: floor
+// when the per-turn floor decides, otherwise reservation (unreported),
+// capped (the report was cut to SettleFactor x the reservation) or
+// reported. It is pure and mirrors Settle; a test keeps them in step.
+func SettleBasis(reported, reserved float64, turns int, minTurn float64) string {
+	cost := reserved
+	basis := SettleBasisReservation
+	if reported >= 0 {
+		if reported > SettleFactor*reserved {
+			cost, basis = SettleFactor*reserved, SettleBasisCapped
+		} else {
+			cost, basis = reported, SettleBasisReported
+		}
+	}
+	if float64(max(turns, 1))*minTurn > cost {
+		return SettleBasisFloor
+	}
+	return basis
+}
+
+// Usage telemetry vocabularies (the worker's usage report, validated by
+// internal/pa and stored beside the settled pa_usage row).
+const (
+	UsageCoverageComplete = "complete"
+	UsageCoveragePartial  = "partial"
+	UsageCoverageMissing  = "missing"
+	// UsageCoverageNone is the metric label of a settle whose reply carried
+	// no usable usage report; it is never stored.
+	UsageCoverageNone = "none"
+
+	CostBasisEstimated    = "estimated"
+	CostBasisSubscription = "subscription"
+	CostBasisUnknown      = "unknown"
+	// CostBasisActual is reserved: no measured billed amount exists yet, so
+	// nothing emits it and nothing accepts it.
+	CostBasisActual = "actual"
+)
+
+// UsageReport is the worker's optional usage telemetry for a finished run.
+// It is observational: nothing in the budget reads it. A nil token pointer
+// means the provider did not report it (NULL in storage, never zero).
+type UsageReport struct {
+	Model              string
+	ReturnedModelClass string
+	Attempts           int
+	ReportedCalls      int
+	InputTokens        *int64
+	OutputTokens       *int64
+	Coverage           string
+	CostBasis          string
+	PriceSource        string
+}
+
+// FinishResult is filled by FinishPAJob when FinishRequest.Result is set:
+// what the settlement was, for metrics after the commit.
+type FinishResult struct {
+	Basis      string
+	SettledUSD float64
+}
+
 // Job is one pa_jobs row.
 type Job struct {
 	ID             int64
@@ -508,6 +583,11 @@ type FinishRequest struct {
 	// Record runs in the finish transaction after the gate, to store the
 	// reply as conversation state.
 	Record func(ctx context.Context, tx *sql.Tx, j Job) error
+	// Usage is the worker's optional, already validated usage telemetry.
+	// It is stored in the settling UPDATE and never read by the budget.
+	Usage *UsageReport
+	// Result, when non-nil, is filled on a successful finish.
+	Result *FinishResult
 }
 
 // FailRequest cancels an abandoned run, holds its reservation, and queues
