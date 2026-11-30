@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/mctlhq/mctl-telegram/internal/auth/localjwt"
 	"github.com/mctlhq/mctl-telegram/internal/config"
@@ -144,7 +145,7 @@ const paMenuTimeout = 30 * time.Second
 // what it uses again, so a hand-built Config cannot start a half-configured
 // PA. Any error refuses startup. ctx is main's: a SIGTERM during startup
 // cancels the tools runtime's metadata fetch.
-func buildPA(ctx context.Context, cfg *config.Config, store *db.Store, rc *localjwt.RevocationCache, m paMetrics) (*paRuntime, error) {
+func buildPA(ctx context.Context, cfg *config.Config, store *db.Store, rc *localjwt.RevocationCache, m paMetrics, tracer trace.Tracer) (*paRuntime, error) {
 	if !cfg.PAEnabled {
 		return nil, nil
 	}
@@ -233,6 +234,7 @@ func buildPA(ctx context.Context, cfg *config.Config, store *db.Store, rc *local
 		Admins:  cfg.TGLoginAdmins,
 		Allowed: allowed, Typing: sender, Drafts: sender, Getenv: os.Getenv, Phases: phases,
 		Tracing: pa.TracingConfig{Enabled: cfg.PATracingEnabled, Ratio: cfg.PATraceSampleRatio},
+		Tracer:  tracer,
 	}
 	if pf, ok := sender.(pa.PhotoFetcher); ok {
 		loopCfg.Photos = pf

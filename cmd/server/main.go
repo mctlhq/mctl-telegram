@@ -56,11 +56,13 @@ import (
 	"github.com/mctlhq/mctl-telegram/internal/productupdate"
 	"github.com/mctlhq/mctl-telegram/internal/sweeper"
 	"github.com/mctlhq/mctl-telegram/internal/telegram"
+	"github.com/mctlhq/mctl-telegram/internal/telemetry"
 	"github.com/mctlhq/mctl-telegram/internal/ui"
 	"github.com/mctlhq/mctl-telegram/internal/web"
 	"github.com/mctlhq/mctl-telegram/internal/workctx"
 	"github.com/mctlhq/mctl-telegram/internal/workertoken"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/time/rate"
 )
 
@@ -151,6 +153,16 @@ func main() {
 	// Construct the metrics registry early so all subsystems can be wired
 	// before any goroutine or handler is started.
 	m := metrics.New()
+	// PA tracing is off unless PA_TRACING_ENABLED and an OTLP endpoint are
+	// both set. The provider is PA-scoped and never installed globally.
+	traceProv := telemetry.Setup(ctx, telemetry.Config{
+		Enabled: cfg.PATracingEnabled, Endpoint: os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"),
+		ServiceName: "mctl-telegram", Dropped: m,
+	})
+	var paTracer trace.Tracer
+	if traceProv.Enabled() {
+		paTracer = traceProv.Tracer()
+	}
 
 	store := db.NewStore(rawDB, cryp).WithMetrics(m).
 		WithAbsoluteTTLExempt(cfg.SessionTTLExemptTGIDs)
@@ -942,7 +954,7 @@ func main() {
 	// enabled also the tools runtime (#1318 slice C2): account linking, its
 	// bot commands and the connector dispatcher. Nothing is built unless
 	// PA_ENABLED is explicitly true: with it off no PA route exists.
-	paRT, err := buildPA(ctx, cfg, store, workerTokenRevocationCache, m)
+	paRT, err := buildPA(ctx, cfg, store, workerTokenRevocationCache, m, paTracer)
 	if err != nil {
 		slog.Error("pa runtime", "err", err)
 		os.Exit(1)
@@ -996,6 +1008,8 @@ func main() {
 	defer cancel()
 	workerDeadline := time.Now().Add(broadcastShutdownGrace)
 	gracefulShutdown(shutCtx, srv, paRT, workerDeadline)
+	// After the last request: flush what the exporter holds, bounded.
+	_ = traceProv.Shutdown(context.Background())
 }
 
 // metricsHandler wraps the Prometheus exposition handler with an optional CIDR

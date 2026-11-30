@@ -369,7 +369,7 @@ func TestBuildPA_MetadataRefusesStart(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			rt, err := buildPA(context.Background(), cfg, paTestStore(t), localjwt.NewRevocationCache(paTestStore(t), localjwt.DefaultRevocationCacheTTL), nil)
+			rt, err := buildPA(context.Background(), cfg, paTestStore(t), localjwt.NewRevocationCache(paTestStore(t), localjwt.DefaultRevocationCacheTTL), nil, nil)
 			if err == nil || rt != nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("buildPA = %v, %v; want a refusal naming %s", rt, err, tc.want)
 			}
@@ -392,7 +392,7 @@ func TestBuildPA_MetadataFetchUsesMainContext(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	rt, err := buildPA(ctx, cfg, paTestStore(t), localjwt.NewRevocationCache(paTestStore(t), localjwt.DefaultRevocationCacheTTL), nil)
+	rt, err := buildPA(ctx, cfg, paTestStore(t), localjwt.NewRevocationCache(paTestStore(t), localjwt.DefaultRevocationCacheTTL), nil, nil)
 	// The metadata error carries the transport error as text only.
 	if err == nil || rt != nil || !strings.Contains(err.Error(), "context canceled") {
 		t.Fatalf("buildPA on a cancelled context = %v, %v; want a refusal from the cancelled fetch", rt, err)
@@ -957,7 +957,7 @@ func TestBuildPA_SelfIssuerMetadataInProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rt, err := buildPA(context.Background(), cfg, paTestStore(t), localjwt.NewRevocationCache(paTestStore(t), localjwt.DefaultRevocationCacheTTL), nil)
+	rt, err := buildPA(context.Background(), cfg, paTestStore(t), localjwt.NewRevocationCache(paTestStore(t), localjwt.DefaultRevocationCacheTTL), nil, nil)
 	if err != nil || rt == nil || rt.tools == nil {
 		t.Fatalf("buildPA with a self-issued tg server = %v, %v; want the tools runtime built without a fetch", rt, err)
 	}
@@ -980,7 +980,7 @@ func TestBuildPA_SelfIssuerMetadataStillChecked(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			rt, err := buildPA(context.Background(), cfg, paTestStore(t), localjwt.NewRevocationCache(paTestStore(t), localjwt.DefaultRevocationCacheTTL), nil)
+			rt, err := buildPA(context.Background(), cfg, paTestStore(t), localjwt.NewRevocationCache(paTestStore(t), localjwt.DefaultRevocationCacheTTL), nil, nil)
 			if err == nil || rt != nil || !errors.Is(err, errPAMetadataMismatch) || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("buildPA = %v, %v; want errPAMetadataMismatch naming %s", rt, err, tc.want)
 			}

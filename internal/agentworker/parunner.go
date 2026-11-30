@@ -46,6 +46,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/mctlhq/mctl-telegram/internal/pa/jobs"
 )
 
@@ -256,6 +258,9 @@ type PAWorker struct {
 	// Stages observes the duration of each model call, tool call and reply
 	// post (*metrics.Registry). Optional.
 	Stages PAStageObserver
+	// Tracer records worker spans for jobs whose claim carries a sampled
+	// trace_parent (paspans.go). Optional: nil records nothing.
+	Tracer trace.Tracer
 	// ModelName is the configured model id (AGENT_MODEL), the reference for
 	// the returned-model class of usage telemetry. Optional.
 	ModelName string
@@ -546,7 +551,7 @@ func (w *PAWorker) Run(ctx context.Context, c *PAClaim) (PAOutcome, error) {
 	if remaining <= 0 {
 		return PAAbandoned, fmt.Errorf("%w: lease too short to run", errPALeaseShort)
 	}
-	ctx, cancel := context.WithTimeout(ctx, remaining)
+	ctx, cancel := context.WithTimeout(w.withPASpanParent(ctx, c.TraceParent), remaining)
 	defer cancel()
 	// The usage totals: the loop's context carries one; a direct Run makes
 	// its own.

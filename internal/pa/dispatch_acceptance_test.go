@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	oteltrace "go.opentelemetry.io/otel/trace"
 
 	"github.com/mctlhq/mctl-telegram/internal/auth/localjwt"
 	"github.com/mctlhq/mctl-telegram/internal/db"
@@ -143,6 +144,9 @@ type fakeMCP struct {
 	// else; any other token gets the normal answer.
 	listReject map[string]error
 	callReject map[string]error
+	// spanSeen is set when a tools/call context carries any span: the
+	// connector's path never holds a PA span (#1584 review, P1).
+	spanSeen atomic.Bool
 }
 
 func (f *fakeMCP) Server() string { return f.server }
@@ -162,6 +166,9 @@ func (f *fakeMCP) ListTools(_ context.Context, tok connection.Secret) ([][]byte,
 }
 
 func (f *fakeMCP) CallTool(ctx context.Context, tok connection.Secret, tool string, args json.RawMessage) ([]byte, error) {
+	if oteltrace.SpanContextFromContext(ctx).IsValid() || oteltrace.SpanFromContext(ctx).IsRecording() {
+		f.spanSeen.Store(true)
+	}
 	f.mu.Lock()
 	f.bearers = append(f.bearers, tok.Reveal())
 	f.calls = append(f.calls, tool)

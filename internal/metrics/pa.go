@@ -110,6 +110,7 @@ type paCollectors struct {
 	// phases is where a run's time went, per phase (internal/pa/timing.go).
 	phases      *prometheus.HistogramVec
 	unanswered  *prometheus.HistogramVec
+	traceDrops  prometheus.Counter
 	observed    *prometheus.CounterVec
 	workerStage *prometheus.HistogramVec
 	jobFailures *prometheus.CounterVec
@@ -151,6 +152,10 @@ func newPACollectors() *paCollectors {
 			Help:    "Time a Personal Assistant run spent per phase: queue (created to claimed), model and tool (summed over the run), run (claimed to reply), total (created to reply). Only runs one replica saw end to end.",
 			Buckets: paRunBuckets,
 		}, []string{"phase"}),
+		traceDrops: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "mctl_pa_trace_spans_dropped_total",
+			Help: "Personal Assistant trace spans not confirmed exported: queue overflow, a span ended after shutdown, a batch whose export failed or timed out (it may still have arrived), or spans left at the shutdown deadline. Always 0 while tracing is disabled.",
+		}),
 		unanswered: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    "mctl_pa_run_unanswered_seconds",
 			Help:    "Claim-to-end time of a Personal Assistant run that ended without a reply, by outcome: failed, cancelled or lease_expired. Only runs whose claim this replica saw.",
@@ -275,7 +280,7 @@ func newPACollectors() *paCollectors {
 }
 
 func (c *paCollectors) collectors() []prometheus.Collector {
-	return []prometheus.Collector{c.phases, c.unanswered, c.observed, c.workerStage, c.jobFailures, c.workerAttempts, c.workerTokens, c.workerCost, c.workerRunUsage, c.settledTotal, c.settledHist, c.usageReports, c.settledTokens, c.updates, c.outbox, c.answers, c.checks, c.problemChecks, c.up, c.ok, c.lastOK, c.problem, c.pending, c.lastErr}
+	return []prometheus.Collector{c.phases, c.unanswered, c.traceDrops, c.observed, c.workerStage, c.jobFailures, c.workerAttempts, c.workerTokens, c.workerCost, c.workerRunUsage, c.settledTotal, c.settledHist, c.usageReports, c.settledTokens, c.updates, c.outbox, c.answers, c.checks, c.problemChecks, c.up, c.ok, c.lastOK, c.problem, c.pending, c.lastErr}
 }
 
 // CountPAJobFailure counts one PA run that ended without an answer. Satisfies
@@ -303,6 +308,14 @@ func (r *Registry) ObservePARunPhase(phase string, d time.Duration) {
 			r.pa.phases.WithLabelValues(phase).Observe(d.Seconds())
 			return
 		}
+	}
+}
+
+// AddPATraceSpansDropped counts spans the PA trace exporter dropped. Satisfies
+// telemetry.DropCounter. A non-positive n is ignored.
+func (r *Registry) AddPATraceSpansDropped(n int) {
+	if n > 0 {
+		r.pa.traceDrops.Add(float64(n))
 	}
 }
 

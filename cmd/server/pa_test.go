@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/mctlhq/mctl-telegram/internal/auth/localjwt"
 	"github.com/mctlhq/mctl-telegram/internal/config"
@@ -95,6 +96,10 @@ func postPAWebhook(mux http.Handler, body string) int {
 // in most tests, counts nowhere.
 var paE2EMetrics paMetrics
 
+// paE2ETracer is the PA tracer buildEnabledPA wires in (nil: off). A test
+// that sets it restores it with t.Cleanup; cmd/server tests are serial.
+var paE2ETracer trace.Tracer
+
 // buildEnabledPA loads the enabled configuration through config.Load and
 // builds the runtime on store.
 func buildEnabledPA(t *testing.T, store *db.Store) (*config.Config, *paRuntime) {
@@ -104,7 +109,7 @@ func buildEnabledPA(t *testing.T, store *db.Store) (*config.Config, *paRuntime) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	rt, err := buildPA(context.Background(), cfg, store, localjwt.NewRevocationCache(store, localjwt.DefaultRevocationCacheTTL), paE2EMetrics)
+	rt, err := buildPA(context.Background(), cfg, store, localjwt.NewRevocationCache(store, localjwt.DefaultRevocationCacheTTL), paE2EMetrics, paE2ETracer)
 	if err != nil || rt == nil {
 		t.Fatalf("PA_ENABLED on: runtime=%v err=%v", rt, err)
 	}
@@ -122,7 +127,7 @@ func TestBuildPA_InertByDefault(t *testing.T) {
 	if cfg.PAEnabled {
 		t.Fatal("PA_ENABLED unset loaded as enabled")
 	}
-	rt, err := buildPA(context.Background(), cfg, store, localjwt.NewRevocationCache(store, time.Second), nil)
+	rt, err := buildPA(context.Background(), cfg, store, localjwt.NewRevocationCache(store, time.Second), nil, nil)
 	if err != nil || rt != nil {
 		t.Fatalf("PA_ENABLED unset: runtime=%v err=%v, want nil nil", rt, err)
 	}
@@ -210,7 +215,7 @@ func TestBuildPA_AllowlistRefusesOthers(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			rt, err := buildPA(context.Background(), cfg, store, localjwt.NewRevocationCache(store, localjwt.DefaultRevocationCacheTTL), nil)
+			rt, err := buildPA(context.Background(), cfg, store, localjwt.NewRevocationCache(store, localjwt.DefaultRevocationCacheTTL), nil, nil)
 			if err != nil || rt == nil {
 				t.Fatalf("runtime=%v err=%v", rt, err)
 			}
@@ -714,7 +719,7 @@ func TestBuildPA_RefusesMissingSecrets(t *testing.T) {
 			PABudgetUSDJob: 0.25, PABudgetUSDDay: 2, PABudgetUSDMonth: 20, ManagedBudgetUSDGlobalDay: 20, PAMinTurnUSD: 0.005,
 		}
 	}
-	if rt, err := buildPA(context.Background(), base(), store, rc, nil); err != nil || rt == nil {
+	if rt, err := buildPA(context.Background(), base(), store, rc, nil, nil); err != nil || rt == nil {
 		t.Fatalf("control: runtime=%v err=%v", rt, err)
 	}
 	for name, mutate := range map[string]func(*config.Config){
@@ -727,11 +732,11 @@ func TestBuildPA_RefusesMissingSecrets(t *testing.T) {
 	} {
 		c := base()
 		mutate(c)
-		if rt, err := buildPA(context.Background(), c, store, rc, nil); err == nil || rt != nil {
+		if rt, err := buildPA(context.Background(), c, store, rc, nil, nil); err == nil || rt != nil {
 			t.Fatalf("%s: runtime=%v err=%v, want refusal", name, rt, err)
 		}
 	}
-	if _, err := buildPA(context.Background(), base(), store, nil, nil); err == nil {
+	if _, err := buildPA(context.Background(), base(), store, nil, nil, nil); err == nil {
 		t.Fatal("no revocation cache: want refusal")
 	}
 }

@@ -128,6 +128,7 @@ func (t *typingTracker) begin(ref jobs.Ref, until time.Time) {
 // (serveClaim starts the repeated status). An update that queued no run,
 // a command or a button, shows nothing. It never blocks the caller.
 func (l *RunLoop) TypingAfter(ctx context.Context, principal int64) {
+	l.spanUpdate(ctx)
 	t := l.typing
 	if t == nil || principal <= 0 || !runQueuedIn(ctx) {
 		return
