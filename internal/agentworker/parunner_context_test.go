@@ -113,3 +113,16 @@ func TestPAWorker_NoRoomNothingDispatched(t *testing.T) {
 		}
 	})
 }
+
+// TestPAWorker_RoomNotesNameTheCause: both notes about a full context tell
+// the model why nothing more is read, so that it does not blame the
+// service, and what the user can do.
+func TestPAWorker_RoomNotesNameTheCause(t *testing.T) {
+	for name, note := range map[string]string{"cut": paToolCutForRoom, "not run": paToolNoRoom} {
+		for _, want := range []string{"size of this conversation", "not a limit of the service", "/new"} {
+			if !strings.Contains(note, want) {
+				t.Errorf("%s note does not say %q", name, want)
+			}
+		}
+	}
+}

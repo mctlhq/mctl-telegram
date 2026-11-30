@@ -880,9 +880,14 @@ const (
 	paToolCut         = "(The tool output was cut at the size limit.)"
 	// paToolNoRoom answers a call that was not dispatched because the
 	// context is full, and paToolCutForRoom follows a result cut to fit it.
-	paToolNoRoom     = "Not run. This conversation has no room for more tool output. Answer from what you have and say what is missing."
-	paToolCutForRoom = "(The tool output was cut to fit this conversation's size limit. Nothing more can be read now: " +
-		"answer from what you have and say what is missing.)"
+	// Both carry paRoomAdvice: told only that there is no room, the model
+	// blamed the service for stopping.
+	paRoomAdvice = "The cause is the size of this conversation, not a limit of the service, the chat or the tool. " +
+		"Answer from what you have, say what is missing and why, and tell the user that /new starts an empty " +
+		"conversation, where a narrower request can fit."
+	paToolNoRoom     = "Not run. This conversation reached its size limit: there is no room for more tool output. " + paRoomAdvice
+	paToolCutForRoom = "(The tool output was cut to fit this conversation's size limit. Nothing more can be read now. " +
+		paRoomAdvice + ")"
 	// paToolAfterApproval answers the calls that follow, in one batch, a
 	// call that now waits for the principal.
 	paToolAfterApproval = "Not run. An earlier action of this turn waits for the user's approval, and nothing else runs until the next message."
