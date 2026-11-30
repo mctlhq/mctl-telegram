@@ -210,7 +210,11 @@ routes use the per-job token the claim returns. The loop:
    the sentence, ends the run and leaves the job to its lease; a newer
    worker gets no sentence from an older server, ends the run and reports
    it.
-3. The worker's own ceilings apply on top of the claim's limits: at most 8
+3. A tool result that carries one value both as text and as
+   `structuredContent` reaches the worker once, and a `get_messages` page that
+   does not fit the 64 KiB output cap is shortened by whole messages, with
+   `next_before_id` continuing from the last one kept (#1594). The worker's own
+   ceilings apply on top of the claim's limits: at most 8
    tool calls and 64,000 context tokens. A tool output that would pass the
    context ceiling is cut to fit, no further tool is offered or dispatched,
    and the model answers from what it has (#1585). The server gives the

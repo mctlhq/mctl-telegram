@@ -532,7 +532,7 @@ CIMD documents are fetched by the authorization server from MCTL. They are not M
 
 **Limits.**
 - Incoming message: 4096 characters, the Telegram maximum.
-- Each tool output: 64 KiB. Longer output is truncated with a marker and stays `external`.
+- Each tool output: 64 KiB. Longer output is truncated with a marker and stays `external`. Before the cap, a result that carries one value both as text and as `structuredContent` is reduced to that value, and a `tg` `get_messages` page that is still too long loses whole messages from its old end, with its cursor moved to match (#1594).
 - Total context per run: capped in tokens.
 - Tool calls per run: at most 8.
 - Approval card arguments: 4 KiB. A card that would be larger is refused.

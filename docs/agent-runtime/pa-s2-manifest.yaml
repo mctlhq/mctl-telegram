@@ -221,6 +221,9 @@
 # guards in parunner.go and runloop.go at their new line numbers; their
 # code did not change.
 # Raising the ceiling moved a guard in jobs.go the same way.
+# The change for #1594 (a duplicated tool result sent once) pointed the
+# guards in dispatch.go at their new line numbers; their code did not
+# change.
 #
 # The P2S14c-* records (S2-F3, S2-A8, S2-C9) ran on the P2-S14c branch, cut
 # from cfce1134, the same way, on sqlite, restored from saved bytes; the
@@ -1374,7 +1377,7 @@ S2-I6:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/db	0.527s
     - id: P2S7-I6c
-      guard: internal/pa/connector/dispatch.go:572
+      guard: internal/pa/connector/dispatch.go:574
       guard_text: 'ferr = d.cfg.Jobs.RecordToolResult(fctx, job, out)'
       mutation: "dispatcher no longer records the tool result: `ferr = d.cfg.Jobs.RecordToolResult(fctx, job, out)` -> `_ = out`"
       killed_by:
@@ -1600,7 +1603,7 @@ S2-I10:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.458s
     - id: P2S7-I10c
-      guard: internal/pa/connector/dispatch.go:625
+      guard: internal/pa/connector/dispatch.go:628
       guard_text: "\"pa dispatch: conversation taint unreadable, recorded as external\", \"err\", err)\n\t\treturn TaintExternal"
       mutation: "Dispatcher.taint read error recorded clean: `return TaintExternal` -> `return TaintClean` in the error branch"
       killed_by:

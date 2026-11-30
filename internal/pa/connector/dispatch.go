@@ -365,8 +365,9 @@ type toolRequest struct {
 }
 
 // toolResponse is the answer to an executed call. Output is the tool's
-// JSON-RPC result as text, capped at jobs.MaxToolOutputBytes. It is
-// external content whatever it holds (T5).
+// result as text (modelResult), capped at jobs.MaxToolOutputBytes;
+// Truncated reports that some of it was left out. It is external content
+// whatever it holds (T5).
 type toolResponse struct {
 	Status    string `json:"status"`
 	Output    string `json:"output,omitempty"`
@@ -567,8 +568,9 @@ func (d *Dispatcher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				ferr = d.cfg.Jobs.StillRunning(fctx, job)
 			}
 			if ferr == nil && err == nil {
-				// Recorded as the worker will see it: capped.
-				out, _ := jobs.TruncateToolOutput(res.Output)
+				// Recorded as the worker will see it: compacted and capped.
+				result, _ := modelResult(req.Server, req.Tool, res.Output)
+				out, _ := jobs.TruncateToolOutput(result)
 				ferr = d.cfg.Jobs.RecordToolResult(fctx, job, out)
 			}
 			var rr *refreshRefusal
@@ -610,9 +612,10 @@ func (d *Dispatcher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if res.ToolError {
 		status = StatusToolError
 	}
-	out, truncated := jobs.TruncateToolOutput(res.Output)
+	result, shortened := modelResult(req.Server, req.Tool, res.Output)
+	out, truncated := jobs.TruncateToolOutput(result)
 	d.count(req.Server, string(status), "")
-	writeJSON(w, http.StatusOK, toolResponse{Status: string(status), Output: string(out), Truncated: truncated})
+	writeJSON(w, http.StatusOK, toolResponse{Status: string(status), Output: string(out), Truncated: truncated || shortened})
 }
 
 // taint is the run's taint for the audit record: the conversation's
