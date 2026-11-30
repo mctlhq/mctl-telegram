@@ -162,7 +162,7 @@ func paOutboxIndexNames(t *testing.T, s *Store, pg bool) []string {
 	t.Helper()
 	q := `SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'pa_outbox'`
 	if pg {
-		q = `SELECT indexname FROM pg_indexes WHERE tablename = 'pa_outbox'`
+		q = `SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'pa_outbox'`
 	}
 	rows, err := s.DB.Query(q)
 	if err != nil {
