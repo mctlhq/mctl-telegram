@@ -14,10 +14,9 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-
-	"github.com/mctlhq/mctl-telegram/internal/auth/localjwt"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/mctlhq/mctl-telegram/internal/auth/localjwt"
 	"github.com/mctlhq/mctl-telegram/internal/config"
 	"github.com/mctlhq/mctl-telegram/internal/db"
 	"github.com/mctlhq/mctl-telegram/internal/pa"
@@ -97,12 +96,12 @@ func postPAWebhook(mux http.Handler, body string) int {
 // in most tests, counts nowhere.
 var paE2EMetrics paMetrics
 
-// buildEnabledPA loads the enabled configuration through config.Load and
-// builds the runtime on store.
 // paE2ETracer is the PA tracer buildEnabledPA wires in (nil: off). A test
 // that sets it restores it with t.Cleanup; cmd/server tests are serial.
 var paE2ETracer trace.Tracer
 
+// buildEnabledPA loads the enabled configuration through config.Load and
+// builds the runtime on store.
 func buildEnabledPA(t *testing.T, store *db.Store) (*config.Config, *paRuntime) {
 	t.Helper()
 	enablePAEnv(t)
