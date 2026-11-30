@@ -11,9 +11,12 @@
 //
 // Main points TEST_DATABASE_URL at a schema created for this one process and
 // drops it afterwards. Tables that tests share inside one package stay
-// shared, as before. Packages no longer share anything. Helpers that already
-// create a schema per test keep working: they take this URL and override its
-// search_path.
+// shared, as before. Packages no longer share tables. Advisory locks are
+// database-wide, not per schema, so they are still shared: Migrate's lock
+// (internal/db/migrate_lock.go) still runs migrations from different
+// packages one at a time. That is only a wait, because their DDL now touches
+// different tables. Helpers that already create a schema per test keep
+// working: they take this URL and override its search_path.
 package pgtest
 
 import (
