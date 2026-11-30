@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.157.0](https://github.com/mctlhq/mctl-telegram/compare/0.156.0...0.157.0) (2026-11-30)
+
+
+### Features
+
+* **agents:** issue-1446-feat-pa-provider-model-identity-token-us ([28b3e48](https://github.com/mctlhq/mctl-telegram/commit/28b3e48cd4825e96fdde6f3581131d3e07352008))
+* **agents:** issue-1446-feat-pa-provider-model-identity-token-us ([bb89af1](https://github.com/mctlhq/mctl-telegram/commit/bb89af16a5a0f0997abab2f6471080fcd1caff56))
+* **agents:** issue-1566-feat-pa-end-to-end-tracing-and-stage-lat ([c125d7f](https://github.com/mctlhq/mctl-telegram/commit/c125d7f3cc1cfbf86d03ad1be8c79cecab720c31))
+* **agents:** issue-1566-feat-pa-end-to-end-tracing-and-stage-lat ([678435c](https://github.com/mctlhq/mctl-telegram/commit/678435c176e57dbbb9ff0a9c7313395fd7fc4564))
+* **agents:** issue-1572-perf-test-make-internal-pa-tests-faster ([b8441f4](https://github.com/mctlhq/mctl-telegram/commit/b8441f4bc11332004e088ef8fe30cf5ef8fe6eb2))
+
+
+### Bug Fixes
+
+* **agents:** address P1/P2 codex findings on issue-1566-feat-pa-end-to-end-tracing-and-stage-lat ([6652b0d](https://github.com/mctlhq/mctl-telegram/commit/6652b0dcc89889a823e1aea3ba780d32428fbe33))
+
 ## [0.156.0](https://github.com/mctlhq/mctl-telegram/compare/0.155.1...0.156.0) (2026-11-29)
 
 
