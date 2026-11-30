@@ -40,6 +40,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -582,13 +583,18 @@ func (w *PAWorker) Run(ctx context.Context, c *PAClaim) (PAOutcome, error) {
 	// cardQueued: a call of this run was answered approval_pending, so the
 	// principal was sent a card. Nothing is dispatched after it.
 	cardQueued := false
+	// contextFull: a tool result had to be cut, or left out, to stay under
+	// the context ceiling. Nothing more is read: the one model call left is
+	// the answer from what the run already holds (#1585).
+	contextFull := false
 	for {
 		// Once the cap is used up the model is offered no tools: any call
 		// it made would end the run, so it is asked only to answer. The
 		// same holds once a card was queued: the one model call left is
-		// the answer that tells the principal the action waits for them.
+		// the answer that tells the principal the action waits for them,
+		// and once the context is full.
 		offer := tools
-		if toolCalls >= maxTools || cardQueued {
+		if toolCalls >= maxTools || cardQueued || contextFull {
 			offer = nil
 		}
 		tokens := paContextTokens(msgs, offer)
@@ -616,6 +622,11 @@ func (w *PAWorker) Run(ctx context.Context, c *PAClaim) (PAOutcome, error) {
 			if cardQueued {
 				return PAAbandoned, errPAToolAfterCard
 			}
+			// The same for a full context: there is no room for what the
+			// call would return.
+			if contextFull {
+				return PAAbandoned, errPAContextLimit
+			}
 			if dr != nil {
 				dr.reset()
 			}
@@ -636,7 +647,7 @@ func (w *PAWorker) Run(ctx context.Context, c *PAClaim) (PAOutcome, error) {
 				return PAAbandoned, errPACostLimit
 			}
 			msgs = append(msgs, ChatMessage{Role: "assistant", Content: res.Message.Content, ToolCalls: res.Message.ToolCalls})
-			for _, tc := range res.Message.ToolCalls {
+			for i, tc := range res.Message.ToolCalls {
 				if cardQueued {
 					// The rest of a batch whose earlier call queued a card
 					// is answered here and never sent: one run asks the
@@ -645,11 +656,25 @@ func (w *PAWorker) Run(ctx context.Context, c *PAClaim) (PAOutcome, error) {
 					msgs = append(msgs, ChatMessage{Role: "tool", ToolCallID: tc.ID, Content: paToolAfterApproval})
 					continue
 				}
-				content, pending, out, err := w.callTool(ctx, c.Token, byName, tc, maxOutput)
+				// What this answer may take: the ceiling less what the
+				// next model call already holds, and less a fixed answer
+				// for each call of the batch still to come.
+				room := maxContext*4 - paContextBytes(msgs, offer) - len("tool") - len(tc.ID)
+				for _, later := range res.Message.ToolCalls[i+1:] {
+					room -= len("tool") + len(later.ID) + paToolSkippedReserve
+				}
+				if contextFull || room < paMinToolRoom {
+					// Not dispatched: its result could not be read.
+					contextFull = true
+					msgs = append(msgs, ChatMessage{Role: "tool", ToolCallID: tc.ID, Content: paToolNoRoom})
+					continue
+				}
+				content, pending, full, out, err := w.callTool(ctx, c.Token, byName, tc, maxOutput, room)
 				if err != nil {
 					return out, err
 				}
 				cardQueued = pending
+				contextFull = full
 				msgs = append(msgs, ChatMessage{Role: "tool", ToolCallID: tc.ID, Content: content})
 			}
 			continue
@@ -853,6 +878,11 @@ const (
 	paToolBadArgs     = "The tool arguments were not a JSON object. Nothing was run."
 	paToolArgsTooBig  = "The tool arguments were too large. Nothing was run."
 	paToolCut         = "(The tool output was cut at the size limit.)"
+	// paToolNoRoom answers a call that was not dispatched because the
+	// context is full, and paToolCutForRoom follows a result cut to fit it.
+	paToolNoRoom     = "Not run. This conversation has no room for more tool output. Answer from what you have and say what is missing."
+	paToolCutForRoom = "(The tool output was cut to fit this conversation's size limit. Nothing more can be read now: " +
+		"answer from what you have and say what is missing.)"
 	// paToolAfterApproval answers the calls that follow, in one batch, a
 	// call that now waits for the principal.
 	paToolAfterApproval = "Not run. An earlier action of this turn waits for the user's approval, and nothing else runs until the next message."
@@ -861,6 +891,15 @@ const (
 	// prompt says follows a call of an approve-tier tool.
 	paToolRefused = "(This call was refused. It sent no approval card, so nothing from it waits for the user's approval: do not say that it does. " +
 		"If the reason above can be fixed, you may call the tool once more. Otherwise tell the user what happened.)"
+)
+
+const (
+	// paMinToolRoom is the least room, in bytes, a tool call is
+	// dispatched with: enough for a cut result worth reading.
+	paMinToolRoom = 2 << 10
+	// paToolSkippedReserve is held back for each later call of a batch, so
+	// that its fixed answer fits too.
+	paToolSkippedReserve = len(paToolNoRoom) + len(paToolAfterApproval)
 )
 
 // PAStatusApprovalPending is the /tool status of a call that was not made:
@@ -879,7 +918,8 @@ const PAToolApprovalPending = "Not done yet. The user was sent a card with this 
 	"Do not repeat this call. Tell the user that the action waits for their approval."
 
 // callTool runs one tool call the model made and returns the tool message
-// content, and whether the call now waits for the principal's approval
+// content (a tool's output is cut to room bytes of it, and full reports
+// that it was), and whether the call now waits for the principal's approval
 // (PAStatusApprovalPending): the content is then PAToolApprovalPending and
 // the caller dispatches nothing more in this run. A name outside the
 // claim's tools, or arguments that are not a JSON object, is answered here
@@ -890,20 +930,20 @@ const PAToolApprovalPending = "Not done yet. The user was sent a card with this 
 // the server counted the call, so the cap bounds what follows. Any other
 // refusal ends the run (PAStopped); a transport failure or a malformed
 // answer abandons it. The worker never sends a call again by itself.
-func (w *PAWorker) callTool(ctx context.Context, token string, byName map[string]paToolRef, tc ToolCall, maxOutput int) (content string, pending bool, out PAOutcome, err error) {
+func (w *PAWorker) callTool(ctx context.Context, token string, byName map[string]paToolRef, tc ToolCall, maxOutput, room int) (content string, pending, full bool, out PAOutcome, err error) {
 	ref, ok := byName[tc.Name]
 	if !ok {
-		return paToolUnavailable, false, "", nil
+		return paToolUnavailable, false, false, "", nil
 	}
 	args := json.RawMessage(strings.TrimSpace(tc.Arguments))
 	if !paJSONObject(args) {
-		return paToolBadArgs, false, "", nil
+		return paToolBadArgs, false, false, "", nil
 	}
 	req := paToolRequest{Server: ref.Server, Tool: ref.Tool, Arguments: args}
 	if b, err := json.Marshal(req); err != nil || len(b)+1 > PAMaxToolRequestBytes {
 		// The server would refuse it as bad_request, ending the run; the
 		// model gets a fixed answer instead. +1: the encoder's newline.
-		return paToolArgsTooBig, false, "", nil
+		return paToolArgsTooBig, false, false, "", nil
 	}
 	var res paToolResponse
 	start := time.Now()
@@ -929,11 +969,11 @@ func (w *PAWorker) callTool(ctx context.Context, token string, byName map[string
 		var he *paHTTPError
 		if errors.As(err, &he) && he.Stop != "" {
 			if he.ToolError != "" && len(he.ToolError) <= PAMaxRefusalBytes {
-				return paExternalBlock(paFragment{Kind: "tool_error", Text: he.ToolError}) + "\n" + paToolRefused, false, "", nil
+				return paExternalBlock(paFragment{Kind: "tool_error", Text: he.ToolError}) + "\n" + paToolRefused, false, false, "", nil
 			}
-			return "", false, PAStopped, fmt.Errorf("%w: %w", errPAToolRefused, err)
+			return "", false, false, PAStopped, fmt.Errorf("%w: %w", errPAToolRefused, err)
 		}
-		return "", false, PAAbandoned, fmt.Errorf("%w: %v", errPAToolError, err)
+		return "", false, false, PAAbandoned, fmt.Errorf("%w: %v", errPAToolError, err)
 	}
 	kind := "tool_result"
 	switch res.Status {
@@ -943,18 +983,39 @@ func (w *PAWorker) callTool(ctx context.Context, token string, byName map[string
 	case PAStatusApprovalPending:
 		// Nothing was called. res.Output is not read: the model gets the
 		// worker's fixed sentence, whatever the answer carried.
-		return PAToolApprovalPending, true, "", nil
+		return PAToolApprovalPending, true, false, "", nil
 	default:
 		// A status this worker does not know is not a success and not a
 		// pending card: the run ends, and the call is not sent again.
-		return "", false, PAAbandoned, fmt.Errorf("%w: tool answer without a known status", errPAToolError)
+		return "", false, false, PAAbandoned, fmt.Errorf("%w: tool answer without a known status", errPAToolError)
 	}
 	output, cut := paCapOutput(res.Output, maxOutput)
+	content, full = paFitToolOutput(kind, output, cut || res.Truncated, room)
+	return content, false, full, "", nil
+}
+
+// paFitToolOutput builds the tool message of an output, within room bytes.
+// An output that does not fit is cut, followed by paToolCutForRoom, and
+// full is true. Room is measured on the built message: escaping makes the
+// fenced text longer than the output, by a factor that depends on it, so
+// the longest prefix that fits is searched for. With no room even for an
+// empty block, the empty block is returned: the caller keeps room above
+// that (paMinToolRoom).
+func paFitToolOutput(kind, output string, cut bool, room int) (content string, full bool) {
 	content = paExternalBlock(paFragment{Kind: kind, Text: output})
-	if cut || res.Truncated {
+	if cut {
 		content += "\n" + paToolCut
 	}
-	return content, false, "", nil
+	if len(content) <= room {
+		return content, false
+	}
+	build := func(n int) string {
+		head, _ := paCapOutput(output, n)
+		return paExternalBlock(paFragment{Kind: kind, Text: head}) + "\n" + paToolCutForRoom
+	}
+	// The first length that does not fit; one less does.
+	n := sort.Search(len(output), func(n int) bool { return len(build(n)) > room })
+	return build(max(n-1, 0)), true
 }
 
 // paJSONObject reports whether raw is one JSON object.
@@ -1105,6 +1166,11 @@ func paExternalBlock(f paFragment) string {
 // one token per four bytes, rounded up, over every message and every
 // offered tool's name, description and schema (they are input too).
 func paContextTokens(msgs []ChatMessage, tools []PAModelTool) int {
+	return (paContextBytes(msgs, tools) + 3) / 4
+}
+
+// paContextBytes is the size paContextTokens estimates from.
+func paContextBytes(msgs []ChatMessage, tools []PAModelTool) int {
 	n := 0
 	for _, t := range tools {
 		n += len(t.Name) + len(t.Description) + len(t.Parameters)
@@ -1126,5 +1192,5 @@ func paContextTokens(msgs []ChatMessage, tools []PAModelTool) int {
 			n += len(tc.ID) + len(tc.Name) + len(tc.Arguments)
 		}
 	}
-	return (n + 3) / 4
+	return n
 }
