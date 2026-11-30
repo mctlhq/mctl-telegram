@@ -13,11 +13,14 @@ package agentworker
 //   - offer the model exactly the tools the claim carries (the job's signed
 //     tool set, described from the pin), and send each call the model makes
 //     to the server (POST /api/pa/v1/jobs/tool, pa-job token), which
-//     executes it; the result goes back to the model as external data, and
-//     any refusal ends the run; a call the server answers approval_pending
-//     was not made (the principal was sent a card): the model reads one
-//     fixed sentence, nothing more is dispatched in the run, and one model
-//     call without tools is left for the answer (#1320 slice P2-S13);
+//     executes it; the result goes back to the model as external data. A
+//     refusal the server explains with a tool_error sentence goes back to
+//     the model too and the run goes on (#1521); any other refusal ends the
+//     run and is reported to the server; a call the server answers
+//     approval_pending was not made (the principal was sent a card): the
+//     model reads one fixed sentence, nothing more is dispatched in the
+//     run, and one model call without tools is left for the answer (#1320
+//     slice P2-S13);
 //   - send the final answer (POST /api/pa/v1/jobs/reply) with the cost of
 //     the run, or with no cost at all when a turn's usage was not reported,
 //     which settles at the full reservation.
@@ -83,6 +86,10 @@ const (
 	// PAModelToolNameMax is the provider's limit on a tool name, which
 	// the pin enforces for server__tool (catalog.MaxModelToolName).
 	PAModelToolNameMax = 64
+	// PAMaxRefusalBytes bounds the tool_error sentence of a refusal
+	// (connector.MaxRefusalOutputBytes). A refusal with a longer one ends
+	// the run.
+	PAMaxRefusalBytes = 512
 )
 
 // paLeaseMargin is how long before the lease ends the run gives up, so the
@@ -318,6 +325,9 @@ type (
 	}
 	paStop struct {
 		Stop string `json:"stop"`
+		// ToolError is set by the tool route on a refusal the model may be
+		// told about: the run goes on. Absent from an older server.
+		ToolError string `json:"tool_error"`
 	}
 )
 
@@ -328,9 +338,12 @@ const (
 	PAReplied PAOutcome = "replied"
 	// PAStopped: the server refused a turn, a tool call or the reply, and
 	// the run ends. A refused turn or reply ends the job on the server,
-	// which owes the principal any notice. A refused tool call does not:
-	// the job stays leased until the lease runs out, and the server then
-	// sends the run-failed notice, as for PAAbandoned.
+	// which owes the principal any notice. A refused tool call does not, so
+	// the worker reports it (jobs.FailureToolError) and the server ends the
+	// job then and sends the run-failed notice. A server that refuses the
+	// report, or never gets it, sends the notice when the lease runs out,
+	// as for PAAbandoned. A tool refusal that carries a tool_error sentence
+	// does not end the run at all.
 	PAStopped PAOutcome = "stopped"
 	// PAAbandoned: the worker gave up (budget, deadline, empty answer, a
 	// model failure); the lease runs out and the server sends the
@@ -340,8 +353,9 @@ const (
 
 // paHTTPError is a non-success answer from the server.
 type paHTTPError struct {
-	Status int
-	Stop   string
+	Status    int
+	Stop      string
+	ToolError string
 }
 
 func (e *paHTTPError) Error() string {
@@ -411,7 +425,7 @@ func (w *PAWorker) postTimeout(ctx context.Context, route, token string, body, o
 	case resp.StatusCode < 200 || resp.StatusCode > 299:
 		var s paStop
 		_ = json.Unmarshal(raw, &s)
-		return resp.StatusCode, &paHTTPError{Status: resp.StatusCode, Stop: s.Stop}
+		return resp.StatusCode, &paHTTPError{Status: resp.StatusCode, Stop: s.Stop, ToolError: s.ToolError}
 	}
 	if out != nil {
 		if err := json.Unmarshal(raw, out); err != nil {
@@ -507,7 +521,7 @@ func (w *PAWorker) loop(ctx context.Context) error {
 				reason := paFailureReason(err)
 				attrs := append([]any{"job_id", c.JobID, "attempt", c.Attempt, "outcome", string(out), "reason", string(reason), "err", err}, append(stages.attrs(c.TraceParent), usage.attrs(w)...)...)
 				slog.Warn("pa worker: job finished", attrs...)
-				if out == PAAbandoned {
+				if out == PAAbandoned || errors.Is(err, errPAToolRefused) {
 					w.reportAbandoned(ctx, c.Token, reason)
 				}
 			} else {
@@ -724,6 +738,7 @@ var (
 	errPACostLimit     = errors.New("pa worker: job cost limit reached or unknown")
 	errPAEmptyAnswer   = errors.New("pa worker: empty answer")
 	errPAToolError     = errors.New("pa worker: tool call failed")
+	errPAToolRefused   = errors.New("pa worker: tool call refused")
 	errPATurnTimeout   = errors.New("pa worker: turn gate timed out")
 	errPAReplyTimeout  = errors.New("pa worker: reply submission timed out")
 )
@@ -745,7 +760,7 @@ func paFailureReason(err error) jobs.FailureReason {
 		return jobs.FailureCostLimit
 	case errors.Is(err, errPAEmptyAnswer):
 		return jobs.FailureEmptyAnswer
-	case errors.Is(err, errPAToolError):
+	case errors.Is(err, errPAToolError), errors.Is(err, errPAToolRefused):
 		return jobs.FailureToolError
 	case errors.Is(err, errPATurnTimeout):
 		return jobs.FailureTurnTimeout
@@ -841,6 +856,11 @@ const (
 	// paToolAfterApproval answers the calls that follow, in one batch, a
 	// call that now waits for the principal.
 	paToolAfterApproval = "Not run. An earlier action of this turn waits for the user's approval, and nothing else runs until the next message."
+	// paToolRefused follows the server's sentence about a refused call,
+	// outside the data block. It overrides, for this call, what the write
+	// prompt says follows a call of an approve-tier tool.
+	paToolRefused = "(This call was refused. It sent no approval card, so nothing from it waits for the user's approval: do not say that it does. " +
+		"If the reason above can be fixed, you may call the tool once more. Otherwise tell the user what happened.)"
 )
 
 // PAStatusApprovalPending is the /tool status of a call that was not made:
@@ -865,9 +885,11 @@ const PAToolApprovalPending = "Not done yet. The user was sent a card with this 
 // claim's tools, or arguments that are not a JSON object, is answered here
 // and never dispatched. Everything else is sent to the server with the
 // pa-job token, and its output comes back wrapped as external data (T5).
-// Any refusal from the server ends the run (PAStopped); a transport
-// failure or a malformed answer abandons it. A call is never retried: the
-// server counted it.
+// A refusal that carries the server's tool_error sentence comes back the
+// same way, as a tool error followed by paToolRefused, and the run goes on:
+// the server counted the call, so the cap bounds what follows. Any other
+// refusal ends the run (PAStopped); a transport failure or a malformed
+// answer abandons it. The worker never sends a call again by itself.
 func (w *PAWorker) callTool(ctx context.Context, token string, byName map[string]paToolRef, tc ToolCall, maxOutput int) (content string, pending bool, out PAOutcome, err error) {
 	ref, ok := byName[tc.Name]
 	if !ok {
@@ -906,7 +928,10 @@ func (w *PAWorker) callTool(ctx context.Context, token string, byName map[string
 	if err != nil {
 		var he *paHTTPError
 		if errors.As(err, &he) && he.Stop != "" {
-			return "", false, PAStopped, err
+			if he.ToolError != "" && len(he.ToolError) <= PAMaxRefusalBytes {
+				return paExternalBlock(paFragment{Kind: "tool_error", Text: he.ToolError}) + "\n" + paToolRefused, false, "", nil
+			}
+			return "", false, PAStopped, fmt.Errorf("%w: %w", errPAToolRefused, err)
 		}
 		return "", false, PAAbandoned, fmt.Errorf("%w: %v", errPAToolError, err)
 	}

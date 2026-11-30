@@ -200,7 +200,16 @@ routes use the per-job token the claim returns. The loop:
    size (bytes / 4); a provider 429 or 5xx is retried (at most 4 attempts),
    each attempt behind its own `/turn`, so every call the provider may bill
    was admitted first. Any refusal ends the run; `503` is retried until the
-   run's deadline, which is 20 seconds before the lease ends.
+   run's deadline, which is 20 seconds before the lease ends. A refused
+   tool call ends the run too, and the worker reports it (`fail_reason`
+   `tool_error`) so that the server ends the job and tells the principal at
+   once. The exception is a `/tool` refusal that carries a `tool_error`
+   sentence (#1521): the model reads it as the result of the call, with a
+   note that no approval card was sent, and the run goes on. The call
+   counts toward the tool cap. During a rollout, an older worker ignores
+   the sentence, ends the run and leaves the job to its lease; a newer
+   worker gets no sentence from an older server, ends the run and reports
+   it.
 3. The worker's own ceilings apply on top of the claim's limits: at most 8
    tool calls and 32,000 context tokens. The tool cap is inclusive, as on
    the server: a cap of N allows N tool calls. No tools are offered to the model

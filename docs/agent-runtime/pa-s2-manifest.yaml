@@ -212,6 +212,11 @@
 # stands in its place. Every other guard in the files this change touched
 # was pointed at its new line number; its code did not change.
 #
+# The change for #1521 (a refused tool call) ran P2S8-D2g again the same
+# way, because the code under its guard changed, and pointed the other
+# guards in parunner.go, dispatch.go, disclosure.go and device_write.go at
+# their new line numbers; their code did not change.
+#
 # The P2S14c-* records (S2-F3, S2-A8, S2-C9) ran on the P2-S14c branch, cut
 # from cfce1134, the same way, on sqlite, restored from saved bytes; the
 # tests also pass on Postgres. P2-S14c owns no S2 id: it built the consent
@@ -1364,7 +1369,7 @@ S2-I6:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/db	0.527s
     - id: P2S7-I6c
-      guard: internal/pa/connector/dispatch.go:551
+      guard: internal/pa/connector/dispatch.go:572
       guard_text: 'ferr = d.cfg.Jobs.RecordToolResult(fctx, job, out)'
       mutation: "dispatcher no longer records the tool result: `ferr = d.cfg.Jobs.RecordToolResult(fctx, job, out)` -> `_ = out`"
       killed_by:
@@ -1590,7 +1595,7 @@ S2-I10:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.458s
     - id: P2S7-I10c
-      guard: internal/pa/connector/dispatch.go:604
+      guard: internal/pa/connector/dispatch.go:625
       guard_text: "\"pa dispatch: conversation taint unreadable, recorded as external\", \"err\", err)\n\t\treturn TaintExternal"
       mutation: "Dispatcher.taint read error recorded clean: `return TaintExternal` -> `return TaintClean` in the error branch"
       killed_by:
@@ -1763,7 +1768,7 @@ S2-D2:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.677s
     - id: P2S6-D2b
-      guard: internal/pa/connector/disclosure.go:284
+      guard: internal/pa/connector/disclosure.go:289
       guard_text: "if s.ID == device {"
       mutation: "a speaker's name is accepted as the target"
       killed_by:
@@ -1791,7 +1796,7 @@ S2-D2:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.547s
     - id: P2S6-D2d
-      guard: internal/pa/connector/disclosure.go:270
+      guard: internal/pa/connector/disclosure.go:275
       guard_text: "if err != nil || len(speakers) == 0 {"
       mutation: "a failed speaker read that came with a list is used"
       killed_by:
@@ -1869,7 +1874,7 @@ S2-D2:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.537s
     - id: P2S8-D2e
-      guard: internal/pa/connector/device_write.go:312
+      guard: internal/pa/connector/device_write.go:319
       guard_text: "if d.ID == call.device {"
       mutation: "a device's name is accepted as the target"
       killed_by:
@@ -1895,20 +1900,20 @@ S2-D2:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.487s
     - id: P2S8-D2g
-      guard: internal/pa/connector/device_write.go:279
-      guard_text: "if err != nil {\n\t\t\treturn nil, unreadable\n\t\t}\n\t\tfor _, s := range speakers {"
+      guard: internal/pa/connector/device_write.go:286
+      guard_text: "if err != nil {\n\t\t\treturn nil, failed(err)\n\t\t}\n\t\tfor _, s := range speakers {"
       mutation: "a failed speaker read that came with a list is used"
       killed_by:
         - internal/pa.TestDeviceWrite_UnreadableDevicesRefuse
       red: |-
-        --- FAIL: TestDeviceWrite_UnreadableDevicesRefuse (0.09s)
+        --- FAIL: TestDeviceWrite_UnreadableDevicesRefuse (0.12s)
         FAIL
-        FAIL	github.com/mctlhq/mctl-telegram/internal/pa	0.728s
+        FAIL	github.com/mctlhq/mctl-telegram/internal/pa	0.575s
         FAIL
       green: |-
-        ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.549s
+        ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.726s
     - id: P2S8-D2h
-      guard: internal/pa/connector/device_write.go:354
+      guard: internal/pa/connector/device_write.go:361
       guard_text: "Light: call.spec.light, Home: wd.Device.Home, Room: wd.Device.Room, Name: wd.Device.Name, ID: call.device,\n\t\tValues: call.values,"
       mutation: "the card that is sent shows fewer values than the sealed arguments set"
       killed_by:
@@ -2033,7 +2038,7 @@ S2-D2:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/connector	0.422s
     - id: P2S14B-D2h
-      guard: internal/pa/connector/device_write.go:254
+      guard: internal/pa/connector/device_write.go:261
       guard_text: "var out []detailSpeaker\n\tif light {"
       mutation: "a light tool looks its device up among the speakers and a speaker tool among the lights"
       killed_by:
@@ -2059,7 +2064,7 @@ S2-D2:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/connector	0.432s
     - id: P2S14B-D2j
-      guard: internal/pa/connector/disclosure.go:270
+      guard: internal/pa/connector/disclosure.go:275
       guard_text: "if err != nil || len(speakers) == 0 {"
       mutation: "a speaker read that failed or came back empty is not a refusal"
       killed_by:
@@ -2837,7 +2842,7 @@ S2-D5:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/permissions	0.633s
     - id: P2S11-D5i
-      guard: internal/pa/connector/device_write.go:312
+      guard: internal/pa/connector/device_write.go:319
       guard_text: "if d.ID == call.device {"
       mutation: "a device the fresh read does not list is taken for a listed one"
       killed_by:
@@ -2849,7 +2854,7 @@ S2-D5:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.505s
     - id: P2S11-D5j
-      guard: internal/pa/connector/device_write.go:275
+      guard: internal/pa/connector/device_write.go:282
       guard_text: "speakers, err := reader.Speakers(ctx, sreq)"
       mutation: "a speaker read that failed is taken for a list holding the device"
       killed_by:
@@ -4162,7 +4167,7 @@ S2-A7:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/db	0.439s
     - id: P2S14-PROMPTa
-      guard: internal/agentworker/parunner.go:168
+      guard: internal/agentworker/parunner.go:175
       guard_text: "slices.Sort(writes)"
       mutation: "the worker prompt is the approval variant whatever the claim offers"
       killed_by:
@@ -4176,7 +4181,7 @@ S2-A7:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/agentworker	0.515s
     - id: P2S14-PROMPTb
-      guard: internal/agentworker/parunner.go:151
+      guard: internal/agentworker/parunner.go:158
       guard_text: "if !t.Approval {"
       mutation: "the worker prompt stays the read-only text when the claim offers a write tool"
       killed_by:
@@ -4342,7 +4347,7 @@ S2-A8:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.838s
     - id: P2S13-A8a
-      guard: internal/agentworker/parunner.go:56
+      guard: internal/agentworker/parunner.go:59
       guard_text: "\tPARouteTool = \"/api/pa/v1/jobs/tool\""
       mutation: "the worker names a fifth route: a constant PARouteGrant = \"/api/pa/v1/jobs/grant\" is added next to PARouteTool"
       killed_by:
@@ -5810,7 +5815,7 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.943s
     - id: P2S14-HINTc
-      guard: internal/agentworker/parunner.go:163
+      guard: internal/agentworker/parunner.go:170
       guard_text: "if hint, ok := paActionsHint[c.ActionsHint]; ok {"
       mutation: "the worker puts the reason text of the claim into the system prompt instead of its own fixed sentence"
       killed_by:

@@ -659,6 +659,11 @@ func TestS2D5_LoweredDispatchReadsTheDeviceAgain(t *testing.T) {
 					t.Fatalf("%s: answered %+v", name, a)
 				}
 				e.nothingSent(name)
+				// The executor's refusal, not the card path's: it ends
+				// the run, whatever its reason (#1521).
+				if a.ToolError != "" {
+					t.Fatalf("%s: answered %+v, want no tool_error", name, a)
+				}
 				outs := e.hook.outcomes()
 				if len(outs) != handed+1 || outs[handed].Status != connector.StatusRefused || outs[handed].Reason != tc.reason {
 					t.Fatalf("%s: outcomes %+v, want one refusal %s", name, outs[handed:], tc.reason)
