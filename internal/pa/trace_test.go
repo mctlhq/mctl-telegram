@@ -8,13 +8,21 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
+
+	"github.com/mctlhq/mctl-telegram/internal/db"
 	"github.com/mctlhq/mctl-telegram/internal/metrics"
 	"github.com/mctlhq/mctl-telegram/internal/pa/jobs"
+	"github.com/mctlhq/mctl-telegram/internal/telemetry"
 )
 
 // obsRecorder is a phaseRecorder that also records unanswered runs and
@@ -605,4 +613,157 @@ func TestRunLoop_MetricLabelsStayClosed(t *testing.T) {
 	if seen == 0 {
 		t.Fatal("no PA run series gathered")
 	}
+}
+
+// AC28 / T16: a claim released terminally before its token was handed out
+// is one unanswered observation, classified from the boundaries this
+// request holds; the queue phase is not observed; a non-terminal release
+// records nothing.
+func TestRunLoop_UnissuedReleaseIsUnanswered(t *testing.T) {
+	t.Run("claim failure cancels", func(t *testing.T) {
+		obs := &obsRecorder{}
+		h := newRunLoopHarness(t, withObs(obs))
+		h.consent(aliceID)
+		h.text(aliceID, "hello")
+		if _, err := h.convoHarness.store.DB.Exec(`UPDATE pa_fragments SET sealed = $1`, []byte("garbage-not-a-sealed-fragment")); err != nil {
+			t.Fatal(err)
+		}
+		h.now = h.now.Add(time.Second)
+		if _, code := h.claim(); code == http.StatusOK {
+			t.Fatalf("claim succeeded on an unreadable conversation")
+		}
+		obs.wantUnanswered(t, UnansweredCancelled)
+		obs.wantObserved(t, [2]string{"complete", "none"})
+		obs.want(t, PhaseQueue)
+		if n := h.loop.timer.timed(); n != 0 {
+			t.Fatalf("timed runs = %d", n)
+		}
+	})
+	t.Run("mint failure at the claim-failure cap", func(t *testing.T) {
+		obs := &obsRecorder{}
+		h := newRunLoopHarness(t, withObs(obs), withMinter(failingMinter{}))
+		h.consent(aliceID)
+		h.text(aliceID, "hello")
+		if _, err := h.convoHarness.store.DB.Exec(`UPDATE pa_jobs SET claim_failures = $1`, jobs.MaxClaimFailures); err != nil {
+			t.Fatal(err)
+		}
+		h.now = h.now.Add(time.Second)
+		if _, code := h.claim(); code == http.StatusOK {
+			t.Fatal("claim succeeded with a failing signer")
+		}
+		obs.wantUnanswered(t, UnansweredFailed)
+		obs.wantObserved(t, [2]string{"complete", "none"})
+		obs.want(t, PhaseQueue)
+	})
+	t.Run("non-terminal mint failure records nothing", func(t *testing.T) {
+		obs := &obsRecorder{}
+		h := newRunLoopHarness(t, withObs(obs), withMinter(failingMinter{}))
+		h.consent(aliceID)
+		h.text(aliceID, "hello")
+		h.now = h.now.Add(time.Second)
+		if _, code := h.claim(); code == http.StatusOK {
+			t.Fatal("claim succeeded with a failing signer")
+		}
+		obs.wantUnanswered(t)
+		obs.wantObserved(t)
+		obs.want(t, PhaseQueue)
+	})
+}
+
+// traceReadSpy counts PAJobTraceContext reads, the delivery span's only
+// extra store read.
+type traceReadSpy struct {
+	*db.Store
+	reads *atomic.Int64
+}
+
+func (s traceReadSpy) PAJobTraceContext(ctx context.Context, id int64) (string, error) {
+	s.reads.Add(1)
+	return s.Store.PAJobTraceContext(ctx, id)
+}
+
+// T14 (AC14): with tracing off nothing reads the stored context for a span;
+// with it on, a reply delivery does.
+func TestSpans_DeliveryReadOnlyWhenEnabled(t *testing.T) {
+	for name, tc := range map[string]struct {
+		tracer trace.Tracer
+		want   int64
+	}{
+		"off": {nil, 0},
+		"on":  {telemetry.NewProvider(tracetest.NewInMemoryExporter()).Tracer("t"), 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var reads atomic.Int64
+			opts := []rlOption{withStore(func(s *db.Store) RunLoopStore { return traceReadSpy{Store: s, reads: &reads} }),
+				withTracing(TracingConfig{Enabled: true, Ratio: 1})}
+			if tc.tracer != nil {
+				opts = append(opts, func(c *RunLoopConfig, _ *runLoopHarness) { c.Tracer = tc.tracer })
+			}
+			h := newRunLoopHarness(t, opts...)
+			h.consent(aliceID)
+			h.text(aliceID, "hello")
+			c := h.mustClaim()
+			if w := h.post(RouteReply, c.Token, replyRequest{Text: "hi"}); w.Code != http.StatusOK {
+				t.Fatalf("reply: %d", w.Code)
+			}
+			h.loop.WaitDeliveries()
+			if got := reads.Load(); got != tc.want {
+				t.Fatalf("PAJobTraceContext reads = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+// T15 (AC19, AC30): the status codes, stop labels, job state and settled
+// amount of a fixed request sequence are identical with the tracer nil, with
+// a recorder, and with a recorder that drops everything.
+func TestSpans_ControlBehaviourUnchanged(t *testing.T) {
+	run := func(t *testing.T, tracer trace.Tracer) []string {
+		var opts []rlOption
+		if tracer != nil {
+			opts = append(opts, func(c *RunLoopConfig, _ *runLoopHarness) {
+				c.Tracer = tracer
+				c.Tracing = TracingConfig{Enabled: true, Ratio: 1}
+			})
+		}
+		h := newRunLoopHarness(t, opts...)
+		var out []string
+		note := func(label string, w *httptest.ResponseRecorder) {
+			out = append(out, label+" "+strconv.Itoa(w.Code)+" "+stopOf(w))
+		}
+		h.consent(aliceID)
+		h.text(aliceID, "hello")
+		c := h.mustClaim()
+		note("turn", h.post(RouteTurn, c.Token, turnRequest{ContextTokens: 10}))
+		note("bad turn", h.post(RouteTurn, c.Token, turnRequest{ContextTokens: -1}))
+		note("reply", h.post(RouteReply, c.Token, replyRequest{Text: "hi"}))
+		note("stale reply", h.post(RouteReply, c.Token, replyRequest{Text: "again"}))
+		js, us := h.jobStatus(c.JobID)
+		out = append(out, "job "+js+" usage "+us)
+		h.text(aliceID, "second")
+		c2 := h.mustClaim()
+		note("fail", h.post(RouteReply, c2.Token, replyRequest{FailReason: string(jobs.FailureProviderServer)}))
+		note("stale turn", h.post(RouteTurn, c2.Token, turnRequest{ContextTokens: 10}))
+		js, us = h.jobStatus(c2.JobID)
+		out = append(out, "job2 "+js+" usage "+us)
+		var settled float64
+		_ = h.convoHarness.store.DB.QueryRow(`SELECT COALESCE(SUM(cost_usd),0) FROM pa_usage`).Scan(&settled)
+		return append(out, "settled "+strconv.FormatFloat(settled, 'f', 4, 64))
+	}
+	var base []string
+	t.Run("nil tracer", func(t *testing.T) { base = run(t, nil) })
+	exp := tracetest.NewInMemoryExporter()
+	t.Run("recorder", func(t *testing.T) {
+		if got := run(t, telemetry.NewProvider(exp).Tracer("t")); !slices.Equal(got, base) {
+			t.Fatalf("with a recorder:\n%v\nwant\n%v", got, base)
+		}
+		if len(exp.GetSpans()) == 0 {
+			t.Fatal("the recorder run recorded nothing")
+		}
+	})
+	t.Run("noop tracer", func(t *testing.T) {
+		if got := run(t, noop.NewTracerProvider().Tracer("t")); !slices.Equal(got, base) {
+			t.Fatalf("with a no-op tracer:\n%v\nwant\n%v", got, base)
+		}
+	})
 }

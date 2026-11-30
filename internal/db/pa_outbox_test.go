@@ -478,3 +478,33 @@ func paOutboxConcurrentClaim(t *testing.T, s *Store) {
 		t.Fatalf("rows = %+v, want one claim recorded", rows)
 	}
 }
+
+// TestScanPAOutboxCreatedAt (AC29): OutboxItem.CreatedAt is created_at_ms,
+// and zero when created_at_ms is not positive.
+func TestScanPAOutboxCreatedAt(t *testing.T) {
+	traceStores(t, func(t *testing.T, s *Store) {
+		now := time.UnixMilli(time.Now().UnixMilli()).UTC()
+		claimOne := func(createdMS *int64) jobs.OutboxItem {
+			t.Helper()
+			paOutboxReset(t, s)
+			outboxEnqueue(t, s, now, true, notice(paAlice, paJobID(t, 1), jobs.OutboxRunFailed))
+			if createdMS != nil {
+				if _, err := s.DB.Exec(`UPDATE pa_outbox SET created_at_ms = $1 WHERE principal = $2`, *createdMS, paAlice); err != nil {
+					t.Fatal(err)
+				}
+			}
+			res := outboxClaim(t, s, now, paAlice)
+			if len(res.Items) != 1 {
+				t.Fatalf("claimed %+v, want one row", res.Items)
+			}
+			return res.Items[0]
+		}
+		if got := claimOne(nil).CreatedAt; !got.Equal(now) {
+			t.Fatalf("CreatedAt = %v, want %v", got, now)
+		}
+		zero := int64(0)
+		if got := claimOne(&zero).CreatedAt; !got.IsZero() {
+			t.Fatalf("CreatedAt = %v, want zero", got)
+		}
+	})
+}

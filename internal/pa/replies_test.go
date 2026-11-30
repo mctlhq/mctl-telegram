@@ -47,6 +47,7 @@ func newOutboxRepliesHarness(t *testing.T, store *db.Store, replies func(ReplyQu
 		Secret: testSecret, Dedup: store, Handler: h.conv, Failures: store,
 		AfterCommit: func(ctx context.Context, u VerifiedUpdate) {
 			h.loop.DeliverAfter(ctx, u.Principal().TelegramID())
+			h.loop.TypingAfter(ctx, u.Principal().TelegramID())
 			h.loop.AnswerCallbackAfter(ctx, u)
 		},
 	})

@@ -1285,3 +1285,18 @@ func (s *Store) PAUsageTelemetryFor(ctx context.Context, principal int64) ([]PAU
 	}
 	return out, nil
 }
+
+// PAJobTraceContext returns the stored trace context of job id: "" for a job
+// queued before the column existed, jobs.ErrNotFound for no such job. It is
+// read only when tracing is enabled, by the delivery span.
+func (s *Store) PAJobTraceContext(ctx context.Context, id int64) (string, error) {
+	var tc string
+	err := s.DB.QueryRowContext(ctx, `SELECT trace_context FROM pa_jobs WHERE id = $1`, id).Scan(&tc)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", jobs.ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("pa job trace context: %w", err)
+	}
+	return tc, nil
+}

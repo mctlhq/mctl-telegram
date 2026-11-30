@@ -133,6 +133,20 @@ type MCPEndpoint interface {
 	CallTool(ctx context.Context, token connection.Secret, tool string, args json.RawMessage) ([]byte, error)
 }
 
+// SpanRecorder is the optional part of a JobGate that records trace spans
+// (*pa.RunLoop). Names are "server/tool"; results are closed labels. It is
+// never given a header, id or error text, and the downstream request carries
+// no trace context.
+type SpanRecorder interface {
+	RecordMCPCall(job pa.PAJob, name, result string, start, end time.Time)
+	RecordToolOutcome(job pa.PAJob, result string)
+}
+
+func (d *Dispatcher) spanRecorder() SpanRecorder {
+	r, _ := d.cfg.Jobs.(SpanRecorder)
+	return r
+}
+
 // Metrics is what the dispatcher exports (*metrics.Registry).
 type Metrics interface {
 	PAPinObserved(server string, drift bool, denied map[string]int, reasons []string)
@@ -437,6 +451,13 @@ func (d *Dispatcher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A call admitted but never recorded ends its dispatch span as denied;
+	// a recorded result has closed it already (a no-op then).
+	toolResult := "denied"
+	if sr := d.spanRecorder(); sr != nil {
+		defer func() { sr.RecordToolOutcome(job, toolResult) }()
+	}
+
 	bound, ref := d.resolveConnection(r.Context(), policy, req.Server, req.ConnectionID)
 	if ref != nil {
 		d.refuse(w, r, with(base, ref.reason), ref.code)
@@ -516,6 +537,7 @@ func (d *Dispatcher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		d.count(req.Server, StatusApprovalPending, "")
+		toolResult = "approval_pending"
 		writeJSON(w, http.StatusOK, toolResponse{Status: StatusApprovalPending, Output: approvalPendingOutput})
 		return
 	}
@@ -579,6 +601,19 @@ func (d *Dispatcher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				res, err = Result{}, fmt.Errorf("%w: %w", ErrDispatchFenced, ferr)
 			}
 		}()
+		callStart := time.Now()
+		if sr := d.spanRecorder(); sr != nil {
+			defer func() {
+				result := "ok"
+				switch {
+				case errors.Is(ctx.Err(), context.DeadlineExceeded):
+					result = "timeout"
+				case err != nil || res.ToolError:
+					result = "error"
+				}
+				sr.RecordMCPCall(job, req.Server+"/"+req.Tool, result, callStart, time.Now())
+			}()
+		}
 		out, cerr := ep.CallTool(ctx, token, req.Tool, req.Arguments)
 		if errors.Is(cerr, ErrMCPTokenRejected) && !refreshed {
 			// The server rejected the token before running the call,
