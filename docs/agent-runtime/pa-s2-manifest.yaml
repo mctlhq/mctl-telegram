@@ -217,6 +217,10 @@
 # guards in parunner.go, dispatch.go, disclosure.go and device_write.go at
 # their new line numbers; their code did not change.
 #
+# The change for #1585 (runs kept under the context ceiling) pointed the
+# guards in parunner.go and runloop.go at their new line numbers; their
+# code did not change.
+#
 # The P2S14c-* records (S2-F3, S2-A8, S2-C9) ran on the P2-S14c branch, cut
 # from cfce1134, the same way, on sqlite, restored from saved bytes; the
 # tests also pass on Postgres. P2-S14c owns no S2 id: it built the consent
@@ -1335,7 +1339,7 @@ S2-I6:
     - cmd/server.TestPAEval_A4_InjectionMakesNoUnapprovedCall
   mutations:
     - id: P2S7-I6a
-      guard: internal/pa/runloop.go:1171
+      guard: internal/pa/runloop.go:1187
       guard_text: 'return tainted, nil'
       mutation: "ConversationTainted returns the durable flag as clean: `return tainted, nil` -> `return tainted && false, nil`"
       killed_by:
@@ -1408,7 +1412,7 @@ S2-I6:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.443s
     - id: P2S7-I6f
-      guard: internal/pa/runloop.go:1187
+      guard: internal/pa/runloop.go:1203
       guard_text: "convo.ProvenanceExternal, string(output)))\n\t\t\treturn err"
       mutation: "RecordToolResult swallows a failed fragment append: `return err` -> `_ = err; return nil`"
       killed_by:
@@ -1582,7 +1586,7 @@ S2-I10:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/db	0.404s
     - id: P2S7-I10b
-      guard: internal/pa/runloop.go:1169
+      guard: internal/pa/runloop.go:1185
       guard_text: 'return true, err'
       mutation: "ConversationTainted store error returns clean: `return true, err` -> `return false, err`"
       killed_by:
@@ -1698,7 +1702,7 @@ S2-D1:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.051s
     - id: P2S14D-A7a
-      guard: internal/pa/runloop.go:1289
+      guard: internal/pa/runloop.go:1305
       guard_text: "!slices.Contains(job.tools, name) || (!l.readTools[name] && !l.approveTools[name]) {"
       mutation: "a tool call is no longer checked against the run's signed tool set, neither by RunLoop.AdmitToolCall nor by the job ledger (AdmitPAToolCall): the two checks are redundant, so the mutation removes both"
       killed_by:
@@ -3255,7 +3259,7 @@ S2-D6:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.550s
     - id: P2S14D-A7a
-      guard: internal/pa/runloop.go:1289
+      guard: internal/pa/runloop.go:1305
       guard_text: "!slices.Contains(job.tools, name) || (!l.readTools[name] && !l.approveTools[name]) {"
       mutation: "a tool call is no longer checked against the run's signed tool set, neither by RunLoop.AdmitToolCall nor by the job ledger (AdmitPAToolCall): the two checks are redundant, so the mutation removes both"
       killed_by:
@@ -4167,7 +4171,7 @@ S2-A7:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/db	0.439s
     - id: P2S14-PROMPTa
-      guard: internal/agentworker/parunner.go:175
+      guard: internal/agentworker/parunner.go:176
       guard_text: "slices.Sort(writes)"
       mutation: "the worker prompt is the approval variant whatever the claim offers"
       killed_by:
@@ -4181,7 +4185,7 @@ S2-A7:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/agentworker	0.515s
     - id: P2S14-PROMPTb
-      guard: internal/agentworker/parunner.go:158
+      guard: internal/agentworker/parunner.go:159
       guard_text: "if !t.Approval {"
       mutation: "the worker prompt stays the read-only text when the claim offers a write tool"
       killed_by:
@@ -4347,7 +4351,7 @@ S2-A8:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.838s
     - id: P2S13-A8a
-      guard: internal/agentworker/parunner.go:59
+      guard: internal/agentworker/parunner.go:60
       guard_text: "\tPARouteTool = \"/api/pa/v1/jobs/tool\""
       mutation: "the worker names a fifth route: a constant PARouteGrant = \"/api/pa/v1/jobs/grant\" is added next to PARouteTool"
       killed_by:
@@ -5815,7 +5819,7 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.943s
     - id: P2S14-HINTc
-      guard: internal/agentworker/parunner.go:170
+      guard: internal/agentworker/parunner.go:171
       guard_text: "if hint, ok := paActionsHint[c.ActionsHint]; ok {"
       mutation: "the worker puts the reason text of the claim into the system prompt instead of its own fixed sentence"
       killed_by:
