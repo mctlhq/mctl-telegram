@@ -616,7 +616,7 @@ type Config struct {
 	// default, because a limit that silently reverted is not a limit.
 	//   PA_RATE_MESSAGES per PA_RATE_WINDOW per principal (20 per 1h; the
 	//   window counts consent prompts and commands too);
-	//   PA_MAX_CONTEXT_TOKENS (32000);
+	//   PA_MAX_CONTEXT_TOKENS (64000);
 	//   PA_BUDGET_USD_JOB / _DAY / _MONTH (0.25 / 2 / 20), the per-run
 	//   reservation and the per-principal caps. The platform-wide daily cap
 	//   is MANAGED_BUDGET_USD_GLOBAL_DAY, shared with the managed runtime;

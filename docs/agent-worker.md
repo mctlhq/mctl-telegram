@@ -211,7 +211,7 @@ routes use the per-job token the claim returns. The loop:
    worker gets no sentence from an older server, ends the run and reports
    it.
 3. The worker's own ceilings apply on top of the claim's limits: at most 8
-   tool calls and 32,000 context tokens. A tool output that would pass the
+   tool calls and 64,000 context tokens. A tool output that would pass the
    context ceiling is cut to fit, no further tool is offered or dispatched,
    and the model answers from what it has (#1585). The server gives the
    stored conversation at most half the ceiling, dropping the tool results

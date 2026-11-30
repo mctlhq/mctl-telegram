@@ -25,7 +25,7 @@ func TestLoadPA_Limits(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if cfg.PARateMessages != 20 || cfg.PARateWindow != time.Hour || cfg.PAMaxContextTokens != 32000 ||
+		if cfg.PARateMessages != 20 || cfg.PARateWindow != time.Hour || cfg.PAMaxContextTokens != 64000 ||
 			cfg.PABudgetUSDJob != 0.25 || cfg.PABudgetUSDDay != 2 || cfg.PABudgetUSDMonth != 20 {
 			t.Fatalf("defaults = %d/%v/%d/%v/%v/%v", cfg.PARateMessages, cfg.PARateWindow, cfg.PAMaxContextTokens,
 				cfg.PABudgetUSDJob, cfg.PABudgetUSDDay, cfg.PABudgetUSDMonth)
