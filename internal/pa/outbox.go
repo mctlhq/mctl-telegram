@@ -217,6 +217,7 @@ func (l *RunLoop) deliverItem(ctx context.Context, it jobs.OutboxItem) delivery 
 	}
 	if err == nil {
 		l.observeDelivery(it, c.Status)
+		l.spanDelivery(ctx, it, c.Status)
 	}
 	l.count(outcome)
 	if c.Status != jobs.OutboxSent {

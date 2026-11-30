@@ -133,6 +133,20 @@ type MCPEndpoint interface {
 	CallTool(ctx context.Context, token connection.Secret, tool string, args json.RawMessage) ([]byte, error)
 }
 
+// SpanRecorder is the optional part of a JobGate that records trace spans
+// (*pa.RunLoop). Names are "server/tool"; results are closed labels. It is
+// never given a header, id or error text, and the downstream request carries
+// no trace context.
+type SpanRecorder interface {
+	RecordMCPCall(job pa.PAJob, name, result string, start, end time.Time)
+	RecordToolOutcome(job pa.PAJob, result string)
+}
+
+func (d *Dispatcher) spanRecorder() SpanRecorder {
+	r, _ := d.cfg.Jobs.(SpanRecorder)
+	return r
+}
+
 // Metrics is what the dispatcher exports (*metrics.Registry).
 type Metrics interface {
 	PAPinObserved(server string, drift bool, denied map[string]int, reasons []string)
@@ -438,6 +452,15 @@ func (d *Dispatcher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The dispatch span ends with what became of the admitted call: denied
+	// when it was refused before anything was sent, else the call's own
+	// result. A span StillRunning already closed as fenced is not reopened
+	// (a no-op then).
+	toolResult := pa.ResultDenied
+	if sr := d.spanRecorder(); sr != nil {
+		defer func() { sr.RecordToolOutcome(job, toolResult) }()
+	}
+
 	bound, ref := d.resolveConnection(r.Context(), policy, req.Server, req.ConnectionID)
 	if ref != nil {
 		d.refuse(w, r, with(base, ref.reason), ref.code)
@@ -507,16 +530,19 @@ func (d *Dispatcher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					output = ""
 				}
 			}
+			toolResult = pa.ResultRefused
 			d.refuseWith(w, r, with(base, ref.reason), ref.code, output)
 			return
 		}
 		if lowered != nil {
 			// A standing permission stood in for the card and the write
 			// executor handled the call (lower.go).
+			toolResult = loweredResult(lowered.Status)
 			d.answerLowered(w, req.Server, *lowered)
 			return
 		}
 		d.count(req.Server, StatusApprovalPending, "")
+		toolResult = pa.ResultApprovalPending
 		writeJSON(w, http.StatusOK, toolResponse{Status: StatusApprovalPending, Output: approvalPendingOutput})
 		return
 	}
@@ -581,6 +607,19 @@ func (d *Dispatcher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				res, err = Result{}, fmt.Errorf("%w: %w", ErrDispatchFenced, ferr)
 			}
 		}()
+		callStart := time.Now()
+		if sr := d.spanRecorder(); sr != nil {
+			defer func() {
+				result := "ok"
+				switch {
+				case errors.Is(ctx.Err(), context.DeadlineExceeded):
+					result = "timeout"
+				case err != nil || res.ToolError:
+					result = "error"
+				}
+				sr.RecordMCPCall(job, req.Server+"/"+req.Tool, result, callStart, time.Now())
+			}()
+		}
 		out, cerr := ep.CallTool(ctx, token, req.Tool, req.Arguments)
 		if errors.Is(cerr, ErrMCPTokenRejected) && !refreshed {
 			// The server rejected the token before running the call,
@@ -604,6 +643,7 @@ func (d *Dispatcher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return Result{Output: out, ToolError: isErr}, nil
 	})
+	toolResult = executeResult(ctx, dispatched, res, err)
 	if err != nil {
 		d.answerExecuteError(w, req.Server, err)
 		return
@@ -616,6 +656,41 @@ func (d *Dispatcher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	out, truncated := jobs.TruncateToolOutput(result)
 	d.count(req.Server, string(status), "")
 	writeJSON(w, http.StatusOK, toolResponse{Status: string(status), Output: string(out), Truncated: truncated || shortened})
+}
+
+// executeResult is the dispatch span's result for an executed call: ok, a
+// tool-level error, fenced (the result was discarded because the run or
+// connection changed), timeout, refused when nothing was sent, else error.
+func executeResult(ctx context.Context, dispatched bool, res Result, err error) string {
+	var rr *refreshRefusal
+	switch {
+	case err == nil && res.ToolError:
+		return pa.ResultError
+	case err == nil:
+		return pa.ResultOK
+	case errors.Is(err, ErrDispatchFenced):
+		return pa.ResultFenced
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return pa.ResultTimeout
+	case !dispatched || errors.As(err, &rr) || errors.Is(err, ErrDispatchRefused):
+		return pa.ResultRefused
+	}
+	return pa.ResultError
+}
+
+// loweredResult is the dispatch span's result for a call the write
+// executor handled under a standing permission.
+func loweredResult(s Status) string {
+	switch s {
+	case StatusOK:
+		return pa.ResultOK
+	case StatusFenced:
+		return pa.ResultFenced
+	case StatusRefused:
+		return pa.ResultRefused
+	}
+	// A tool error, or sent with an unknown outcome.
+	return pa.ResultError
 }
 
 // taint is the run's taint for the audit record: the conversation's

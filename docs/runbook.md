@@ -4651,18 +4651,21 @@ Server series (`internal/metrics/pa.go`):
 | Series | Labels | Notes |
 |---|---|---|
 | `mctl_pa_run_phase_seconds` | `phase` = queue, model, tool, run, total, delivery | Existing semantics kept. `delivery` is new: the reply outbox row's creation to its terminal send outcome. |
-| `mctl_pa_run_unanswered_seconds` | `outcome` = failed, cancelled, lease_expired | New. Claim-to-end of a run that ended without a reply, only when this replica saw the claim. |
+| `mctl_pa_run_unanswered_seconds` | `outcome` = failed, cancelled, lease_expired | New. Claim-to-end of a run that ended without a reply, only when this replica saw the claim. It also includes a claim this request committed and then released terminally before the token was handed out (a conversation read that cannot open, a tool set the pin does not know, a signer outage at the claim-failure cap): that run is observed from the claim time it holds, as complete/none, or partial/unknown_created_at when the creation time is unknown, never partial/timer_missing, and it has no `queue` sample because the claim never reached a worker. A release that puts the job back in the queue records nothing. |
 | `mctl_pa_run_observations_total` | `completeness`, `reason` | New. One count per terminal run, from the process whose conditional terminal update affected the row. Pairs: complete/none, partial/timer_missing, partial/unknown_created_at, missing/no_trace_context. |
+| `mctl_pa_trace_spans_dropped_total` | none | Spans not confirmed exported: queue overflow, a span ended after shutdown, a batch whose export failed or timed out, or spans still held when shutdown's deadline passed. A timed-out batch may still have reached the Collector, so this is an upper bound on loss. Always 0 while tracing is disabled. Present on the server and the worker `/metrics`. |
 | `mctl_pa_job_failures_total` | `reason` | Untouched. |
 | `mctl_pa_updates_total` | `outcome` | Untouched. |
 | `mctl_pa_outbox_total` | `outcome` | Untouched. |
 | `mctl_pa_callback_answers_total` | `outcome` | Untouched. |
 | `mctl_pa_webhook_*` | (see the webhook monitor section) | Untouched. |
+| `mctl_pa_run_settled_usd_total`, `mctl_pa_run_settled_usd`, `mctl_pa_run_usage_reports_total`, `mctl_pa_run_tokens_total` | (usage telemetry, #1446) | Owned by #1446 and untouched by tracing: tracing on or off changes none of them. |
 
 Worker series (the worker's own `/metrics`):
 
 | Series | Labels | Notes |
 |---|---|---|
+| `mctl_pa_worker_model_attempts_total`, `mctl_pa_worker_tokens_total`, `mctl_pa_worker_estimated_cost_usd_total`, `mctl_pa_worker_run_usage_total` | (usage telemetry, #1446) | Owned by #1446 and untouched by tracing. |
 | `mctl_pa_worker_stage_seconds` | `stage` = model_call, tool_call, reply_post; `result` = ok, error, timeout, cancelled, denied, approval_pending | New. `model_call` is the model call alone and differs from the server's `model` phase. A scrape gap loses samples: the per-run totals in the worker log are the durable record, and the histogram is a lower bound. |
 
 The shared `mctl_agent_*` series (the communication-agent and managed
@@ -4689,3 +4692,102 @@ no sample and no field. It is never recorded as zero.
 To follow one run, find its `job_id` in the server log and read `trace_id`
 from the same run's lines; the worker log line of the same attempt carries
 the same `trace_id`.
+
+## Query one PA run
+
+This section follows one Personal Assistant run from a log line to its spans
+and its latency. Every id below is a synthetic placeholder.
+
+Tracing is off by default and this change does not enable it. Spans exist only
+when `PA_TRACING_ENABLED=true` and `OTEL_EXPORTER_OTLP_ENDPOINT` is set (and
+`OTEL_SDK_DISABLED` is not `true`). Without them, the logs and metrics above
+still carry `trace_id`, and nothing here opens a connection.
+
+1. Loki: find the run by its job id and read its trace id.
+
+   ```
+   {app="mctl-telegram"} | json | job_id="1234"
+   ```
+
+   The `pa run timing` or `pa run failed` line carries `trace_id`, for example
+   `0af7651916cd43dd8448eb211c80319c`. The worker line `pa worker: job
+   finished` for the same attempt carries the same `trace_id`.
+
+2. Tempo: open the trace by that id. One sampled run is one trace:
+
+   ```
+   pa.job (root, created to terminal)
+     pa.update         the webhook delivery that queued the run
+     pa.queue          created (or retry) to claim
+     pa.attempt        claim to reply, release or failure
+       pa.turn, pa.tool.dispatch (pa.mcp.call), pa.reply
+       pa.worker.model_call, pa.worker.tool_call, pa.worker.reply_post
+     pa.delivery       reply outbox row to its terminal send outcome
+   ```
+
+   Spans carry ids, closed result labels and attempt numbers only: no message
+   text, principal, chat, token, tool arguments or results, model name, token
+   counts or cost, and no error text. Model, token and cost data stay in the
+   usage series above.
+
+3. PromQL: latency by phase and by worker stage (p50, p95, p99).
+
+   ```
+   histogram_quantile(0.95, sum by (le, phase) (rate(mctl_pa_run_phase_seconds_bucket[5m])))
+   histogram_quantile(0.95, sum by (le, stage) (rate(mctl_pa_worker_stage_seconds_bucket[5m])))
+   ```
+
+   Use 0.5 and 0.99 for p50 and p99. Coverage of the phase series is
+   `sum by (completeness, reason) (rate(mctl_pa_run_observations_total[5m]))`.
+
+Sampling. The ratio `PA_TRACE_SAMPLE_RATIO` (default 1) is applied once, when
+the job is queued, and stored in the flag of the job's trace context. The
+worker's spans follow the flag of the claim's `trace_parent`. Changing the
+ratio affects only new jobs. A job with flag `00`, or queued before the column
+existed, records no span at all.
+
+Absent and partial observations. A stage that did not happen has no span and no
+sample. A `partial` observation (`timer_missing`, `unknown_created_at`) means
+the process that ended the run did not see the claim (a restart or another
+replica) or the creation time is unknown: its `pa.attempt` span has
+`mctl.pa.observation=partial` and starts at its end, and no duration is
+invented. `missing/no_trace_context` is a job with no stored context. The
+`pa.job` span is written once, by the process whose conditional terminal update
+affected the row.
+
+Drops. `rate(mctl_pa_trace_spans_dropped_total[5m])` is the exporter health. A
+slow, unreachable or refusing Collector makes the bounded in-memory queue drop
+spans, and every span is counted exactly once, as exported or as dropped.
+"Dropped" means not confirmed exported: a batch whose export timed out is
+counted although the Collector may have received it, so the counter is an
+upper bound on loss, never an undercount. Export has a 2 s timeout and no
+retry, and no claim, turn, tool, reply or delivery path waits on it: a
+Collector outage never changes a run, only its spans. The one read a span adds
+on a delivery path (the stored context behind `pa.delivery`) is bounded at
+250 ms and skipped on error. Shutdown flushes for at most 2 s; what is left
+then is counted as dropped and never sent.
+
+Destination. Spans go only to the in-cluster Collector:
+`OTEL_EXPORTER_OTLP_ENDPOINT` must be an `http`/`https` URL whose host is a
+`*.svc` or `*.svc.cluster.local` name or loopback, with no user info, query or
+fragment; anything else leaves tracing off and logs `pa tracing disabled:
+setup failed reason=endpoint`. `OTEL_EXPORTER_OTLP_HEADERS`,
+`OTEL_EXPORTER_OTLP_TRACES_HEADERS` and `HTTP(S)_PROXY` are not used by the
+PA exporter, and it follows no redirect (a 3xx answer counts the batch as
+dropped). The short form `otel-collector.monitoring:4318` is not accepted:
+use the full `*.svc.cluster.local` name, as the chart does. Each exported span carries only `service.name` (fixed per
+process: `mctl-telegram` or `agent-worker-pa`; `OTEL_SERVICE_NAME` does not
+change it), `service.namespace` when `OTEL_RESOURCE_ATTRIBUTES` sets a valid
+namespace name, and `mctl.pa.*` attributes; any other resource or span
+attribute is removed before export.
+
+Kill switch. Set `PA_TRACING_ENABLED=false` (or `otel.enabled: false` in
+gitops) and roll out. The provider becomes a no-op; correlation, the metrics and
+the logs stay on. No code change or migration is involved.
+
+Enablement preconditions. Tracing must not be enabled in any environment until
+the retention, RBAC, access isolation and deletion or expiry of the
+`job_id` -> `trace_id` -> Loki and Tempo path have been confirmed for the
+target tenant and recorded here. They are not recorded yet, so tracing stays
+off. Enabling it for the preview is a separate, separately approved gitops
+change.

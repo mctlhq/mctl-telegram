@@ -285,6 +285,26 @@ func (t *runTimer) ended(job int64, outcome string, row *string) {
 	}
 }
 
+// endedUnissued records a run whose claim this request committed and then
+// released, terminally, before the token was handed out (outcome is an
+// Unanswered* value). The boundaries are held locally, so the observation
+// is classified from them, never as timer_missing, and the duration runs
+// from the claim to now. No queue phase is observed: the claim was never
+// handed out. Call it only after the conditional release affected the row.
+func (t *runTimer) endedUnissued(job int64, outcome, trace string, created, claimedAt time.Time) {
+	if t == nil {
+		return
+	}
+	now := t.now()
+	t.mu.Lock()
+	delete(t.runs, job)
+	t.mu.Unlock()
+	t.count(true, trace, created, claimedAt)
+	if t.run != nil {
+		t.run.ObservePARunUnanswered(outcome, now.Sub(claimedAt))
+	}
+}
+
 // fenced forgets a run this request lost to another attempt or replica
 // (or that is not terminal): it records no observation.
 func (t *runTimer) fenced(job int64) {
