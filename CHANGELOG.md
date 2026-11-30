@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.159.0](https://github.com/mctlhq/mctl-telegram/compare/0.158.0...0.159.0) (2026-11-30)
+
+
+### Features
+
+* **agents:** issue-1582-feat-pa-complete-1566-phase-b-default-of ([be0492f](https://github.com/mctlhq/mctl-telegram/commit/be0492f1f80616648102fd0f1f5c9b5e63e3e5a5))
+
+
+### Bug Fixes
+
+* **pa:** name the conversation size when reading stops ([7c0cb24](https://github.com/mctlhq/mctl-telegram/commit/7c0cb24ddf4b8fa3b89e0a2c922652dd4d4c30df))
+* **pa:** name the conversation size when reading stops ([d2c49d6](https://github.com/mctlhq/mctl-telegram/commit/d2c49d631767ea23b409e6c0325cfca278934802)), closes [#1591](https://github.com/mctlhq/mctl-telegram/issues/1591)
+* **pa:** send a duplicated tool result to the model once ([4967783](https://github.com/mctlhq/mctl-telegram/commit/496778367db58981cb84691657d166da5fe392bd))
+* **pa:** send a duplicated tool result to the model once ([fe4e069](https://github.com/mctlhq/mctl-telegram/commit/fe4e0697103d1f9fc535bb4dc9aa770db3e9b85f)), closes [#1594](https://github.com/mctlhq/mctl-telegram/issues/1594)
+
 ## [0.158.0](https://github.com/mctlhq/mctl-telegram/compare/0.157.0...0.158.0) (2026-11-30)
 
 
