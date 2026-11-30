@@ -705,7 +705,7 @@ func (l *RunLoop) serveClaim(w http.ResponseWriter, r *http.Request) {
 		stop(w, err)
 		return
 	}
-	frags = trimContext(frags, l.limits.MaxContextTokens)
+	frags = trimContext(frags, historyBudget(l.limits.MaxContextTokens))
 	frags = l.hydratePhotos(ctx, frags)
 	tools, err := l.claimTools(j.ToolSet)
 	if err != nil {
@@ -834,9 +834,18 @@ func (l *RunLoop) hydratePhotos(ctx context.Context, frags []wireFragment) []wir
 	return frags
 }
 
-// trimContext drops the oldest fragments until the estimate fits max
-// tokens (S1-R1). The newest user fragment is never dropped: it is what
-// the run answers. Fragments keep their order and marks.
+// historyBudget is the part of a run's context ceiling the stored
+// conversation may use. The rest is left to the system prompt, the offered
+// tools and what the run's own tool calls return: a history trimmed to the
+// whole ceiling left no room for any of them (#1585).
+func historyBudget(max int) int { return max / 2 }
+
+// trimContext drops fragments until the estimate fits max tokens (S1-R1):
+// first the tool results of earlier turns, oldest first, since they are the
+// largest and the answers that used them stay; then the oldest of whatever
+// is left. The newest user fragment is never dropped: it is what the run
+// answers. Nor does the first pass drop what follows it. Fragments keep
+// their order and marks.
 func trimContext(frags []wireFragment, max int) []wireFragment {
 	lastUser := -1
 	for i, f := range frags {
@@ -852,12 +861,19 @@ func trimContext(frags []wireFragment, max int) []wireFragment {
 	for i := range keep {
 		keep[i] = true
 	}
-	for i := 0; i < len(frags) && total > max; i++ {
-		if i == lastUser {
-			continue
-		}
+	drop := func(i int) {
 		keep[i] = false
 		total -= fragmentTokens(frags[i])
+	}
+	for i := 0; i < lastUser && total > max; i++ {
+		if frags[i].Kind == string(convo.KindTool) {
+			drop(i)
+		}
+	}
+	for i := 0; i < len(frags) && total > max; i++ {
+		if keep[i] && i != lastUser {
+			drop(i)
+		}
 	}
 	out := make([]wireFragment, 0, len(frags))
 	for i, f := range frags {
