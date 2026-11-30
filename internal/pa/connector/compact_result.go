@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"sort"
 
+	"github.com/mctlhq/mctl-telegram/internal/pa/connection"
 	"github.com/mctlhq/mctl-telegram/internal/pa/jobs"
 )
 
@@ -35,7 +36,7 @@ func modelResult(server, tool string, raw []byte) (out []byte, shortened bool) {
 	if !ok {
 		return raw, false
 	}
-	if len(whole) <= jobs.MaxToolOutputBytes || server != "tg" || tool != "get_messages" {
+	if len(whole) <= jobs.MaxToolOutputBytes || server != string(connection.ServerTG) || tool != "get_messages" {
 		return whole, false
 	}
 	if page, ok := shortenPage(obj); ok {
