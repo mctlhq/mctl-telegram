@@ -97,9 +97,6 @@ type paUsageRun struct {
 	estCost                   float64
 	returned                  string // last sanitized returned model
 	same, different           bool
-	prices                    Prices
-	model                     string
-	attemptsObserved          bool
 }
 
 type paUsageRunKey struct{}
@@ -116,9 +113,11 @@ func withPAUsageRun(ctx context.Context) (context.Context, *paUsageRun) {
 func (w *PAWorker) modelLabel() string { return paSafeModel(w.ModelName) }
 
 // returnedClass classifies the provider's model against the configured one.
+// It is absent when there is nothing to compare: the provider named no model,
+// or none is configured.
 func (w *PAWorker) returnedClass(returned string) string {
 	switch {
-	case returned == "":
+	case returned == "" || w.ModelName == "":
 		return PAReturnedAbsent
 	case returned == w.ModelName:
 		return PAReturnedSame
@@ -222,7 +221,8 @@ func (r *paUsageRun) coverage() string {
 
 // returnedClass is the run's returned-model class: different when any
 // answer named another model, same when some answer named the configured
-// one, absent when no answer carried a model.
+// one, absent when no answer's model was compared (no answer carried one, or
+// no model is configured).
 func (r *paUsageRun) returnedClass() string {
 	switch {
 	case r.different:
