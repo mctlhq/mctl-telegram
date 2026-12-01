@@ -188,6 +188,20 @@ func TestCommands_Disconnect(t *testing.T) {
 	}
 }
 
+// A muted withdrawal still disconnects, and answers nothing.
+func TestCommands_MutedDisconnect(t *testing.T) {
+	conns := &cmdConns{conns: []connection.Connection{{ID: "c1", Server: connection.ServerTG, State: connection.StateActive}}}
+	s := &cmdSender{}
+	cmd := &linking.Commands{Links: &cmdLinks{}, Connections: conns, Sender: s}
+	cmd.Run(context.Background(), messageUpdate(t), pa.LinkAction{Command: pa.CommandDisconnect, Arg: "tg", Muted: true})
+	if got := s.last(); got != "" {
+		t.Fatalf("muted reply %q", got)
+	}
+	if fmt.Sprint(conns.disconnects) != "[c1]" {
+		t.Fatalf("disconnected %v", conns.disconnects)
+	}
+}
+
 func TestCommands_List(t *testing.T) {
 	u := messageUpdate(t)
 	s := &cmdSender{}

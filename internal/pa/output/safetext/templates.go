@@ -148,9 +148,9 @@ var (
 	// TextUnknownButton answers a button that is unknown, expired or
 	// already used.
 	TextUnknownButton = tpl("This button is no longer valid.", "Эта кнопка больше не действует.")
-	// TextRateLimited is sent once per rate window, on the first message
-	// over the limit.
-	TextRateLimited = tpl("You are sending messages faster than the assistant accepts. Please wait a little and send your request again.", "Вы отправляете сообщения быстрее, чем ассистент их принимает. Подождите немного и отправьте запрос снова.")
+	// TextRateLimited is sent on the first update over a rate window's
+	// limit, and for a refused command until the window is muted.
+	TextRateLimited = tpl("You have reached the message limit for now, so this was not processed. Please send it again later. /disconnect, /forget and the Cancel and Revoke buttons still work.", "Лимит сообщений на это время исчерпан, поэтому запрос не обработан. Отправьте его позже. /disconnect, /forget и кнопки отмены и отзыва по-прежнему работают.")
 	// TextMessageTooLong refuses a message over the size limit; nothing of
 	// it was stored.
 	TextMessageTooLong = tpl("Your message is too long. Please send a shorter one.", "Сообщение слишком длинное. Пожалуйста, отправьте покороче.")

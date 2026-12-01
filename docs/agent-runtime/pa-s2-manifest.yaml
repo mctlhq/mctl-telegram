@@ -1390,7 +1390,7 @@ S2-I6:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.478s
     - id: P2S7-I6d
-      guard: internal/db/pa_jobs.go:1191
+      guard: internal/db/pa_jobs.go:1192
       guard_text: "runGate(ctx, tx, req.Gate, j, req.Now); err != nil {\n\t\treturn jobs.Job{}, err\n\t}\n\tif err := req.Record(ctx, tx, j); err != nil {"
       mutation: "RecordPAToolResult skips the job gate: `runGate(ctx, tx, req.Gate, j, req.Now)` -> `error(nil)`"
       killed_by:
@@ -1497,7 +1497,7 @@ S2-I8:
     - internal/db.TestS2I8_NoStatementLowersTaint
   mutations:
     - id: P2S7-I8a
-      guard: internal/pa/conversation.go:635
+      guard: internal/pa/conversation.go:652
       guard_text: 'if prov != convo.ProvenanceUser {'
       mutation: "userCommand accepts a command of any provenance: `if prov != convo.ProvenanceUser {` -> `if false && prov != convo.ProvenanceUser {`"
       killed_by:
@@ -4967,7 +4967,7 @@ S2-A9:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/db	0.517s
     - id: P2S15A-A9i
-      guard: internal/db/pa_convo.go:692
+      guard: internal/db/pa_convo.go:711
       guard_text: "sweepEndedPAPermissions, []any{now.Add(-permissions.Retention).UnixMilli()}"
       mutation: "the retention sweep deletes a permission the moment it ends"
       killed_by:

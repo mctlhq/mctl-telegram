@@ -537,7 +537,9 @@ CIMD documents are fetched by the authorization server from MCTL. They are not M
 - Tool calls per run: at most 8.
 - Approval card arguments: 4 KiB. A card that would be larger is refused.
 - Alice phrase: 1000 characters.
-- Messages per principal: rate-limited.
+- Messages per principal: rate-limited. Every update counts, commands and button presses included.
+
+**Past the limit.** An update that only takes authority away is counted and still runs: `/forget`, `/consent withdraw`, `/disconnect`, `/permissions revoke`, the Revoke button, and the Cancel button of a linking or approval card. Nothing else runs: no read, write, link, grant or model call, and a refused button is not consumed, so it can be pressed again in a new window. The window's first refusal is told to the principal, and so is each refused command. Past twice the limit nothing more is queued as an answer or notice, although a withdrawal still runs; a `/permissions revoke` screen is still sent, because it carries the Revoke button. `/forget` and `/consent withdraw` keep their own rule: confirmed only within the limit.
 
 **Budget.** Budget is reserved at claim through the ADR 0008 ledger (#1092). An exhausted budget means the request is held and the user gets a message. It is never silently dropped.
 
