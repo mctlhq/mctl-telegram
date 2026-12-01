@@ -10,10 +10,10 @@ import (
 	"net"
 	"net/url"
 	"os"
-	"regexp"
 	"strings"
 
 	"github.com/mctlhq/mctl-telegram/internal/agentworker"
+	"github.com/mctlhq/mctl-telegram/internal/pa/jobs"
 )
 
 // openAIClientFromEnv reads the OpenAI-compatible model settings shared by
@@ -104,8 +104,6 @@ func paWorkerFromEnv(runnerName, poolToken string, stages agentworker.PAStageObs
 	}, nil
 }
 
-var priceSourcePattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,64}$`)
-
 // envPriceSource reads the optional price provenance label; unset is
 // agentworker.PriceSourceDefault.
 func envPriceSource(name string) (string, error) {
@@ -113,7 +111,7 @@ func envPriceSource(name string) (string, error) {
 	if v == "" {
 		return agentworker.PriceSourceDefault, nil
 	}
-	if !priceSourcePattern.MatchString(v) {
+	if !jobs.ValidPriceSource(v) {
 		return "", fmt.Errorf("%s must match [A-Za-z0-9._:-]{1,64}", name)
 	}
 	return v, nil

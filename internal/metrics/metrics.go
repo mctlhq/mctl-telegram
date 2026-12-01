@@ -21,10 +21,12 @@ type Registry struct {
 	// Prometheus is the underlying registry used to serve /metrics.
 	Prometheus *prometheus.Registry
 
-	// usageModels is the bounded set of model label values seen so far on
-	// the usage counters (see UsageModel).
-	usageModelsMu sync.Mutex
-	usageModels   map[string]struct{}
+	// usageModels holds the model label values of the managed-runtime and
+	// PA worker series (see UsageModel).
+	usageModels modelSlots
+	// paSettledModels holds those of mctl_pa_run_tokens_total, apart from
+	// usageModels, so a PA report cannot take a managed model's slot.
+	paSettledModels modelSlots
 
 	// pa holds the Personal Assistant bot collectors (pa.go).
 	pa *paCollectors
@@ -451,18 +453,31 @@ func (r *Registry) UsageModel(model string, mayClaim bool) string {
 	if r == nil {
 		return "other"
 	}
-	r.usageModelsMu.Lock()
-	defer r.usageModelsMu.Unlock()
-	if _, ok := r.usageModels[model]; ok {
+	return r.usageModels.label(model, mayClaim)
+}
+
+// modelSlots is one bounded set of model label values: the first
+// MaxUsageModelLabels claimed strings keep their name.
+type modelSlots struct {
+	mu   sync.Mutex
+	seen map[string]struct{}
+}
+
+// label returns the label value for a non-empty model, taking a free slot for
+// a new one only when mayClaim is set.
+func (s *modelSlots) label(model string, mayClaim bool) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.seen[model]; ok {
 		return model
 	}
-	if !mayClaim || len(r.usageModels) >= MaxUsageModelLabels {
+	if !mayClaim || len(s.seen) >= MaxUsageModelLabels {
 		return "other"
 	}
-	if r.usageModels == nil {
-		r.usageModels = make(map[string]struct{}, MaxUsageModelLabels)
+	if s.seen == nil {
+		s.seen = make(map[string]struct{}, MaxUsageModelLabels)
 	}
-	r.usageModels[model] = struct{}{}
+	s.seen[model] = struct{}{}
 	return model
 }
 

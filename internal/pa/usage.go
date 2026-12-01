@@ -9,7 +9,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"log/slog"
-	"regexp"
 
 	"github.com/mctlhq/mctl-telegram/internal/pa/jobs"
 )
@@ -19,8 +18,6 @@ const (
 	maxUsageAttempts   = 1000
 	maxUsageTokens     = int64(1) << 40
 )
-
-var usagePriceSource = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,64}$`)
 
 // usageWire is the worker's usage object. Token counts are pointers: null
 // or absent is "not reported".
@@ -70,7 +67,7 @@ func validUsage(u usageWire) bool {
 	default: // including the reserved "actual": nothing measures a billed amount yet
 		return false
 	}
-	return printableASCII(u.Model, maxUsageModelBytes) && usagePriceSource.MatchString(u.PriceSource) &&
+	return printableASCII(u.Model, maxUsageModelBytes) && jobs.ValidPriceSource(u.PriceSource) &&
 		u.Attempts >= 0 && u.Attempts <= maxUsageAttempts &&
 		u.ReportedCalls >= 0 && u.ReportedCalls <= u.Attempts &&
 		validTokens(u.InputTokens) && validTokens(u.OutputTokens)

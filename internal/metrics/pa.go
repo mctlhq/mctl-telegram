@@ -406,9 +406,18 @@ func (r *Registry) ObservePASettled(basis string, settledUSD float64, coverage, 
 		n   *int64
 	}{{"input", inputTokens}, {"output", outputTokens}} {
 		if t.n != nil && *t.n >= 0 {
-			r.pa.settledTokens.WithLabelValues(t.dir, r.UsageModel(model, true)).Add(float64(*t.n))
+			r.pa.settledTokens.WithLabelValues(t.dir, r.paSettledModel(model)).Add(float64(*t.n))
 		}
 	}
+}
+
+// paSettledModel is the model label of a settled PA run: the model the worker
+// reported, bounded by PA's own slots.
+func (r *Registry) paSettledModel(model string) string {
+	if model == "" {
+		return "unknown"
+	}
+	return r.paSettledModels.label(model, true)
 }
 
 // CountPAOutbox counts one outbox outcome. Satisfies pa.OutboxCounter.
