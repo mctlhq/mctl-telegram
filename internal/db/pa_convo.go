@@ -571,6 +571,25 @@ func (s *Store) ConsumePACallback(ctx context.Context, tx *sql.Tx, principal int
 	return action, nil
 }
 
+// PeekPACallback implements convo.Store: ConsumePACallback's read without
+// the delete.
+func (s *Store) PeekPACallback(ctx context.Context, tx *sql.Tx, principal int64, id string, now time.Time) (string, error) {
+	if tx == nil || principal <= 0 || id == "" {
+		return "", fmt.Errorf("%w: callback", convo.ErrInvalid)
+	}
+	var action string
+	err := tx.QueryRowContext(ctx,
+		`SELECT action FROM pa_callbacks WHERE principal = $1 AND id = $2 AND expires_at_ms > $3`,
+		principal, id, now.UnixMilli()).Scan(&action)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", convo.ErrNotFound
+	}
+	if err != nil {
+		return "", unreadable("peek callback", err)
+	}
+	return action, nil
+}
+
 // PACallbackExpiry returns when principal's callback id stops resolving.
 // convo.ErrNotFound means there is no such id for principal: consumed,
 // purged after it expired, deleted, or never issued. A failed read wraps

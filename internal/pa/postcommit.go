@@ -35,6 +35,8 @@ type LinkAction struct {
 	// so none can finish; this revokes the tokens a pending connection
 	// already holds. It sends nothing: the command already answered.
 	Retire bool
+	// Muted runs the action without answering it (muteReplies).
+	Muted bool
 }
 
 // ErrNoPostCommit: the handler ran outside a webhook delivery that can run
@@ -98,6 +100,7 @@ func setPostCommit(ctx context.Context, a LinkAction) error {
 	if !ok || s == nil {
 		return ErrNoPostCommit
 	}
+	a.Muted = repliesMuted(ctx)
 	s.action = &a
 	return nil
 }

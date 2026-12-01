@@ -983,6 +983,12 @@ func runPAJobsSuite(t *testing.T, s *Store) {
 		if d := admit(f.now); d.Allowed || d.Notify {
 			t.Fatalf("fifth = %+v, want refused silently", d)
 		}
+		if d := admit(f.now); d.Muted {
+			t.Fatalf("sixth, at twice the limit = %+v, want not muted yet", d)
+		}
+		if d := admit(f.now); d.Allowed || !d.Muted {
+			t.Fatalf("seventh = %+v, want muted", d)
+		}
 		if d := admit(f.now.Add(time.Hour)); !d.Allowed || !d.First {
 			t.Fatalf("new window = %+v, want allowed and first", d)
 		}
