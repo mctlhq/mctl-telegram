@@ -4329,7 +4329,7 @@ S2-A8:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/connector	0.368s
     - id: P2S10-A8a
-      guard: internal/pa/permissions.go:186
+      guard: internal/pa/permissions.go:190
       guard_text: "\t\tif prov != convo.ProvenanceUser {\n\t\t\treturn nil"
       mutation: "the /permissions arguments are read from a fragment of any provenance"
       killed_by:
@@ -4341,7 +4341,7 @@ S2-A8:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.838s
     - id: P2S10-A8b
-      guard: internal/pa/permissions.go:262
+      guard: internal/pa/permissions.go:266
       guard_text: "err = c.permissions.Grants.InsertPAPermission(ctx, tx, permissions.Permission{"
       mutation: "a second grant path: /api/pa/v1/jobs/reply inserts a permission when the answer text starts with \"/permissions grant \" (a new db.Store method called from serveReply)"
       killed_by:
@@ -4367,7 +4367,7 @@ S2-A8:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	1.208s
     - id: P2S14c-A8a
-      guard: internal/pa/permissions.go:166
+      guard: internal/pa/permissions.go:170
       guard_text: "err := RequireActionConsent(ctx, tx, c.store, u.Principal().TelegramID())"
       mutation: "/permissions runs for a principal without the consent to actions"
       killed_by:
@@ -4379,7 +4379,7 @@ S2-A8:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.794s
     - id: P2S14c-A8b
-      guard: internal/pa/permissions.go:239
+      guard: internal/pa/permissions.go:243
       guard_text: "err = RequireActionConsent(ctx, tx, c.store, principal)"
       mutation: "a pressed Grant button does not read the consent to actions again"
       killed_by:
@@ -4391,7 +4391,7 @@ S2-A8:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.794s
     - id: P2S14c-A8c
-      guard: internal/pa/permissions.go:526
+      guard: internal/pa/permissions.go:534
       guard_text: "}, tool) {"
       mutation: "the grant screen is issued for a connection that does not hold the tool's write scope"
       killed_by:
@@ -4403,7 +4403,7 @@ S2-A8:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.794s
     - id: P2S14c-A8d
-      guard: internal/pa/permissions.go:254
+      guard: internal/pa/permissions.go:258
       guard_text: "!c.permissions.scopes().Holds(conn, prop.Tool) {"
       mutation: "a pressed Grant button does not read the connection's write scope again"
       killed_by:
@@ -5012,7 +5012,7 @@ S2-A10:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.432s
     - id: P2S10-A10a
-      guard: internal/pa/permissions.go:312
+      guard: internal/pa/permissions.go:317
       guard_text: "{Label: safetext.LabelPermissionRevoke, Verb: permissionVerbRevoke},"
       mutation: "a third button (the Approve label, verb \"always\") is added to the /permissions screen registry"
       killed_by:
@@ -5171,7 +5171,7 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.794s
     - id: P2S14c-F3b
-      guard: internal/pa/permissions.go:165
+      guard: internal/pa/permissions.go:169
       guard_text: "if writesOn(c.permissions.Writes) && !(len(args) > 0 && strings.ToLower(args[0]) == permissionVerbRevoke) {"
       mutation: "/permissions asks for the consent to actions with writes off"
       killed_by:

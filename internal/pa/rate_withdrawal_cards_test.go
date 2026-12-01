@@ -72,9 +72,16 @@ func TestPermissions_RevokeRunsPastTheRateLimit(t *testing.T) {
 		if len(e.rows()) != 1 {
 			t.Fatalf("a grant ran past the limit: %+v", e.rows())
 		}
+		// Muted: a revoke that has no button to offer is not answered.
+		e.spendWindow(alice, 2*jobs.DefaultRateMessages)
+		for _, text := range []string{"/permissions revoke", "/permissions revoke prm_madeup", "/permissions revoke a b"} {
+			if msgs := e.say(alice, text); len(msgs) != 0 {
+				t.Fatalf("%q past twice the limit was answered: %+v", text, msgs)
+			}
+		}
 		revoke := e.button(e.one(alice, "/permissions revoke "+id), safetext.LabelPermissionRevoke)
-		if r := e.press(alice, revoke); r != pa.ReplyPermissionRevoked {
-			t.Fatalf("revoke past the limit: %q", r)
+		if r := e.press(alice, revoke); r != "" {
+			t.Fatalf("a muted revoke was answered: %q", r)
 		}
 		var active int
 		if err := s.DB.QueryRow(`SELECT count(*) FROM pa_permissions WHERE principal = $1 AND revoked_at_ms = 0`, alice).Scan(&active); err != nil {
