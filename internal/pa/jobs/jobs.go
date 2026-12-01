@@ -352,6 +352,9 @@ type RateDecision struct {
 	// refused outright (#1318) is answered only then, so a stream of
 	// updates cannot turn into a stream of replies.
 	First bool
+	// Muted: the window is at more than twice its limit. Nothing more is
+	// answered, though an update that withdraws authority still runs.
+	Muted bool
 }
 
 // EnqueueRequest is what the conversation layer hands the store.

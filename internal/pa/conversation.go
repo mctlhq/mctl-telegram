@@ -124,7 +124,10 @@ const (
 // LinkButtonPrefixes are the callback_data prefixes of the linking confirm
 // card (linking.ConfirmCard). Such a button is not a pa_callbacks row: the
 // linking flow consumes its own nonce after the commit.
-var LinkButtonPrefixes = []string{"pa:lc:", "pa:lx:"}
+var LinkButtonPrefixes = []string{"pa:lc:", LinkCancelPrefix}
+
+// LinkCancelPrefix is the callback_data prefix of the confirm card's Cancel.
+const LinkCancelPrefix = "pa:lx:"
 
 // ReplyLinkingUnavailable answers a linking command when the server runs
 // no linking flow (no PA server enabled).
@@ -270,17 +273,31 @@ func (c *Conversations) HandleUpdate(ctx context.Context, tx *sql.Tx, u Verified
 	// The rate window counts every update, consent prompts and button
 	// presses included (#1313 slice d1). /forget and /consent withdraw
 	// always go through: the deletion runs first, and only its
-	// confirmation is counted (erasureReply).
+	// confirmation is counted (erasureReply). An update that only takes
+	// authority away (withdrawal) is counted and still runs past the limit:
+	// a spent window must never keep an assistant connected.
 	if c.limiter != nil && !erasure(u) {
 		d, err := c.limiter.AdmitMessage(ctx, tx, p)
 		if err != nil {
 			return err
 		}
 		if !d.Allowed {
-			if d.Notify {
-				return c.reply(ctx, tx, u, ReplyRateLimited, "")
+			ok, err := c.withdrawal(ctx, tx, u)
+			if err != nil {
+				return err
 			}
-			return nil
+			if !ok {
+				// The window's first refusal is told, and so is a refused
+				// command, which the principal would otherwise take for
+				// done. Both stop once the window is Muted.
+				if d.Notify || (isCommand(u) && !d.Muted) {
+					return c.reply(ctx, tx, u, ReplyRateLimited, "")
+				}
+				return nil
+			}
+			if d.Muted {
+				ctx = muteReplies(ctx)
+			}
 		}
 	}
 	switch u.Kind() {
@@ -564,7 +581,7 @@ func (c *Conversations) erasureReply(ctx context.Context, tx *sql.Tx, u Verified
 }
 
 func (c *Conversations) reply(ctx context.Context, tx *sql.Tx, u VerifiedUpdate, r Reply, button string) error {
-	if c.replies == nil {
+	if c.replies == nil || repliesMuted(ctx) {
 		return nil
 	}
 	return c.replies.QueueReply(ctx, tx, u.Principal(), u.UpdateID(), r, button)
@@ -665,6 +682,62 @@ func erasure(u VerifiedUpdate) bool {
 	}
 	cmd, arg, ok := userCommand(u.Fragments())
 	return ok && (cmd == CommandForget || (cmd == CommandConsent && arg == "withdraw"))
+}
+
+// withdrawal reports whether u only takes authority away: /disconnect,
+// /permissions revoke, a Cancel button of a linking or approval card, or a
+// Revoke button. Nothing it admits can read, write or link. A button is
+// classified from its stored action without consuming it, so a refused
+// Approve or Grant stays pressable once the window ends. A failed read is
+// an error (the update rolls back and Telegram retries it), never "not a
+// withdrawal".
+func (c *Conversations) withdrawal(ctx context.Context, tx *sql.Tx, u VerifiedUpdate) (bool, error) {
+	if u.Kind() == KindMessage {
+		cmd, arg, ok := userCommand(u.Fragments())
+		return ok && (cmd == CommandDisconnect || (cmd == CommandPermissions && arg == permissionVerbRevoke)), nil
+	}
+	if u.Kind() != KindCallbackQuery {
+		return false, nil
+	}
+	data := u.CallbackData()
+	if linkButton(data) {
+		return c.linking && strings.HasPrefix(data, LinkCancelPrefix), nil
+	}
+	action, err := c.store.PeekPACallback(ctx, tx, u.Principal().TelegramID(), data, c.now())
+	if errors.Is(err, convo.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if c.approvals != nil && action == ActionApprovalCancel {
+		return true, nil
+	}
+	_, revoke := permissions.ParseRevokeAction(action)
+	return c.permissions != nil && revoke, nil
+}
+
+// isCommand reports whether u is a server-side command message.
+func isCommand(u VerifiedUpdate) bool {
+	if u.Kind() != KindMessage {
+		return false
+	}
+	_, _, ok := userCommand(u.Fragments())
+	return ok
+}
+
+type mutedKey struct{}
+
+// muteReplies marks an update whose action runs but is not answered: a
+// withdrawal far past the rate window's limit, so that a stream of them
+// cannot flood the bot's send rate.
+func muteReplies(ctx context.Context) context.Context {
+	return context.WithValue(ctx, mutedKey{}, true)
+}
+
+func repliesMuted(ctx context.Context) bool {
+	m, _ := ctx.Value(mutedKey{}).(bool)
+	return m
 }
 
 // utf16Len counts UTF-16 code units, as Telegram does for its limits.
