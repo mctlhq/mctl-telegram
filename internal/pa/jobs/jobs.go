@@ -24,6 +24,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"time"
 )
@@ -199,6 +200,12 @@ func SettleBasis(reported, reserved float64, turns int, minTurn float64) string 
 	}
 	return basis
 }
+
+var priceSourcePattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,64}$`)
+
+// ValidPriceSource reports whether a price provenance label is acceptable.
+// The worker checks it at startup and the server on every usage report.
+func ValidPriceSource(s string) bool { return priceSourcePattern.MatchString(s) }
 
 // Usage telemetry vocabularies (the worker's usage report, validated by
 // internal/pa and stored beside the settled pa_usage row).
