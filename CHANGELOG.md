@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.159.1](https://github.com/mctlhq/mctl-telegram/compare/0.159.0...0.159.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **pa:** let withdrawals through a spent rate window ([df5cbef](https://github.com/mctlhq/mctl-telegram/commit/df5cbef853533c1e2abfe3174d863fbadebb7642))
+* **pa:** let withdrawals through a spent rate window ([9027b49](https://github.com/mctlhq/mctl-telegram/commit/9027b49eee967e7af330ac21e014427609733570)), closes [#1603](https://github.com/mctlhq/mctl-telegram/issues/1603)
+* **pa:** mute /permissions answers past twice the rate limit ([ccf2ec6](https://github.com/mctlhq/mctl-telegram/commit/ccf2ec6740a02759d42c3df9e236ff76a0bcfef1)), closes [#1603](https://github.com/mctlhq/mctl-telegram/issues/1603)
+
 ## [0.159.0](https://github.com/mctlhq/mctl-telegram/compare/0.158.0...0.159.0) (2026-11-30)
 
 
