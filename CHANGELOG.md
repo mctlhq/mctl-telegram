@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.160.0](https://github.com/mctlhq/mctl-telegram/compare/0.159.1...0.160.0) (2026-12-02)
+
+
+### Features
+
+* **agent-worker:** AGENT_OPENAI_EXTRA_BODY for the openai runner ([af85394](https://github.com/mctlhq/mctl-telegram/commit/af85394919c2c6ea8daee24f1671b5b0e138e742))
+* **agent-worker:** AGENT_OPENAI_EXTRA_BODY for the openai runner ([a2e5957](https://github.com/mctlhq/mctl-telegram/commit/a2e5957a06725f242ab43d2bc0eebe3563809223))
+* **agent-worker:** keep a response excerpt in provider errors ([7e6f2ca](https://github.com/mctlhq/mctl-telegram/commit/7e6f2ca925bbd218f03315b69123c3673525f541))
+
+
+### Bug Fixes
+
+* **pa:** keep the price-source check out of jobs.go ([c8b08ff](https://github.com/mctlhq/mctl-telegram/commit/c8b08ffff852e6316d3182f3b8aaf9f2d880e90d))
+* **pa:** report an uncompared returned model as absent ([4dad68e](https://github.com/mctlhq/mctl-telegram/commit/4dad68e8e76765b2cc4192255b513c06d0640d53))
+* **pa:** separate PA model metric slots and share the price-source check ([e8dd948](https://github.com/mctlhq/mctl-telegram/commit/e8dd948e35938ba0a44c1bc82818b6d906065e03))
+* **pa:** separate PA model metric slots and share the price-source check ([1cbdf58](https://github.com/mctlhq/mctl-telegram/commit/1cbdf5830be1c790bd982ded93bc1f1035d0fb3f)), closes [#1577](https://github.com/mctlhq/mctl-telegram/issues/1577)
+
 ## [0.159.1](https://github.com/mctlhq/mctl-telegram/compare/0.159.0...0.159.1) (2026-12-01)
 
 
