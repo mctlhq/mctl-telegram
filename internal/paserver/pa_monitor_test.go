@@ -1,4 +1,4 @@
-package main
+package paserver
 
 import (
 	"context"
@@ -46,7 +46,7 @@ func TestStartPAWebhookMonitor_InertByDefault(t *testing.T) {
 	}
 
 	off := metrics.New()
-	started, err := startPAWebhookMonitor(ctx, &config.Config{PABotToken: testPABotToken}, off, srv.URL)
+	started, err := StartWebhookMonitor(ctx, &config.Config{PABotToken: testPABotToken}, off, srv.URL)
 	if err != nil || started {
 		t.Fatalf("PA off: started=%v err=%v", started, err)
 	}
@@ -57,7 +57,7 @@ func TestStartPAWebhookMonitor_InertByDefault(t *testing.T) {
 
 	on := metrics.New()
 	cfg := &config.Config{PAEnabled: true, PABotToken: testPABotToken, PAWebhookURL: "https://pa.example/pa/bot/webhook"}
-	started, err = startPAWebhookMonitor(ctx, cfg, on, srv.URL)
+	started, err = StartWebhookMonitor(ctx, cfg, on, srv.URL)
 	if err != nil || !started {
 		t.Fatalf("PA on: started=%v err=%v", started, err)
 	}
@@ -70,7 +70,7 @@ func TestStartPAWebhookMonitor_InertByDefault(t *testing.T) {
 	}
 
 	// A config without the expected URL is refused, not run unchecked.
-	if _, err := startPAWebhookMonitor(ctx, &config.Config{PAEnabled: true, PABotToken: testPABotToken}, metrics.New(), srv.URL); err == nil {
+	if _, err := StartWebhookMonitor(ctx, &config.Config{PAEnabled: true, PABotToken: testPABotToken}, metrics.New(), srv.URL); err == nil {
 		t.Fatal("monitor started without an expected URL")
 	}
 }

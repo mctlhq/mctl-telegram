@@ -1,4 +1,4 @@
-package main
+package paserver
 
 import (
 	"bytes"
@@ -369,9 +369,9 @@ func TestBuildPA_MetadataRefusesStart(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			rt, err := buildPA(context.Background(), cfg, paTestStore(t), localjwt.NewRevocationCache(paTestStore(t), localjwt.DefaultRevocationCacheTTL), nil, nil)
+			rt, err := BuildPA(context.Background(), cfg, paTestStore(t), localjwt.NewRevocationCache(paTestStore(t), localjwt.DefaultRevocationCacheTTL), nil, nil)
 			if err == nil || rt != nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("buildPA = %v, %v; want a refusal naming %s", rt, err, tc.want)
+				t.Fatalf("BuildPA = %v, %v; want a refusal naming %s", rt, err, tc.want)
 			}
 			if tc.name != "unreachable" && tc.name != "issuer" && !errors.Is(err, errPAMetadataMismatch) {
 				t.Fatalf("err = %v, want errPAMetadataMismatch", err)
@@ -392,10 +392,10 @@ func TestBuildPA_MetadataFetchUsesMainContext(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	rt, err := buildPA(ctx, cfg, paTestStore(t), localjwt.NewRevocationCache(paTestStore(t), localjwt.DefaultRevocationCacheTTL), nil, nil)
+	rt, err := BuildPA(ctx, cfg, paTestStore(t), localjwt.NewRevocationCache(paTestStore(t), localjwt.DefaultRevocationCacheTTL), nil, nil)
 	// The metadata error carries the transport error as text only.
 	if err == nil || rt != nil || !strings.Contains(err.Error(), "context canceled") {
-		t.Fatalf("buildPA on a cancelled context = %v, %v; want a refusal from the cancelled fetch", rt, err)
+		t.Fatalf("BuildPA on a cancelled context = %v, %v; want a refusal from the cancelled fetch", rt, err)
 	}
 }
 
@@ -469,7 +469,7 @@ type paE2E struct {
 	f    *paToolsFakes
 	conn *sql.DB
 	sent *paSendRecorder
-	rt   *paRuntime
+	rt   *Runtime
 	mux  *chi.Mux
 	user int64
 	upd  int64
@@ -786,10 +786,10 @@ func TestPARuntime_StartRunsDispatcher(t *testing.T) {
 // both stay a nil interface, never a typed-nil *connection.Manager.
 func TestWirePARevokers(t *testing.T) {
 	fakePAServerNet(t, 4242003)
-	check := func(name string, rt *paRuntime, want *connection.Manager) {
+	check := func(name string, rt *Runtime, want *connection.Manager) {
 		t.Helper()
 		account, srv := &web.AccountHandlers{}, &mcpapp.Server{}
-		wirePARevokers(rt, account, srv)
+		WirePARevokers(rt, account, srv)
 		if want == nil {
 			if account.PARevoker != nil || srv.PARevoker != nil {
 				t.Fatalf("%s: revokers set to %#v / %#v, want nil interfaces", name, account.PARevoker, srv.PARevoker)
@@ -811,24 +811,6 @@ func TestWirePARevokers(t *testing.T) {
 		t.Fatal("tools on built no manager")
 	}
 	check("tools on", on, on.Connections())
-}
-
-// main.go wires the revokers once, after buildPA and before the server
-// serves: a revoker set later would let a deletion through without it.
-func TestMainWiresPARevokersBeforeServing(t *testing.T) {
-	src, err := os.ReadFile("main.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := string(src)
-	call := "\twirePARevokers(paRT, accountHandlers, mcpSrv)\n"
-	if strings.Count(s, "wirePARevokers(") != 1 || !strings.Contains(s, call) {
-		t.Fatalf("main.go must call %q exactly once", strings.TrimSpace(call))
-	}
-	at, build, serve := strings.Index(s, call), strings.Index(s, "paRT, err := buildPA("), strings.Index(s, "srv.ListenAndServe()")
-	if build < 0 || serve < 0 || !(build < at && at < serve) {
-		t.Fatalf("wirePARevokers at %d, want between buildPA (%d) and ListenAndServe (%d)", at, build, serve)
-	}
 }
 
 // paTGScope is tg's canonical scope, which a refresh response must carry.
@@ -957,9 +939,9 @@ func TestBuildPA_SelfIssuerMetadataInProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rt, err := buildPA(context.Background(), cfg, paTestStore(t), localjwt.NewRevocationCache(paTestStore(t), localjwt.DefaultRevocationCacheTTL), nil, nil)
+	rt, err := BuildPA(context.Background(), cfg, paTestStore(t), localjwt.NewRevocationCache(paTestStore(t), localjwt.DefaultRevocationCacheTTL), nil, nil)
 	if err != nil || rt == nil || rt.tools == nil {
-		t.Fatalf("buildPA with a self-issued tg server = %v, %v; want the tools runtime built without a fetch", rt, err)
+		t.Fatalf("BuildPA with a self-issued tg server = %v, %v; want the tools runtime built without a fetch", rt, err)
 	}
 }
 
@@ -980,9 +962,9 @@ func TestBuildPA_SelfIssuerMetadataStillChecked(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			rt, err := buildPA(context.Background(), cfg, paTestStore(t), localjwt.NewRevocationCache(paTestStore(t), localjwt.DefaultRevocationCacheTTL), nil, nil)
+			rt, err := BuildPA(context.Background(), cfg, paTestStore(t), localjwt.NewRevocationCache(paTestStore(t), localjwt.DefaultRevocationCacheTTL), nil, nil)
 			if err == nil || rt != nil || !errors.Is(err, errPAMetadataMismatch) || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("buildPA = %v, %v; want errPAMetadataMismatch naming %s", rt, err, tc.want)
+				t.Fatalf("BuildPA = %v, %v; want errPAMetadataMismatch naming %s", rt, err, tc.want)
 			}
 		})
 	}

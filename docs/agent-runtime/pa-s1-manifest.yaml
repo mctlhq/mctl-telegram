@@ -257,13 +257,13 @@ S1-R3:
 S1-F1:
   note: "The half that PA_WRITES_ENABLED disables writes is S2-F3 (owner decision 2026-11-21, #1318); S1-F1 keeps that the flag leaves reads alone."
   tests:
-    - cmd/server.TestBuildPA_InertByDefault
+    - internal/paserver.TestBuildPA_InertByDefault
     - internal/pa.TestDispatch_S1F1_ExternalToolsFlagOnlyStopsTools
     - internal/pa.TestDispatch_S1F1_WritesFlagLeavesReadsAlone
     - internal/pa/connector.TestEnvFlags_S1F1_EachVariableItsOwnSwitch
 S1-F2:
   tests:
-    - cmd/server.TestStartPAState_InertByDefault
+    - internal/paserver.TestStartPAState_InertByDefault
     - internal/config.TestLoadPA_FailClosed
     - internal/pa/connector.TestEnvFlags
     - internal/pa/linking.TestLinking_S1L14_ServerFlagGatesLinking

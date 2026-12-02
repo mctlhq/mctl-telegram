@@ -1,4 +1,4 @@
-package main
+package paserver
 
 import (
 	"context"
@@ -10,7 +10,7 @@ import (
 	"github.com/mctlhq/mctl-telegram/internal/sweeper"
 )
 
-// startPAState is the enable-time half of the PA conversation state (issue
+// StartState is the enable-time half of the PA conversation state (issue
 // #1313 slice b). With PA_ENABLED off it does nothing at all. With it on it
 // first deletes every fragment without a provenance mark (threat model T5:
 // "state created before provenance marks existed is deleted when the PA is
@@ -21,8 +21,8 @@ import (
 // links is the linking flow's sweep ((*linking.Service).ExpireStale). With
 // PA_ENABLED on and links set, the linking sweeper runs beside the
 // retention sweeper (#1338). links is nil when the server runs no linking
-// flow (no PA server enabled; paRuntime.Links).
-func startPAState(ctx context.Context, cfg *config.Config, store convo.Store, links sweeper.PALinkExpirer) (bool, error) {
+// flow (no PA server enabled; Runtime.Links).
+func StartState(ctx context.Context, cfg *config.Config, store convo.Store, links sweeper.PALinkExpirer) (bool, error) {
 	if !cfg.PAEnabled {
 		return false, nil
 	}
@@ -47,11 +47,11 @@ type paWebhookMetrics interface {
 	StartPAWebhookMonitor()
 }
 
-// startPAWebhookMonitor starts the periodic getWebhookInfo check (issue
+// StartWebhookMonitor starts the periodic getWebhookInfo check (issue
 // #1313 slice d2, T4) when PA_ENABLED is true, and does nothing otherwise:
 // with the PA off there is no webhook to watch, and no metric that could
 // read as unreadable. It only reads; it never registers the webhook.
-func startPAWebhookMonitor(ctx context.Context, cfg *config.Config, m paWebhookMetrics, baseURL string) (bool, error) {
+func StartWebhookMonitor(ctx context.Context, cfg *config.Config, m paWebhookMetrics, baseURL string) (bool, error) {
 	if !cfg.PAEnabled {
 		return false, nil
 	}
