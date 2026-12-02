@@ -1,8 +1,8 @@
-package main
+package paserver
 
 // pa_writes_test.go drives the wired write path (pa_writes.go, #1320 slice
 // P2-S14) over the HTTP routes: the real run loop, tool route, card
-// emitter, webhook and write executor built by buildPA, on SQLite and on
+// emitter, webhook and write executor built by BuildPA, on SQLite and on
 // Postgres, with the authorization server, the alice MCP endpoint and the
 // Bot API faked. The test plays the worker: it claims the run and posts
 // the model's tool calls.
@@ -1252,7 +1252,7 @@ func TestPAWriteTools_Table(t *testing.T) {
 
 // buildPAWritesFor builds the PA runtime with alice enabled on the
 // endpoint ep and PA_WRITES_ENABLED set to writes.
-func buildPAWritesFor(t *testing.T, ep connector.MCPEndpoint, writes string) (*paRuntime, error) {
+func buildPAWritesFor(t *testing.T, ep connector.MCPEndpoint, writes string) (*Runtime, error) {
 	t.Helper()
 	fakePAAliceNet(t, 4242003, ep)
 	recordPASends(t)
@@ -1263,7 +1263,7 @@ func buildPAWritesFor(t *testing.T, ep connector.MCPEndpoint, writes string) (*p
 		t.Fatal(err)
 	}
 	store, _ := paTestStoreConn(t)
-	return buildPA(context.Background(), cfg, store, localjwt.NewRevocationCache(store, localjwt.DefaultRevocationCacheTTL), nil, nil)
+	return BuildPA(context.Background(), cfg, store, localjwt.NewRevocationCache(store, localjwt.DefaultRevocationCacheTTL), nil, nil)
 }
 
 // TestBuildPAWrites_RefusesAHalfWiredStart: with PA_WRITES_ENABLED true a
@@ -1332,7 +1332,7 @@ func TestBuildPAWrites_SealerKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	store, _ := paTestStoreConn(t)
-	rt, err := buildPA(context.Background(), cfg, store, localjwt.NewRevocationCache(store, localjwt.DefaultRevocationCacheTTL), nil, nil)
+	rt, err := BuildPA(context.Background(), cfg, store, localjwt.NewRevocationCache(store, localjwt.DefaultRevocationCacheTTL), nil, nil)
 	if err != nil || rt == nil || rt.writes == nil {
 		t.Fatalf("runtime=%v err=%v", rt != nil, err)
 	}

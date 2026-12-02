@@ -1,4 +1,4 @@
-package main
+package paserver
 
 import (
 	"database/sql"

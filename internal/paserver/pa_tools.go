@@ -1,4 +1,4 @@
-package main
+package paserver
 
 // pa_tools.go builds the Personal Assistant's tools runtime (#1318 slice
 // C2): the KEK and the connection manager, the account-linking flow and its

@@ -833,7 +833,7 @@ func TestS2A8_GrantInsertHasOneCaller(t *testing.T) {
 		// buildPAWrites sets the field once, in the one constructor of the
 		// write path (P2-S14); it never calls through it.
 		if u != site(cmdFile, "(package)") && u != site(cmdFile, "permissionButton") && u != site(cmdFile, "valid") &&
-			u != site("cmd/server/pa_writes.go", "buildPAWrites") {
+			u != site("internal/paserver/pa_writes.go", "buildPAWrites") {
 			t.Errorf("the permission store is used at %v", u)
 		}
 	}

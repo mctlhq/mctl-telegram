@@ -1,4 +1,4 @@
-package main
+package paserver
 
 import (
 	"context"
@@ -102,14 +102,14 @@ var paE2ETracer trace.Tracer
 
 // buildEnabledPA loads the enabled configuration through config.Load and
 // builds the runtime on store.
-func buildEnabledPA(t *testing.T, store *db.Store) (*config.Config, *paRuntime) {
+func buildEnabledPA(t *testing.T, store *db.Store) (*config.Config, *Runtime) {
 	t.Helper()
 	enablePAEnv(t)
 	cfg, err := config.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	rt, err := buildPA(context.Background(), cfg, store, localjwt.NewRevocationCache(store, localjwt.DefaultRevocationCacheTTL), paE2EMetrics, paE2ETracer)
+	rt, err := BuildPA(context.Background(), cfg, store, localjwt.NewRevocationCache(store, localjwt.DefaultRevocationCacheTTL), paE2EMetrics, paE2ETracer)
 	if err != nil || rt == nil {
 		t.Fatalf("PA_ENABLED on: runtime=%v err=%v", rt, err)
 	}
@@ -127,7 +127,7 @@ func TestBuildPA_InertByDefault(t *testing.T) {
 	if cfg.PAEnabled {
 		t.Fatal("PA_ENABLED unset loaded as enabled")
 	}
-	rt, err := buildPA(context.Background(), cfg, store, localjwt.NewRevocationCache(store, time.Second), nil, nil)
+	rt, err := BuildPA(context.Background(), cfg, store, localjwt.NewRevocationCache(store, time.Second), nil, nil)
 	if err != nil || rt != nil {
 		t.Fatalf("PA_ENABLED unset: runtime=%v err=%v, want nil nil", rt, err)
 	}
@@ -215,7 +215,7 @@ func TestBuildPA_AllowlistRefusesOthers(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			rt, err := buildPA(context.Background(), cfg, store, localjwt.NewRevocationCache(store, localjwt.DefaultRevocationCacheTTL), nil, nil)
+			rt, err := BuildPA(context.Background(), cfg, store, localjwt.NewRevocationCache(store, localjwt.DefaultRevocationCacheTTL), nil, nil)
 			if err != nil || rt == nil {
 				t.Fatalf("runtime=%v err=%v", rt, err)
 			}
@@ -336,7 +336,7 @@ type paSend struct {
 }
 
 type paSendRecorder struct {
-	// langs is what buildPA handed the sender.
+	// langs is what BuildPA handed the sender.
 	langs    *output.Languages
 	mu       sync.Mutex
 	sent     []paSend
@@ -344,7 +344,7 @@ type paSendRecorder struct {
 	typing   int
 	drafts   int
 	// real is a production output.Sender built from the same token and
-	// Mini App URL buildPA passed: SendWebApp runs every one of its
+	// Mini App URL BuildPA passed: SendWebApp runs every one of its
 	// checks on what the wired runtime asked to send, so a test sees
 	// StartLink's real URL go through checkWebAppURL. Only the Bot API
 	// call itself is cut off (a cancelled context), so nothing leaves.
@@ -449,7 +449,7 @@ func (r *paSendRecorder) get() []paSend {
 	return append([]paSend(nil), r.sent...)
 }
 
-// recordPASends makes buildPA's sender a recorder for this test.
+// recordPASends makes BuildPA's sender a recorder for this test.
 func recordPASends(t *testing.T) *paSendRecorder {
 	t.Helper()
 	r := &paSendRecorder{}
@@ -706,7 +706,7 @@ func TestBuildPA_StreamingWiring(t *testing.T) {
 	}
 }
 
-// TestBuildPA_RefusesMissingSecrets: buildPA refuses a hand-built enabled
+// TestBuildPA_RefusesMissingSecrets: BuildPA refuses a hand-built enabled
 // configuration without what the run loop is keyed from.
 func TestBuildPA_RefusesMissingSecrets(t *testing.T) {
 	store := paTestStore(t)
@@ -719,7 +719,7 @@ func TestBuildPA_RefusesMissingSecrets(t *testing.T) {
 			PABudgetUSDJob: 0.25, PABudgetUSDDay: 2, PABudgetUSDMonth: 20, ManagedBudgetUSDGlobalDay: 20, PAMinTurnUSD: 0.005,
 		}
 	}
-	if rt, err := buildPA(context.Background(), base(), store, rc, nil, nil); err != nil || rt == nil {
+	if rt, err := BuildPA(context.Background(), base(), store, rc, nil, nil); err != nil || rt == nil {
 		t.Fatalf("control: runtime=%v err=%v", rt, err)
 	}
 	for name, mutate := range map[string]func(*config.Config){
@@ -732,11 +732,11 @@ func TestBuildPA_RefusesMissingSecrets(t *testing.T) {
 	} {
 		c := base()
 		mutate(c)
-		if rt, err := buildPA(context.Background(), c, store, rc, nil, nil); err == nil || rt != nil {
+		if rt, err := BuildPA(context.Background(), c, store, rc, nil, nil); err == nil || rt != nil {
 			t.Fatalf("%s: runtime=%v err=%v, want refusal", name, rt, err)
 		}
 	}
-	if _, err := buildPA(context.Background(), base(), store, nil, nil, nil); err == nil {
+	if _, err := BuildPA(context.Background(), base(), store, nil, nil, nil); err == nil {
 		t.Fatal("no revocation cache: want refusal")
 	}
 }
@@ -780,7 +780,7 @@ func (s fakeServer) Shutdown(context.Context) error {
 // run under them.
 func TestPARuntime_StartAndShutdownOrder(t *testing.T) {
 	f := &fakePALoop{release: make(chan struct{}), started: make(chan struct{})}
-	rt := &paRuntime{loop: f}
+	rt := &Runtime{loop: f}
 	ctx, cancel := context.WithCancel(context.Background())
 	rt.Start(ctx)
 	select {
@@ -791,7 +791,7 @@ func TestPARuntime_StartAndShutdownOrder(t *testing.T) {
 	cancel()
 	done := make(chan struct{})
 	go func() {
-		gracefulShutdown(context.Background(), fakeServer{f}, rt, time.Now().Add(time.Minute))
+		GracefulShutdown(context.Background(), fakeServer{f}, rt, time.Now().Add(time.Minute), nil)
 		close(done)
 	}()
 	select {
@@ -818,7 +818,7 @@ func TestPARuntime_StartAndShutdownOrder(t *testing.T) {
 func TestPARuntime_ShutdownBoundedByDeadline(t *testing.T) {
 	f := &fakePALoop{release: make(chan struct{}), started: make(chan struct{})}
 	defer close(f.release)
-	rt := &paRuntime{loop: f}
+	rt := &Runtime{loop: f}
 	done := make(chan struct{})
 	go func() {
 		rt.Shutdown(time.Now().Add(100 * time.Millisecond))
