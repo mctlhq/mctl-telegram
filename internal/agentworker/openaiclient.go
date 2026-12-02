@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -205,7 +206,84 @@ type OpenAIClient struct {
 	// MaxOutputTokens, when positive, is sent as max_tokens, so that the cost of
 	// the one turn that can pass the job budget is bounded. Zero omits it.
 	MaxOutputTokens int
-	HTTP            *http.Client
+	// ExtraBody holds additional top-level request fields (for example
+	// provider thinking settings), validated by ParseExtraBody. It is merged
+	// into every request, streaming or not. The worker's own fields always
+	// win: post refuses to send a body whose extra keys collide with them.
+	ExtraBody map[string]json.RawMessage
+	HTTP      *http.Client
+}
+
+// reservedBodyKeys are the request fields the client sets itself. They carry
+// the tool set (from the signed claim) and the budget caps (worker config), so
+// AGENT_OPENAI_EXTRA_BODY must never override them.
+var reservedBodyKeys = []string{"model", "messages", "tools", "tool_choice", "stream", "stream_options", "max_tokens"}
+
+func isReservedBodyKey(k string) bool {
+	for _, r := range reservedBodyKeys {
+		if strings.EqualFold(k, r) {
+			return true
+		}
+	}
+	return false
+}
+
+// ParseExtraBody validates a JSON object of extra chat-completions fields.
+// Empty input means none. Errors name the problem but never echo the value,
+// which may carry provider settings.
+func ParseExtraBody(raw string) (map[string]json.RawMessage, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		return nil, fmt.Errorf("must be a JSON object")
+	}
+	if m == nil {
+		// "null" decodes to a nil map without error.
+		return nil, fmt.Errorf("must be a JSON object")
+	}
+	for k := range m {
+		if strings.TrimSpace(k) == "" {
+			return nil, fmt.Errorf("must not contain an empty key")
+		}
+		if isReservedBodyKey(k) {
+			return nil, fmt.Errorf("must not set the worker-controlled field %q", k)
+		}
+	}
+	if len(m) == 0 {
+		return nil, nil
+	}
+	return m, nil
+}
+
+// ExtraBodyKeys returns the sorted key names, safe to log (never the values).
+func ExtraBodyKeys(m map[string]json.RawMessage) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// mergeExtraBody adds extra's top-level keys to an encoded request body.
+func mergeExtraBody(body []byte, extra map[string]json.RawMessage) ([]byte, error) {
+	if len(extra) == 0 {
+		return body, nil
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(body, &m); err != nil {
+		return nil, err
+	}
+	for k, v := range extra {
+		if isReservedBodyKey(k) {
+			return nil, fmt.Errorf("extra body key %q is reserved", k)
+		}
+		m[k] = v
+	}
+	return json.Marshal(m)
 }
 
 type openAITool struct {
@@ -293,6 +371,9 @@ func (c *OpenAIClient) post(ctx context.Context, msgs []ChatMessage, wireTools [
 		StreamOptions *streamOptions `json:"stream_options,omitempty"`
 	}{Model: c.Model, Messages: msgs, Tools: wireTools, ToolChoice: toolChoice, Stream: stream, MaxTokens: c.MaxOutputTokens, StreamOptions: opts})
 	if err != nil {
+		return nil, fmt.Errorf("encode chat request: %w", err)
+	}
+	if body, err = mergeExtraBody(body, c.ExtraBody); err != nil {
 		return nil, fmt.Errorf("encode chat request: %w", err)
 	}
 	url := strings.TrimRight(c.BaseURL, "/") + "/chat/completions"
