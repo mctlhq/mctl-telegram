@@ -120,6 +120,7 @@ send gate.
 | `MODEL_OUTPUT_USD_PER_MTOK` | `openai` only | Output list price in USD per million tokens; finite and non-negative. |
 | `AGENT_MAX_TURNS` | no | `openai` runner: maximum provider turns per job (default `12`). |
 | `AGENT_OPENAI_MAX_OUTPUT_TOKENS` | no | `openai` runner: sent as `max_tokens` on every turn (unset: omitted). The job budget is checked after a turn, so this bounds the cost of the turn that passes it. |
+| `AGENT_OPENAI_EXTRA_BODY` | no | `openai` runner and PA mode: a JSON object whose top-level keys are merged into every chat/completions body, streaming or not (unset: nothing added). Validated at startup; invalid JSON, a non-object, an empty key or a worker-controlled key (`model`, `messages`, `tools`, `tool_choice`, `stream`, `stream_options`, `max_tokens`, matched case-insensitively) refuses to start, naming the variable. The tool set and the budget caps come from the signed claim and worker config, so they cannot be overridden. Only the key names are logged, never the values. Example for Claude through the AI Gateway `/compat` route: `{"reasoning_effort":"low"}` or `{"thinking":{"type":"disabled"}}`. Caveat: `/compat` is a compatibility layer and is not guaranteed to forward unknown fields to the provider; verify on preview that latency and `reasoning_tokens` change before relying on it (#1612). |
 | `AGENT_OPENAI_MIN_INTERVAL` | no | `openai` runner: minimum interval between provider requests, as a Go duration such as `2s`. State on the single `OpenAIRunner` instance (shared by all concurrent jobs), not a package global. `6s` keeps within Hetzner's limit of 10 requests per 60 s (ADR 0008); the labs pool worker uses `6s`. |
 
 `AGENT_JOB_ID`, `AGENT_JOB_ATTEMPT`, `AGENT_JOB_EVENT_ID`, `AGENT_JOB_CONV_ID`
@@ -163,9 +164,12 @@ the durable terminal-state verification. Unset `AGENT_RUNNER` is exactly the
   is logged and no cost is reported rather than a fabricated $0. If only some
   turns omit usage, the reported `cost_usd` is a lower bound (a warning is
   logged at report time).
-- **Provider errors.** A non-2xx response is represented by HTTP status and
-  `Retry-After` only. The body is drained but never retained, returned or
-  logged, because it can echo message or tool content. 429 and 5xx are retried
+- **Provider errors.** A non-2xx response is represented by HTTP status,
+  `Retry-After` and a short excerpt of the provider's RESPONSE body (at most
+  512 bytes, one line, control characters stripped), so a 4xx is diagnosable
+  from the worker log `err`. The excerpt is never built from the request:
+  request bodies, headers and the API key are not logged. A provider can echo
+  request text in its error message, which is why the excerpt is bounded. 429 and 5xx are retried
   with `Retry-After` or bounded exponential backoff; a wait that does not fit
   in the remaining job deadline is not slept through, the provider error is
   returned at once. Spend from turns already paid for is still reported when

@@ -7,6 +7,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/url"
 	"os"
@@ -43,7 +44,16 @@ func openAIClientFromEnv() (*agentworker.OpenAIClient, agentworker.Prices, error
 	if err != nil {
 		return nil, agentworker.Prices{}, err
 	}
+	extraBody, err := agentworker.ParseExtraBody(os.Getenv("AGENT_OPENAI_EXTRA_BODY"))
+	if err != nil {
+		return nil, agentworker.Prices{}, fmt.Errorf("AGENT_OPENAI_EXTRA_BODY %w", err)
+	}
+	if len(extraBody) > 0 {
+		// Key names only: the values may carry provider settings.
+		slog.Info("agent-worker: AGENT_OPENAI_EXTRA_BODY set", "keys", strings.Join(agentworker.ExtraBodyKeys(extraBody), ","))
+	}
 	return &agentworker.OpenAIClient{
+		ExtraBody:       extraBody,
 		BaseURL:         baseURL,
 		APIKey:          apiKey,
 		GatewayToken:    os.Getenv("AGENT_GATEWAY_TOKEN"),

@@ -40,6 +40,7 @@ func TestRun_PAModeFailsClosedPerSetting(t *testing.T) {
 		{"MODEL_INPUT_USD_PER_MTOK", "0", "MODEL_INPUT_USD_PER_MTOK"},
 		{"MODEL_OUTPUT_USD_PER_MTOK", "0", "MODEL_OUTPUT_USD_PER_MTOK"},
 		{"AGENT_OPENAI_MAX_OUTPUT_TOKENS", "", "AGENT_OPENAI_MAX_OUTPUT_TOKENS"},
+		{"AGENT_OPENAI_EXTRA_BODY", `{"model":"other"}`, "AGENT_OPENAI_EXTRA_BODY"},
 		{"AGENT_WORKER_CONCURRENCY", "0", "AGENT_WORKER_CONCURRENCY"},
 	} {
 		t.Run(tc.key+"="+tc.val, func(t *testing.T) {

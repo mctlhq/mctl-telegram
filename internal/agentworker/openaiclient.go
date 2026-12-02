@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 type ChatImageURL struct {
@@ -184,16 +187,51 @@ type ChatResult struct {
 	ReturnedModel string
 }
 
-// ProviderError carries only transport-safe metadata. It deliberately never
-// retains or returns the provider body because an error body may echo model
-// input, tool arguments, or other message content.
+// providerErrorExcerptBytes bounds the response-body excerpt kept in a
+// ProviderError.
+const providerErrorExcerptBytes = 512
+
+// ProviderError carries transport metadata and a short, sanitized excerpt of
+// the provider's RESPONSE body, so that a 4xx is diagnosable from the worker
+// log. The excerpt is single-line, control characters stripped, at most
+// providerErrorExcerptBytes. It is never built from the request: request
+// bodies, headers and the API key are not part of it. A provider may echo
+// request content in its error text, which is why the excerpt is bounded.
 type ProviderError struct {
 	Status     int
 	RetryAfter time.Duration
+	Excerpt    string
 }
 
 func (e *ProviderError) Error() string {
-	return fmt.Sprintf("openai provider returned HTTP %d", e.Status)
+	if e.Excerpt == "" {
+		return fmt.Sprintf("openai provider returned HTTP %d", e.Status)
+	}
+	return fmt.Sprintf("openai provider returned HTTP %d: %s", e.Status, e.Excerpt)
+}
+
+// sanitizeExcerpt turns raw response bytes into a bounded single line:
+// control characters and line breaks become spaces, runs of spaces collapse,
+// invalid UTF-8 is dropped, and the result is cut to max bytes on a rune
+// boundary.
+func sanitizeExcerpt(raw []byte, max int) string {
+	var b strings.Builder
+	space := true
+	for _, r := range strings.ToValidUTF8(string(raw), "") {
+		if unicode.IsControl(r) || unicode.IsSpace(r) {
+			if !space {
+				b.WriteByte(' ')
+				space = true
+			}
+			continue
+		}
+		if b.Len()+utf8.RuneLen(r) > max {
+			break
+		}
+		b.WriteRune(r)
+		space = false
+	}
+	return strings.TrimSpace(b.String())
 }
 
 type OpenAIClient struct {
@@ -205,7 +243,84 @@ type OpenAIClient struct {
 	// MaxOutputTokens, when positive, is sent as max_tokens, so that the cost of
 	// the one turn that can pass the job budget is bounded. Zero omits it.
 	MaxOutputTokens int
-	HTTP            *http.Client
+	// ExtraBody holds additional top-level request fields (for example
+	// provider thinking settings), validated by ParseExtraBody. It is merged
+	// into every request, streaming or not. The worker's own fields always
+	// win: post refuses to send a body whose extra keys collide with them.
+	ExtraBody map[string]json.RawMessage
+	HTTP      *http.Client
+}
+
+// reservedBodyKeys are the request fields the client sets itself. They carry
+// the tool set (from the signed claim) and the budget caps (worker config), so
+// AGENT_OPENAI_EXTRA_BODY must never override them.
+var reservedBodyKeys = []string{"model", "messages", "tools", "tool_choice", "stream", "stream_options", "max_tokens"}
+
+func isReservedBodyKey(k string) bool {
+	for _, r := range reservedBodyKeys {
+		if strings.EqualFold(k, r) {
+			return true
+		}
+	}
+	return false
+}
+
+// ParseExtraBody validates a JSON object of extra chat-completions fields.
+// Empty input means none. Errors name the problem but never echo the value,
+// which may carry provider settings.
+func ParseExtraBody(raw string) (map[string]json.RawMessage, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		return nil, fmt.Errorf("must be a JSON object")
+	}
+	if m == nil {
+		// "null" decodes to a nil map without error.
+		return nil, fmt.Errorf("must be a JSON object")
+	}
+	for k := range m {
+		if strings.TrimSpace(k) == "" {
+			return nil, fmt.Errorf("must not contain an empty key")
+		}
+		if isReservedBodyKey(k) {
+			return nil, fmt.Errorf("must not set the worker-controlled field %q", k)
+		}
+	}
+	if len(m) == 0 {
+		return nil, nil
+	}
+	return m, nil
+}
+
+// ExtraBodyKeys returns the sorted key names, safe to log (never the values).
+func ExtraBodyKeys(m map[string]json.RawMessage) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// mergeExtraBody adds extra's top-level keys to an encoded request body.
+func mergeExtraBody(body []byte, extra map[string]json.RawMessage) ([]byte, error) {
+	if len(extra) == 0 {
+		return body, nil
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(body, &m); err != nil {
+		return nil, err
+	}
+	for k, v := range extra {
+		if isReservedBodyKey(k) {
+			return nil, fmt.Errorf("extra body key %q is reserved", k)
+		}
+		m[k] = v
+	}
+	return json.Marshal(m)
 }
 
 type openAITool struct {
@@ -220,8 +335,8 @@ type openAIFunction struct {
 }
 
 // Chat performs one non-streaming OpenAI-compatible chat-completions request.
-// Error bodies are drained for connection reuse but are never retained,
-// decoded, logged, or included in returned errors.
+// Only a bounded, sanitized excerpt of a non-2xx response body is kept (see
+// ProviderError); the rest is drained for connection reuse.
 func (c *OpenAIClient) Chat(ctx context.Context, msgs []ChatMessage, tools []toolDef) (*ChatResult, error) {
 	wireTools := make([]openAITool, 0, len(tools))
 	for _, d := range tools {
@@ -295,6 +410,9 @@ func (c *OpenAIClient) post(ctx context.Context, msgs []ChatMessage, wireTools [
 	if err != nil {
 		return nil, fmt.Errorf("encode chat request: %w", err)
 	}
+	if body, err = mergeExtraBody(body, c.ExtraBody); err != nil {
+		return nil, fmt.Errorf("encode chat request: %w", err)
+	}
 	url := strings.TrimRight(c.BaseURL, "/") + "/chat/completions"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
@@ -317,9 +435,10 @@ func (c *OpenAIClient) post(ctx context.Context, msgs []ChatMessage, wireTools [
 		return nil, fmt.Errorf("chat request: %w", err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 		resp.Body.Close()
-		return nil, &ProviderError{Status: resp.StatusCode, RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"), time.Now())}
+		return nil, &ProviderError{Status: resp.StatusCode, RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"), time.Now()), Excerpt: sanitizeExcerpt(raw, providerErrorExcerptBytes)}
 	}
 	return resp, nil
 }
