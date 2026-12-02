@@ -164,9 +164,12 @@ the durable terminal-state verification. Unset `AGENT_RUNNER` is exactly the
   is logged and no cost is reported rather than a fabricated $0. If only some
   turns omit usage, the reported `cost_usd` is a lower bound (a warning is
   logged at report time).
-- **Provider errors.** A non-2xx response is represented by HTTP status and
-  `Retry-After` only. The body is drained but never retained, returned or
-  logged, because it can echo message or tool content. 429 and 5xx are retried
+- **Provider errors.** A non-2xx response is represented by HTTP status,
+  `Retry-After` and a short excerpt of the provider's RESPONSE body (at most
+  512 bytes, one line, control characters stripped), so a 4xx is diagnosable
+  from the worker log `err`. The excerpt is never built from the request:
+  request bodies, headers and the API key are not logged. A provider can echo
+  request text in its error message, which is why the excerpt is bounded. 429 and 5xx are retried
   with `Retry-After` or bounded exponential backoff; a wait that does not fit
   in the remaining job deadline is not slept through, the provider error is
   returned at once. Spend from turns already paid for is still reported when

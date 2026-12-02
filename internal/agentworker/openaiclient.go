@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 type ChatImageURL struct {
@@ -185,16 +187,51 @@ type ChatResult struct {
 	ReturnedModel string
 }
 
-// ProviderError carries only transport-safe metadata. It deliberately never
-// retains or returns the provider body because an error body may echo model
-// input, tool arguments, or other message content.
+// providerErrorExcerptBytes bounds the response-body excerpt kept in a
+// ProviderError.
+const providerErrorExcerptBytes = 512
+
+// ProviderError carries transport metadata and a short, sanitized excerpt of
+// the provider's RESPONSE body, so that a 4xx is diagnosable from the worker
+// log. The excerpt is single-line, control characters stripped, at most
+// providerErrorExcerptBytes. It is never built from the request: request
+// bodies, headers and the API key are not part of it. A provider may echo
+// request content in its error text, which is why the excerpt is bounded.
 type ProviderError struct {
 	Status     int
 	RetryAfter time.Duration
+	Excerpt    string
 }
 
 func (e *ProviderError) Error() string {
-	return fmt.Sprintf("openai provider returned HTTP %d", e.Status)
+	if e.Excerpt == "" {
+		return fmt.Sprintf("openai provider returned HTTP %d", e.Status)
+	}
+	return fmt.Sprintf("openai provider returned HTTP %d: %s", e.Status, e.Excerpt)
+}
+
+// sanitizeExcerpt turns raw response bytes into a bounded single line:
+// control characters and line breaks become spaces, runs of spaces collapse,
+// invalid UTF-8 is dropped, and the result is cut to max bytes on a rune
+// boundary.
+func sanitizeExcerpt(raw []byte, max int) string {
+	var b strings.Builder
+	space := true
+	for _, r := range strings.ToValidUTF8(string(raw), "") {
+		if unicode.IsControl(r) || unicode.IsSpace(r) {
+			if !space {
+				b.WriteByte(' ')
+				space = true
+			}
+			continue
+		}
+		if b.Len()+utf8.RuneLen(r) > max {
+			break
+		}
+		b.WriteRune(r)
+		space = false
+	}
+	return strings.TrimSpace(b.String())
 }
 
 type OpenAIClient struct {
@@ -298,8 +335,8 @@ type openAIFunction struct {
 }
 
 // Chat performs one non-streaming OpenAI-compatible chat-completions request.
-// Error bodies are drained for connection reuse but are never retained,
-// decoded, logged, or included in returned errors.
+// Only a bounded, sanitized excerpt of a non-2xx response body is kept (see
+// ProviderError); the rest is drained for connection reuse.
 func (c *OpenAIClient) Chat(ctx context.Context, msgs []ChatMessage, tools []toolDef) (*ChatResult, error) {
 	wireTools := make([]openAITool, 0, len(tools))
 	for _, d := range tools {
@@ -398,9 +435,10 @@ func (c *OpenAIClient) post(ctx context.Context, msgs []ChatMessage, wireTools [
 		return nil, fmt.Errorf("chat request: %w", err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 		resp.Body.Close()
-		return nil, &ProviderError{Status: resp.StatusCode, RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"), time.Now())}
+		return nil, &ProviderError{Status: resp.StatusCode, RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"), time.Now()), Excerpt: sanitizeExcerpt(raw, providerErrorExcerptBytes)}
 	}
 	return resp, nil
 }

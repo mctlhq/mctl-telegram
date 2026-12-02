@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	mcplib "github.com/mark3labs/mcp-go/mcp"
 )
@@ -66,25 +67,52 @@ func TestOpenAIClient_GatewayHeadersAndToolSchema(t *testing.T) {
 	}
 }
 
-func TestOpenAIClient_ProviderErrorNeverCarriesBody(t *testing.T) {
-	const secret = "telegram message content must not leak"
+func TestOpenAIClient_ProviderErrorCarriesResponseExcerptOnly(t *testing.T) {
+	const reqSecret = "telegram message content must not leak"
+	const apiKey = "sk-super-secret-key"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Retry-After", "3")
-		w.WriteHeader(http.StatusTooManyRequests)
-		_, _ = w.Write([]byte(secret))
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte("{\n  \"error\": {\"message\": \"thinking.type: unknown field\x00\x07\",\n \"code\": 400}\n}"))
 	}))
 	defer srv.Close()
-	c := &OpenAIClient{BaseURL: srv.URL, APIKey: "k", Model: "m", HTTP: srv.Client()}
-	_, err := c.Chat(context.Background(), []ChatMessage{{Role: "user", Content: secret}}, nil)
+	c := &OpenAIClient{BaseURL: srv.URL, APIKey: apiKey, GatewayToken: "gw-token", Model: "m", HTTP: srv.Client()}
+	_, err := c.Chat(context.Background(), []ChatMessage{{Role: "user", Content: reqSecret}}, nil)
 	var pe *ProviderError
 	if !errors.As(err, &pe) {
 		t.Fatalf("err=%T %v", err, err)
 	}
-	if pe.Status != 429 || pe.RetryAfter != 3*time.Second {
+	if pe.Status != 400 || pe.RetryAfter != 3*time.Second {
 		t.Fatalf("provider error=%+v", pe)
 	}
-	if strings.Contains(err.Error(), secret) {
-		t.Fatalf("error leaked body: %v", err)
+	msg := err.Error()
+	if !strings.Contains(msg, "HTTP 400") || !strings.Contains(msg, "thinking.type: unknown field") {
+		t.Fatalf("error lacks the response excerpt: %q", msg)
+	}
+	if strings.ContainsAny(msg, "\n\r\x00\x07") {
+		t.Fatalf("excerpt is not a clean single line: %q", msg)
+	}
+	for _, leak := range []string{reqSecret, apiKey, "gw-token", "Bearer"} {
+		if strings.Contains(msg, leak) {
+			t.Fatalf("error leaked request data %q: %q", leak, msg)
+		}
+	}
+}
+
+func TestOpenAIClient_ProviderErrorExcerptIsBounded(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(strings.Repeat("e\u00e9 ", 2000)))
+	}))
+	defer srv.Close()
+	c := &OpenAIClient{BaseURL: srv.URL, APIKey: "k", Model: "m", HTTP: srv.Client()}
+	_, err := c.Chat(context.Background(), nil, nil)
+	var pe *ProviderError
+	if !errors.As(err, &pe) || pe.Status != 500 {
+		t.Fatalf("err=%v", err)
+	}
+	if len(pe.Excerpt) == 0 || len(pe.Excerpt) > providerErrorExcerptBytes || !utf8.ValidString(pe.Excerpt) {
+		t.Fatalf("excerpt len=%d valid=%v", len(pe.Excerpt), utf8.ValidString(pe.Excerpt))
 	}
 }
 
