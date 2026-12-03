@@ -3361,7 +3361,7 @@ S2-D7:
     - internal/paserver.TestPAWrites_EveryOfferedToolRunsEndToEnd
   mutations:
     - id: P2S3-D7a
-      guard: internal/pa/connector/mcpclient.go:249
+      guard: internal/pa/connector/mcpclient.go:364
       guard_text: "body.Write(args)"
       mutation: "CallToolExact re-marshals the arguments instead of writing the bytes"
       killed_by:
