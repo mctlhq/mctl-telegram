@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.161.0](https://github.com/mctlhq/mctl-telegram/compare/0.160.0...0.161.0) (2026-12-03)
+
+
+### Features
+
+* **pa:** extract the PA server half into internal/paserver and cmd/pa-server ([25ada51](https://github.com/mctlhq/mctl-telegram/commit/25ada51d2b4c568a6ce7bb3d48cff47045c4384a))
+* **pa:** extract the PA server half into internal/paserver and cmd/pa-server ([568cdfc](https://github.com/mctlhq/mctl-telegram/commit/568cdfc6a1b307af715bd9ef2bd7885e327d6242))
+
+
+### Bug Fixes
+
+* **pa:** build the connection manager independent of PA_ENABLED ([3d6f737](https://github.com/mctlhq/mctl-telegram/commit/3d6f7373a94c18b2519db42766163f15c6c2e8bf))
+* **pa:** build the connection manager independent of PA_ENABLED ([c94aaed](https://github.com/mctlhq/mctl-telegram/commit/c94aaed36e50d473cc04e119fb74339689816a1d))
+* **pa:** clamp a huge Retry-After before it overflows Duration ([5258399](https://github.com/mctlhq/mctl-telegram/commit/5258399df5aa54eb92f26d190f1c437a34025907))
+* **pa:** retry tools/list on 429 and 502/503/504 before failing the job ([208ddd8](https://github.com/mctlhq/mctl-telegram/commit/208ddd81c0d5acce9b5a4787fca86f785251e8e0))
+* **pa:** retry tools/list on 429 and 502/503/504 before failing the job ([fe83d79](https://github.com/mctlhq/mctl-telegram/commit/fe83d7919c3e8aa759f960268bc3e830b7ade7f2)), closes [#1620](https://github.com/mctlhq/mctl-telegram/issues/1620)
+
 ## [0.160.0](https://github.com/mctlhq/mctl-telegram/compare/0.159.1...0.160.0) (2026-12-02)
 
 
