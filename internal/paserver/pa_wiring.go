@@ -149,6 +149,25 @@ func BuildPA(ctx context.Context, cfg *config.Config, store *db.Store, rc *local
 	if !cfg.PAEnabled {
 		return nil, nil
 	}
+	if store == nil {
+		return nil, errors.New("pa: store and worker-token revocation cache are required")
+	}
+	conns, err := BuildConnections(cfg, store)
+	if err != nil {
+		return nil, err
+	}
+	return BuildPAWithConnections(ctx, cfg, store, rc, conns, m, tracer)
+}
+
+// BuildPAWithConnections is BuildPA on a connection manager the caller
+// built (BuildConnections), so a process builds the manager once: the main
+// server builds it for account deletion whether or not the PA loop runs.
+// conns may be nil only when no server is enabled. With cfg.PAEnabled off it
+// builds nothing and returns nil, nil.
+func BuildPAWithConnections(ctx context.Context, cfg *config.Config, store *db.Store, rc *localjwt.RevocationCache, conns *Connections, m paMetrics, tracer trace.Tracer) (*Runtime, error) {
+	if !cfg.PAEnabled {
+		return nil, nil
+	}
 	if store == nil || rc == nil {
 		return nil, errors.New("pa: store and worker-token revocation cache are required")
 	}
@@ -188,7 +207,7 @@ func BuildPA(ctx context.Context, cfg *config.Config, store *db.Store, rc *local
 	if err != nil {
 		return nil, err
 	}
-	pt, err := buildPATools(ctx, cfg, tools, store, sender)
+	pt, err := buildPATools(ctx, cfg, tools, conns, store, sender)
 	if err != nil {
 		return nil, err
 	}
@@ -384,17 +403,16 @@ func (r *Runtime) Mount(mux chi.Router) {
 
 // WirePARevokers gives the account-deletion surfaces (the web account page
 // and the MCP delete tool) the connection manager, so deleting an account
-// first revokes the provider tokens the PA holds for it (#1389). Only a
-// runtime with tools has a manager; otherwise both fields stay a nil
-// interface, never a typed-nil *connection.Manager, which would pass their
-// nil checks. Called before the server serves.
-func WirePARevokers(rt *Runtime, account *web.AccountHandlers, srv *mcpapp.Server) {
-	m := rt.Connections()
-	if m == nil {
+// first revokes the provider tokens the PA holds for it (#1389). With no
+// connections (no server enabled) both fields stay a nil interface, never a
+// typed-nil *connection.Manager, which would pass their nil checks. Called
+// before the server serves.
+func WirePARevokers(conns *Connections, account *web.AccountHandlers, srv *mcpapp.Server) {
+	if conns == nil || conns.Manager == nil {
 		return
 	}
-	account.PARevoker = m
-	srv.PARevoker = m
+	account.PARevoker = conns.Manager
+	srv.PARevoker = conns.Manager
 }
 
 // Start runs the outbox retry loop until ctx ends.
