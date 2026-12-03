@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.162.0](https://github.com/mctlhq/mctl-telegram/compare/0.161.0...0.162.0) (2026-12-03)
+
+
+### Features
+
+* **assistants:** hr-recruiter 0.1.2 autonomy pilot (admin visibility) ([c3c51c9](https://github.com/mctlhq/mctl-telegram/commit/c3c51c9c3b939be5fe4d663d58d568fff49b80e9))
+* **assistants:** hr-recruiter 0.1.2 autonomy pilot, admin visibility ([ae09e1a](https://github.com/mctlhq/mctl-telegram/commit/ae09e1ab93f2cbedec688d6ee650860616817bb0))
+* **assistants:** hr-recruiter 0.1.3, no reply intent waits for the owner ([3a5a419](https://github.com/mctlhq/mctl-telegram/commit/3a5a41988a4a321ced8e40e81cb0d8a9ac912952))
+* **assistants:** hr-recruiter 0.1.3, no reply intent waits for the owner ([74209c3](https://github.com/mctlhq/mctl-telegram/commit/74209c398c06edc16013da1b800d452f4956cedc))
+* **assistants:** hr-recruiter 0.1.4, tell the owner what waits for them ([ca919fc](https://github.com/mctlhq/mctl-telegram/commit/ca919fc56a20687fabd656fdd75ee5b4b8aa7ea4))
+* **assistants:** hr-recruiter 0.1.4, tell the owner what waits for them ([d563424](https://github.com/mctlhq/mctl-telegram/commit/d56342452938d35bac614c0e9d6505681fea8982))
+* **assistants:** let admin:users callers install admin-visibility versions ([06ec958](https://github.com/mctlhq/mctl-telegram/commit/06ec958021f75fc065caa9fbec9be8fb18c08e0a))
+* **assistants:** let admin:users callers install admin-visibility versions ([ffa66da](https://github.com/mctlhq/mctl-telegram/commit/ffa66da84146b3370ab7c061a953eea02b2c6462))
+
+
+### Bug Fixes
+
+* **agent:** forget the skip reason of a disabled listener profile ([4e35a94](https://github.com/mctlhq/mctl-telegram/commit/4e35a946b225df496e8bc7941106cb0c98f49163))
+* **agent:** report listener-enabled profiles that never listen ([9ba83bb](https://github.com/mctlhq/mctl-telegram/commit/9ba83bbb26f0329e566aa761c4265188f3ee5943))
+* **agent:** report listener-enabled profiles that never listen ([758b79e](https://github.com/mctlhq/mctl-telegram/commit/758b79e2d75eb1d1801b5ecf1147dcec63f77bb5))
+* **listener:** log what became of an ingested message ([eaa1430](https://github.com/mctlhq/mctl-telegram/commit/eaa1430aaf75d5d231303a014a6a5c20611b8ac0))
+* **listener:** log what became of an ingested message ([2321118](https://github.com/mctlhq/mctl-telegram/commit/232111818522e54b0e490c2eaabf8e3dd4268811))
+* **server:** apply LOG_LEVEL ([835101c](https://github.com/mctlhq/mctl-telegram/commit/835101cb809d59e11402b409dc604b3a1ca40bca))
+* **server:** apply LOG_LEVEL ([862fc07](https://github.com/mctlhq/mctl-telegram/commit/862fc0796fa4118a861cedf0e2043842672f7f47))
+
 ## [0.161.0](https://github.com/mctlhq/mctl-telegram/compare/0.160.0...0.161.0) (2026-12-03)
 
 
