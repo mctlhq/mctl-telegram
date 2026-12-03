@@ -84,7 +84,7 @@ const (
 
 func main() {
 	inner := slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
-		Level: slog.LevelInfo,
+		Level: logLevel,
 	})
 	slog.SetDefault(slog.New(audit.NewRedactingHandler(inner)))
 
@@ -92,6 +92,11 @@ func main() {
 	if err != nil {
 		slog.Error("config load", "err", err)
 		os.Exit(1)
+	}
+	// LOG_LEVEL was read into the config and never applied, so debug lines
+	// could not be switched on. A bad value keeps Info and says so.
+	if err := applyLogLevel(logLevel, cfg.LogLevel); err != nil {
+		slog.Warn("log level not applied, keeping info", "err", err)
 	}
 	if err := checkBootGuard(cfg); err != nil {
 		slog.Error("boot guard", "err", err)
