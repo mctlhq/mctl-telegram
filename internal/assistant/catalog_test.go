@@ -220,6 +220,7 @@ var activeDigests = map[string]string{
 	"hr-recruiter@0.1.0": "sha256:875d7b3225a81ed9f1b9d8624cacd8aea182260fc8b5f8cbc38f6b6638fb8bc1",
 	"hr-recruiter@0.1.1": "sha256:356c57cfc88995c2d9df0c5c8db7cd8c7b9109da749456372ac9013f84e8f4f3",
 	"hr-recruiter@0.1.2": "sha256:4b96f0f4719cd9f937c1af91b96a5da8ec0aed46e3229da4ab1722f737da1e11",
+	"hr-recruiter@0.1.3": "sha256:2748acc70a27b128964124c64d0b93f874636764c553bac94ea3a6c2618b7587",
 }
 
 // A later version lives in versions/<version>/ and must name the version
