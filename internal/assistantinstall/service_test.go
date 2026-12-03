@@ -110,3 +110,34 @@ func TestCurrent_FreshAccountReportsTheStartingRevision(t *testing.T) {
 		t.Fatalf("install at the reported revision: %v", err)
 	}
 }
+
+func hrInstallVersion(t *testing.T, version string) json.RawMessage {
+	t.Helper()
+	raw, err := json.Marshal(map[string]any{
+		"apiVersion": "assistants.mctl.ai/v1alpha1", "kind": "AssistantInstall",
+		"spec": map[string]any{
+			"assistant": map[string]any{"name": "hr-recruiter", "version": version},
+			"mode":      "observe",
+			"values":    map[string]any{"name": "Alice", "role": "Engineer"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+// hr-recruiter@0.1.2 has visibility admin: a self-service install of it is
+// unknown to an ordinary caller and offered to one that holds admin:users.
+func TestSelfService_AdminVisibilityNeedsTheAdminCatalog(t *testing.T) {
+	svc, uid := newTestService(t)
+	ctx := context.Background()
+	var ie *Error
+	_, err := svc.Apply(ctx, uid, hrInstallVersion(t, "0.1.2"), CommitOptions{SelfService: true})
+	if !errors.As(err, &ie) || ie.Kind != KindNotFound {
+		t.Fatalf("ordinary self-service install of an admin-visibility version: err = %v, want not found", err)
+	}
+	if _, err := svc.Apply(ctx, uid, hrInstallVersion(t, "0.1.2"), CommitOptions{SelfService: true, AdminCatalog: true}); err != nil {
+		t.Fatalf("admin self-service install: %v", err)
+	}
+}
