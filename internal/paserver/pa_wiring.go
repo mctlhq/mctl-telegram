@@ -1,4 +1,4 @@
-package main
+package paserver
 
 import (
 	"context"
@@ -102,7 +102,7 @@ var runPADispatcher = func(ctx context.Context, d *connector.Dispatcher, every t
 	d.Run(ctx, every)
 }
 
-// paRuntime is the Personal Assistant's server half (#1313, wired by
+// Runtime is the Personal Assistant's server half (#1313, wired by
 // #1343): the webhook with the Conversations handler, the run-loop routes
 // (claim, turn, reply), the outbox retry loop and its shutdown drain.
 //
@@ -111,8 +111,8 @@ var runPADispatcher = func(ctx context.Context, d *connector.Dispatcher, every t
 // connector dispatcher (RouteTool) with its pin refresh loop, and the tool
 // resolver at claim. With every server off, tools is nil and none of that
 // exists: no linking or tool route, and runs bind no tool. A nil
-// *paRuntime is the PA switched off, and every method on it does nothing.
-type paRuntime struct {
+// *Runtime is the PA switched off, and every method on it does nothing.
+type Runtime struct {
 	loop    paLoop
 	webhook http.Handler
 	mount   func(chi.Router)
@@ -138,14 +138,14 @@ type paRuntime struct {
 // paMenuTimeout bounds the one setMyCommands round at Start.
 const paMenuTimeout = 30 * time.Second
 
-// buildPA builds the PA runtime when, and only when, cfg.PAEnabled is true;
+// BuildPA builds the PA runtime when, and only when, cfg.PAEnabled is true;
 // with it off it constructs nothing and returns nil, nil. config.Load has
 // already refused an enabled configuration without the bot token, webhook
-// secret, webhook URL, ENCRYPTION_KEY or OAuth signing key; buildPA checks
+// secret, webhook URL, ENCRYPTION_KEY or OAuth signing key; BuildPA checks
 // what it uses again, so a hand-built Config cannot start a half-configured
 // PA. Any error refuses startup. ctx is main's: a SIGTERM during startup
 // cancels the tools runtime's metadata fetch.
-func buildPA(ctx context.Context, cfg *config.Config, store *db.Store, rc *localjwt.RevocationCache, m paMetrics, tracer trace.Tracer) (*paRuntime, error) {
+func BuildPA(ctx context.Context, cfg *config.Config, store *db.Store, rc *localjwt.RevocationCache, m paMetrics, tracer trace.Tracer) (*Runtime, error) {
 	if !cfg.PAEnabled {
 		return nil, nil
 	}
@@ -303,7 +303,7 @@ func buildPA(ctx context.Context, cfg *config.Config, store *db.Store, rc *local
 	if err != nil {
 		return nil, err
 	}
-	rt := &paRuntime{loop: loop, webhook: hook, mount: func(r chi.Router) { loop.Mount(r) }, tools: pt, writes: pw}
+	rt := &Runtime{loop: loop, webhook: hook, mount: func(r chi.Router) { loop.Mount(r) }, tools: pt, writes: pw}
 	if ms, ok := sender.(paMenuSetter); ok {
 		rt.menu, rt.menuCommands = ms, paMenu(pt != nil)
 	}
@@ -334,9 +334,9 @@ func buildPA(ctx context.Context, cfg *config.Config, store *db.Store, rc *local
 	return rt, nil
 }
 
-// Links is the linking flow's sweep for startPAState, or nil (an untyped
+// Links is the linking flow's sweep for StartState, or nil (an untyped
 // nil interface) when no linking flow runs.
-func (r *paRuntime) Links() sweeper.PALinkExpirer {
+func (r *Runtime) Links() sweeper.PALinkExpirer {
 	if r == nil || r.tools == nil {
 		return nil
 	}
@@ -346,7 +346,7 @@ func (r *paRuntime) Links() sweeper.PALinkExpirer {
 // Connections is the connection manager, or nil when no tools runtime
 // runs. The account-delete handlers revoke a deleted principal's
 // connections through it (slice A2).
-func (r *paRuntime) Connections() *connection.Manager {
+func (r *Runtime) Connections() *connection.Manager {
 	if r == nil || r.tools == nil {
 		return nil
 	}
@@ -354,7 +354,7 @@ func (r *paRuntime) Connections() *connection.Manager {
 }
 
 // Mount registers the webhook and the run-loop routes.
-func (r *paRuntime) Mount(mux chi.Router) {
+func (r *Runtime) Mount(mux chi.Router) {
 	if r == nil {
 		slog.Info("pa bot disabled", "reason", "PA_ENABLED not true")
 		return
@@ -382,13 +382,13 @@ func (r *paRuntime) Mount(mux chi.Router) {
 		"servers", strings.Join(servers, ","), "route", connector.RouteTool, "writes", r.writes != nil)
 }
 
-// wirePARevokers gives the account-deletion surfaces (the web account page
+// WirePARevokers gives the account-deletion surfaces (the web account page
 // and the MCP delete tool) the connection manager, so deleting an account
 // first revokes the provider tokens the PA holds for it (#1389). Only a
 // runtime with tools has a manager; otherwise both fields stay a nil
 // interface, never a typed-nil *connection.Manager, which would pass their
 // nil checks. Called before the server serves.
-func wirePARevokers(rt *paRuntime, account *web.AccountHandlers, srv *mcpapp.Server) {
+func WirePARevokers(rt *Runtime, account *web.AccountHandlers, srv *mcpapp.Server) {
 	m := rt.Connections()
 	if m == nil {
 		return
@@ -398,7 +398,7 @@ func wirePARevokers(rt *paRuntime, account *web.AccountHandlers, srv *mcpapp.Ser
 }
 
 // Start runs the outbox retry loop until ctx ends.
-func (r *paRuntime) Start(ctx context.Context) {
+func (r *Runtime) Start(ctx context.Context) {
 	if r == nil {
 		return
 	}
@@ -452,7 +452,7 @@ func (r *paRuntime) Start(ctx context.Context) {
 // wait does not see; like a delivery still running at the deadline, it is
 // abandoned, and its row outlives its lease and becomes unknown, never
 // resent.
-func (r *paRuntime) Shutdown(deadline time.Time) {
+func (r *Runtime) Shutdown(deadline time.Time) {
 	if r == nil {
 		return
 	}
@@ -475,13 +475,16 @@ func (r *paRuntime) Shutdown(deadline time.Time) {
 	}
 }
 
-// gracefulShutdown stops the HTTP server first, then drains the PA and the
-// broadcast worker, all before main returns and the deferred database
-// close runs. Split out of main so a test can check the order.
-func gracefulShutdown(ctx context.Context, srv interface{ Shutdown(context.Context) error }, paRT *paRuntime, deadline time.Time) {
+// GracefulShutdown stops the HTTP server first, then drains the PA and
+// whatever else the process runs (after, may be nil), all before main
+// returns and the deferred database close runs. Split out of main so a test
+// can check the order.
+func GracefulShutdown(ctx context.Context, srv interface{ Shutdown(context.Context) error }, rt *Runtime, deadline time.Time, after func(deadline time.Time)) {
 	if err := srv.Shutdown(ctx); err != nil {
 		slog.Warn("http shutdown incomplete; requests may still be running", "err", err)
 	}
-	paRT.Shutdown(deadline)
-	waitBroadcastWorker(deadline)
+	rt.Shutdown(deadline)
+	if after != nil {
+		after(deadline)
+	}
 }

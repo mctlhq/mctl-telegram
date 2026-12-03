@@ -1,4 +1,4 @@
-package main
+package paserver
 
 // pa_writes.go is the one place the Personal Assistant's write path is
 // built (#1320 slice P2-S14, #1323): the Phase 2 pin, the approval card

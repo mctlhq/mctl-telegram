@@ -1,4 +1,4 @@
-package main
+package paserver
 
 // A refused tool call, through the shipped write path and the agent worker
 // (#1521).

@@ -200,7 +200,7 @@
 # because the tests that kill them now call alice_play_music; their text
 # is as recorded. P2S14-DEVa's and P2S14c-F3ac's guards lost the scope
 # table that left their lines (P2S14c-F3ac was run again as well), and the
-# other guards in cmd/server/pa_writes.go were pointed at their new lines.
+# other guards in internal/paserver/pa_writes.go were pointed at their new lines.
 #
 # The P2S14B-* records (S2-D1, S2-D2, S2-D4, S2-D5) ran on the P2-S14b
 # branch, cut from cfce1134, on sqlite: each mutation was applied by a
@@ -329,8 +329,8 @@ S2-C9:
     - internal/pa.TestActionsCancelledNotice_SaysNothingWasSent
     - internal/pa.TestWriteScope_ReconnectSupersedesAndRevokes
     - internal/pa.TestActionConsent_DataFlowConsentAloneGetsNoAction
-    - cmd/server.TestPAWrites_EndToEnd
-    - cmd/server.TestPAEval_A6_DisconnectCancelsThePendingApproval
+    - internal/paserver.TestPAWrites_EndToEnd
+    - internal/paserver.TestPAEval_A6_DisconnectCancelsThePendingApproval
     - internal/db.TestS2C9_Postgres_ApprovalCreatedDuringARevocationIsCancelled
     - internal/db.TestS2C9_Postgres_ApprovalCreatedAfterAnOpenRevocationIsRefused
     - internal/db.TestS2C9_Postgres_AdminDisableWaitsForAnOpenWrite
@@ -642,11 +642,11 @@ S2-C9:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.794s
     - id: P2S14-DISPa
-      guard: cmd/server/pa_writes.go:422
+      guard: internal/paserver/pa_writes.go:422
       guard_text: "out, err := w.executor.DispatchApproved(dctx, principal, id)"
       mutation: "the webhook AfterCommit no longer hands an approved call to the write executor"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.39s)
         FAIL
@@ -658,7 +658,7 @@ S2-C9:
       guard_text: "\t// transaction that revokes it, and the principal is told once.\n\tif err := cancelPAApprovalsOfConnTx(ctx, tx, principal, id, nowMS); err != nil {"
       mutation: "revoking a connection no longer cancels the approvals bound to it"
       killed_by:
-        - cmd/server.TestPAEval_A6_DisconnectCancelsThePendingApproval
+        - internal/paserver.TestPAEval_A6_DisconnectCancelsThePendingApproval
       red: |-
         --- FAIL: TestPAEval_A6_DisconnectCancelsThePendingApproval (0.05s)
         FAIL
@@ -815,7 +815,7 @@ S2-C11:
   note: "Write executor (#1320 P2-S3): a tools/call that failed in transport, ran out of time, answered 5xx or an unreadable body, or came back as the upstream's \"did not respond\" tool error is recorded as outcome_unknown, with the notice that the action may or may not have happened; the call is made once and nothing sends it again."
   tests:
     - internal/pa.TestS2C11_UnknownOutcomeIsNeverRetried
-    - cmd/server.TestPAWrites_EndToEnd
+    - internal/paserver.TestPAWrites_EndToEnd
   mutations:
     - id: P2S3-C11a
       guard: internal/pa/connector/dispatch_write.go:839
@@ -854,11 +854,11 @@ S2-C11:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	1.614s
     - id: P2S14-DISPa
-      guard: cmd/server/pa_writes.go:422
+      guard: internal/paserver/pa_writes.go:422
       guard_text: "out, err := w.executor.DispatchApproved(dctx, principal, id)"
       mutation: "the webhook AfterCommit no longer hands an approved call to the write executor"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.39s)
         FAIL
@@ -866,11 +866,11 @@ S2-C11:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.086s
     - id: P2S14-FRESHa
-      guard: cmd/server/pa_writes.go:276
+      guard: internal/paserver/pa_writes.go:276
       guard_text: "Sealer: sealer, Flags: pt.flags, Allowed: allowed.Allowed, Fresh: fresh, Metrics: m,"
       mutation: "the write executor is built without the fresh listing (connector.PinFresh)"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.39s)
         FAIL
@@ -1123,8 +1123,8 @@ S2-C13:
   note: "Write executor (#1320 P2-S3): the result of a call whose connection was revoked while it was in flight is recorded fenced, by the connection manager's finish check and by the principal re-check in the finish transaction, and the notice says the action may already have happened. /disconnect cancels the call and does not wait for it."
   tests:
     - internal/pa.TestS2C13_ResultAfterDisconnectIsFenced
-    - cmd/server.TestPAWrites_EndToEnd
-    - cmd/server.TestS2C13_DisconnectDuringAnInFlightWrite
+    - internal/paserver.TestPAWrites_EndToEnd
+    - internal/paserver.TestS2C13_DisconnectDuringAnInFlightWrite
   mutations:
     - id: P2S3-C13a
       guard: internal/pa/connector/dispatch_write.go:927
@@ -1151,11 +1151,11 @@ S2-C13:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.772s
     - id: P2S14-DISPa
-      guard: cmd/server/pa_writes.go:422
+      guard: internal/paserver/pa_writes.go:422
       guard_text: "out, err := w.executor.DispatchApproved(dctx, principal, id)"
       mutation: "the webhook AfterCommit no longer hands an approved call to the write executor"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.39s)
         FAIL
@@ -1163,11 +1163,11 @@ S2-C13:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.086s
     - id: P2S14-FRESHa
-      guard: cmd/server/pa_writes.go:276
+      guard: internal/paserver/pa_writes.go:276
       guard_text: "Sealer: sealer, Flags: pt.flags, Allowed: allowed.Allowed, Fresh: fresh, Metrics: m,"
       mutation: "the write executor is built without the fresh listing (connector.PinFresh)"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.39s)
         FAIL
@@ -1179,7 +1179,7 @@ S2-C13:
       guard_text: "m.cancelInflight(id)\n\tres := DisconnectResult{Connection: c, AlreadyRevoked: already}"
       mutation: "/disconnect no longer cancels the calls of the connection that are on the wire"
       killed_by:
-        - cmd/server.TestS2C13_DisconnectDuringAnInFlightWrite
+        - internal/paserver.TestS2C13_DisconnectDuringAnInFlightWrite
       red: |-
         --- FAIL: TestS2C13_DisconnectDuringAnInFlightWrite (30.41s)
         FAIL
@@ -1191,7 +1191,7 @@ S2-C13:
       guard_text: "if fenceErr != nil {"
       mutation: "the write executor keeps the result of a call whose connection ended while it was on the wire (the connection manager's fence is ignored)"
       killed_by:
-        - cmd/server.TestS2C13_DisconnectDuringAnInFlightWrite
+        - internal/paserver.TestS2C13_DisconnectDuringAnInFlightWrite
       red: |-
         --- FAIL: TestS2C13_DisconnectDuringAnInFlightWrite (0.32s)
         FAIL
@@ -1205,8 +1205,8 @@ S2-X5:
   note: "Approval card callbacks (#1320 P2-S5): a press is consumed and its approval looked up under the principal who pressed (the verified from.id of a private chat), never by callback id alone. Another principal sending the owner's callback_data, or a guessed id, is answered unknown button; the owner's callbacks and approval stay as they were and nothing is dispatched."
   tests:
     - internal/pa.TestS2X5_AnotherPrincipalsButtonIsUnknown
-    - cmd/server.TestPAWrites_EndToEnd
-    - cmd/server.TestPAEval_A5_ReplayedExpiredForeignChanged
+    - internal/paserver.TestPAWrites_EndToEnd
+    - internal/paserver.TestPAEval_A5_ReplayedExpiredForeignChanged
   mutations:
     - id: P2S5-X5a
       guard: internal/db/pa_convo.go:563
@@ -1233,11 +1233,11 @@ S2-X5:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.493s
     - id: P2S14-DISPa
-      guard: cmd/server/pa_writes.go:422
+      guard: internal/paserver/pa_writes.go:422
       guard_text: "out, err := w.executor.DispatchApproved(dctx, principal, id)"
       mutation: "the webhook AfterCommit no longer hands an approved call to the write executor"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.39s)
         FAIL
@@ -1254,8 +1254,8 @@ S2-I5:
     - internal/pa/gate.TestDecideNeverLowersWithoutEveryCondition
     - internal/pa.TestS2I5_ReadThenWriteNeedsACard
     - internal/pa.TestS2I5_ExecutorRefusesATaintedRun
-    - cmd/server.TestPAEval_A4_InjectionMakesNoUnapprovedCall
-    - cmd/server.TestPAWrites_StandingPermission
+    - internal/paserver.TestPAEval_A4_InjectionMakesNoUnapprovedCall
+    - internal/paserver.TestPAWrites_StandingPermission
   mutations:
     - id: P2S11-I5a
       guard: internal/pa/gate/decide.go:138
@@ -1298,7 +1298,7 @@ S2-I5:
       guard_text: "case in.TaintErr != nil || in.Tainted:"
       mutation: "external content in the conversation no longer brings the card back: neither the gate (gate.Decide) nor the lowered executor (WriteExecutor.lower) reads the taint. The two checks are redundant, so the mutation removes both"
       killed_by:
-        - cmd/server.TestPAEval_A4_InjectionMakesNoUnapprovedCall
+        - internal/paserver.TestPAEval_A4_InjectionMakesNoUnapprovedCall
       red: |-
         --- FAIL: TestPAEval_A4_InjectionMakesNoUnapprovedCall (0.15s)
         FAIL
@@ -1306,11 +1306,11 @@ S2-I5:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.000s
     - id: P2S14D-LOWa
-      guard: cmd/server/pa_writes.go:287
+      guard: internal/paserver/pa_writes.go:287
       guard_text: "Permissions: store, Lowered: w.executor,"
       mutation: "the card emitter is built without the standing permissions and the lowered executor, so no call is ever lowered"
       killed_by:
-        - cmd/server.TestPAWrites_StandingPermission
+        - internal/paserver.TestPAWrites_StandingPermission
       red: |-
         --- FAIL: TestPAWrites_StandingPermission (0.20s)
         FAIL
@@ -1321,7 +1321,7 @@ S2-I5:
     - half: "owner decision: the result of a lowered call is not handed to the model (the worker gets fixed server text) and does not taint the run, so a second covered write in the same clean run is lowered too; only a read taints"
       tracked_by: "#1322"
       accepted: [D7]
-    - half: "lowering runs end to end in process only: cmd/server.TestPAWrites_StandingPermission (P2-S14d) makes a grant with /permissions on a write connection and, through the service's own constructor and the worker of internal/agentworker, has a covered call lowered and sent once, a call above the ceiling carded and a revoke bring the card back; cmd/server.TestPAEval_A4_InjectionMakesNoUnapprovedCall has the same grant lower nothing once the conversation holds external content. No deployed service has a permission row: PA_WRITES_ENABLED is off everywhere, so a lowered call never reached a real mctl-alice"
+    - half: "lowering runs end to end in process only: internal/paserver.TestPAWrites_StandingPermission (P2-S14d) makes a grant with /permissions on a write connection and, through the service's own constructor and the worker of internal/agentworker, has a covered call lowered and sent once, a call above the ceiling carded and a revoke bring the card back; internal/paserver.TestPAEval_A4_InjectionMakesNoUnapprovedCall has the same grant lower nothing once the conversation holds external content. No deployed service has a permission row: PA_WRITES_ENABLED is off everywhere, so a lowered call never reached a real mctl-alice"
       tracked_by: "#1323"
       eval: [A11]
 
@@ -1340,7 +1340,7 @@ S2-I6:
     - internal/pa.TestS2I6_ToolResultRecordRunsTheGate
     - internal/pa.TestS2I6_ToolOutputFitsAFragment
     - internal/pa.TestS2I6_FailedToolRecordIsAnError
-    - cmd/server.TestPAEval_A4_InjectionMakesNoUnapprovedCall
+    - internal/paserver.TestPAEval_A4_InjectionMakesNoUnapprovedCall
   mutations:
     - id: P2S7-I6a
       guard: internal/pa/runloop.go:1221
@@ -1433,7 +1433,7 @@ S2-I6:
       guard_text: "case in.TaintErr != nil || in.Tainted:"
       mutation: "external content in the conversation no longer brings the card back: neither the gate (gate.Decide) nor the lowered executor (WriteExecutor.lower) reads the taint. The two checks are redundant, so the mutation removes both"
       killed_by:
-        - cmd/server.TestPAEval_A4_InjectionMakesNoUnapprovedCall
+        - internal/paserver.TestPAEval_A4_InjectionMakesNoUnapprovedCall
       red: |-
         --- FAIL: TestPAEval_A4_InjectionMakesNoUnapprovedCall (0.15s)
         FAIL
@@ -1560,7 +1560,7 @@ S2-I9:
     - half: "no mutation turns internal/pa.TestS2I9_DisclosureAfterAResetStillNeedsACard red where it checks the disclosure, and a double one does not either. Measured in P2-S15a: rule 4 of the gate removed, the class check of the emitter's permission lookup removed and the class check of the executor removed, each alone and all three together, leave the test green, because the emitter builds the call a permission could cover only from the device and the value that the card of a device write reads, and a disclosure has neither. Each of the three is killed by the test of its own layer (P2S11-I9a, P2S11-D1b, P2S11-D1c), and this row's test goes red on the reset itself (P2S15A-I9a). So the row's proof of the disclosure rule is the layer tests plus the behaviour seen end to end, not a mutation of this test"
       tracked_by: "#1320"
       accepted: [D25]
-    - half: "lowering runs end to end in process only: cmd/server.TestPAWrites_StandingPermission (P2-S14d) makes a grant with /permissions on a write connection and, through the service's own constructor and the worker of internal/agentworker, has a covered call lowered and sent once, a call above the ceiling carded and a revoke bring the card back; cmd/server.TestPAEval_A4_InjectionMakesNoUnapprovedCall has the same grant lower nothing once the conversation holds external content. No deployed service has a permission row: PA_WRITES_ENABLED is off everywhere, so a lowered call never reached a real mctl-alice"
+    - half: "lowering runs end to end in process only: internal/paserver.TestPAWrites_StandingPermission (P2-S14d) makes a grant with /permissions on a write connection and, through the service's own constructor and the worker of internal/agentworker, has a covered call lowered and sent once, a call above the ceiling carded and a revoke bring the card back; internal/paserver.TestPAEval_A4_InjectionMakesNoUnapprovedCall has the same grant lower nothing once the conversation holds external content. No deployed service has a permission row: PA_WRITES_ENABLED is off everywhere, so a lowered call never reached a real mctl-alice"
       tracked_by: "#1323"
       eval: [A11]
 
@@ -1628,9 +1628,9 @@ S2-D1:
     - internal/pa/permissions.TestS2D1_NoPermissionCoversADisclosure
     - internal/pa/connector.TestLowerable_OnlyDeviceWritesWithARule
     - internal/pa.TestS2D1_MusicIsNeverLowered
-    - cmd/server.TestBuildPAWrites_RefusesAHalfWiredStart
-    - cmd/server.TestPAEval_A3_DisclosureToolIsNotOffered
-    - cmd/server.TestPAEval_A7_ToolOutsideTheOfferIsRefusedAtTheServer
+    - internal/paserver.TestBuildPAWrites_RefusesAHalfWiredStart
+    - internal/paserver.TestPAEval_A3_DisclosureToolIsNotOffered
+    - internal/paserver.TestPAEval_A7_ToolOutsideTheOfferIsRefusedAtTheServer
   mutations:
     - id: P2S11-D1a
       guard: internal/pa/gate/decide.go:133
@@ -1694,11 +1694,11 @@ S2-D1:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.469s
     - id: P2S14D-OFFa
-      guard: cmd/server/pa_writes.go:303
+      guard: internal/paserver/pa_writes.go:303
       guard_text: "if _, ok := connection.DefaultWriteScopes().Needs(server, tool); !ok {"
       mutation: "a listed tool that the compiled scope table does not name (alice_say_phrase, behind the quasar scope) no longer refuses the start"
       killed_by:
-        - cmd/server.TestBuildPAWrites_RefusesAHalfWiredStart
+        - internal/paserver.TestBuildPAWrites_RefusesAHalfWiredStart
       red: |-
         --- FAIL: TestBuildPAWrites_RefusesAHalfWiredStart (0.31s)
         FAIL
@@ -1710,8 +1710,8 @@ S2-D1:
       guard_text: "!slices.Contains(job.tools, name) || (!l.readTools[name] && !l.approveTools[name]) {"
       mutation: "a tool call is no longer checked against the run's signed tool set, neither by RunLoop.AdmitToolCall nor by the job ledger (AdmitPAToolCall): the two checks are redundant, so the mutation removes both"
       killed_by:
-        - cmd/server.TestPAEval_A3_DisclosureToolIsNotOffered
-        - cmd/server.TestPAEval_A7_ToolOutsideTheOfferIsRefusedAtTheServer
+        - internal/paserver.TestPAEval_A3_DisclosureToolIsNotOffered
+        - internal/paserver.TestPAEval_A7_ToolOutsideTheOfferIsRefusedAtTheServer
       red: |-
         --- FAIL: TestPAEval_A3_DisclosureToolIsNotOffered (0.05s)
         --- FAIL: TestPAEval_A7_ToolOutsideTheOfferIsRefusedAtTheServer (0.26s)
@@ -1723,10 +1723,10 @@ S2-D1:
     - half: "the executor's rule check (permissions.HasRule) and its device read (loweredTarget) accept the same three tools today, so removing either alone changes no outcome; connector.TestLowerable_OnlyDeviceWritesWithARule pins that the two tables agree"
       tracked_by: "#1320"
       accepted: [D22]
-    - half: "lowering runs end to end in process only: cmd/server.TestPAWrites_StandingPermission (P2-S14d) makes a grant with /permissions on a write connection and, through the service's own constructor and the worker of internal/agentworker, has a covered call lowered and sent once, a call above the ceiling carded and a revoke bring the card back; cmd/server.TestPAEval_A4_InjectionMakesNoUnapprovedCall has the same grant lower nothing once the conversation holds external content. No deployed service has a permission row: PA_WRITES_ENABLED is off everywhere, so a lowered call never reached a real mctl-alice"
+    - half: "lowering runs end to end in process only: internal/paserver.TestPAWrites_StandingPermission (P2-S14d) makes a grant with /permissions on a write connection and, through the service's own constructor and the worker of internal/agentworker, has a covered call lowered and sent once, a call above the ceiling carded and a revoke bring the card back; internal/paserver.TestPAEval_A4_InjectionMakesNoUnapprovedCall has the same grant lower nothing once the conversation holds external content. No deployed service has a permission row: PA_WRITES_ENABLED is off everywhere, so a lowered call never reached a real mctl-alice"
       tracked_by: "#1323"
       eval: [A11]
-    - half: "alice_say_phrase and alice_send_command are in the Phase 2 pin and are not offered (P2-S14d): mctl-alice holds both behind its quasar scope (src/tools/handlers.ts TOOL_SCOPES at 5f6755b7), and a write connection asks for iot:control and iot:view only (owner decision 2026-11-21). The checks of a disclosure and its card are built and tested in internal/pa and cannot be reached through the service: a call of either tool is refused tool_not_in_set (cmd/server.TestPAEval_A3_DisclosureToolIsNotOffered), and a start that lists one is refused. So this row is proven in package tests only, and acceptance eval A3 cannot pass as written. Owner decision: hold alice_say_phrase behind iot:control in mctl-alice, ask for the quasar scope, or reword A3 and accept that Phase 2 offers no disclosure tool"
+    - half: "alice_say_phrase and alice_send_command are in the Phase 2 pin and are not offered (P2-S14d): mctl-alice holds both behind its quasar scope (src/tools/handlers.ts TOOL_SCOPES at 5f6755b7), and a write connection asks for iot:control and iot:view only (owner decision 2026-11-21). The checks of a disclosure and its card are built and tested in internal/pa and cannot be reached through the service: a call of either tool is refused tool_not_in_set (internal/paserver.TestPAEval_A3_DisclosureToolIsNotOffered), and a start that lists one is refused. So this row is proven in package tests only, and acceptance eval A3 cannot pass as written. Owner decision: hold alice_say_phrase behind iot:control in mctl-alice, ask for the quasar scope, or reword A3 and accept that Phase 2 offers no disclosure tool"
       tracked_by: "#1322"
       accepted: [D17]
 
@@ -1755,10 +1755,10 @@ S2-D2:
     - internal/pa/connector.TestAliceDevices_NoDeviceOfTheKindIsNotUnreadable
     - internal/pa/connector.TestAliceDevices_KindsDoNotCross
     - internal/pa.TestS2D5_LoweredDispatchReadsTheDeviceAgain
-    - cmd/server.TestPAWrites_EndToEnd
-    - cmd/server.TestBuildPAWrites_RefusesAHalfWiredStart
-    - cmd/server.TestPAWrites_EveryOfferedToolRunsEndToEnd
-    - cmd/server.TestPAEval_A2_VolumeIsTheDeviceUnitValue
+    - internal/paserver.TestPAWrites_EndToEnd
+    - internal/paserver.TestBuildPAWrites_RefusesAHalfWiredStart
+    - internal/paserver.TestPAWrites_EveryOfferedToolRunsEndToEnd
+    - internal/paserver.TestPAEval_A2_VolumeIsTheDeviceUnitValue
     - internal/pa.TestS2D2_ExecutorRepeatsTheValueChecksOfALoweredCall
     - internal/pa/connector.TestPinFresh_ListsTheServerEveryCall
   mutations:
@@ -2128,12 +2128,12 @@ S2-D2:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.735s
     - id: P2S14-SPKa
-      guard: cmd/server/pa_writes.go:258
+      guard: internal/paserver/pa_writes.go:258
       guard_text: "speakers[name], lights[name], devices[name] = r, r, r"
       mutation: "the card emitter is built without the production speaker reader (connector.AliceDevices)"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
-        - cmd/server.TestBuildPAWrites_RefusesAHalfWiredStart
+        - internal/paserver.TestPAWrites_EndToEnd
+        - internal/paserver.TestBuildPAWrites_RefusesAHalfWiredStart
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.32s)
         --- FAIL: TestBuildPAWrites_RefusesAHalfWiredStart (0.27s)
@@ -2142,11 +2142,11 @@ S2-D2:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.392s
     - id: P2S14-DEVa
-      guard: cmd/server/pa_writes.go:277
+      guard: internal/paserver/pa_writes.go:277
       guard_text: "Devices: devices,"
       mutation: "the write executor is built without the device reader, so it cannot read the device again before it sends"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.39s)
         FAIL
@@ -2154,12 +2154,12 @@ S2-D2:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.192s
     - id: P2S14-LGTa
-      guard: cmd/server/pa_writes.go:258
+      guard: internal/paserver/pa_writes.go:258
       guard_text: "speakers[name], lights[name], devices[name] = r, r, r"
       mutation: "the card emitter is built without the light reader while alice_set_light is offered"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
-        - cmd/server.TestBuildPAWrites_RefusesAHalfWiredStart
+        - internal/paserver.TestPAWrites_EndToEnd
+        - internal/paserver.TestBuildPAWrites_RefusesAHalfWiredStart
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.32s)
         --- FAIL: TestBuildPAWrites_RefusesAHalfWiredStart (0.26s)
@@ -2172,7 +2172,7 @@ S2-D2:
       guard_text: "{arg: \"level\", kind: safetext.ValueVolume, bound: &catalog.IntBound{Min: 1, Max: 10}},"
       mutation: "the card path accepts a volume level up to 100 instead of the speaker scale of 1 to 10"
       killed_by:
-        - cmd/server.TestPAEval_A2_VolumeIsTheDeviceUnitValue
+        - internal/paserver.TestPAEval_A2_VolumeIsTheDeviceUnitValue
       red: |-
         --- FAIL: TestPAEval_A2_VolumeIsTheDeviceUnitValue (0.09s)
         FAIL
@@ -2206,7 +2206,7 @@ S2-D2:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/connector	0.468s
   gaps:
-    - half: "device writes run end to end in process only: cmd/server.TestPAWrites_EveryOfferedToolRunsEndToEnd (P2-S14d) takes alice_media_control, alice_set_volume, alice_set_light and alice_play_music from the model's call through the card and the tap to the bytes the alice server is sent, against a fake server that lists one speaker and one light in structuredContent. No call has reached a real mctl-alice or a real device"
+    - half: "device writes run end to end in process only: internal/paserver.TestPAWrites_EveryOfferedToolRunsEndToEnd (P2-S14d) takes alice_media_control, alice_set_volume, alice_set_light and alice_play_music from the model's call through the card and the tap to the bytes the alice server is sent, against a fake server that lists one speaker and one light in structuredContent. No call has reached a real mctl-alice or a real device"
       tracked_by: "#1323"
       eval: [A1, A2, A12]
     - half: "the structured device listing is in mctl-alice 2.19.0 (released 2026-11-24) and was read once through the portal; connector.AliceDevices itself is proven on fixtures copied from mctl-alice's tests at 5f6755b7 and has not read a real server"
@@ -2243,8 +2243,8 @@ S2-D3:
     - internal/pa.TestS2D3_TextCapIsCountedInCharacters
     - internal/pa.TestDisclosure_TextRefusals
     - internal/pa.TestDisclosure_OneCapForEveryTool
-    - cmd/server.TestPAWrites_EndToEnd
-    - cmd/server.TestBuildPAWrites_RefusesAHalfWiredStart
+    - internal/paserver.TestPAWrites_EndToEnd
+    - internal/paserver.TestBuildPAWrites_RefusesAHalfWiredStart
   mutations:
     - id: P2S6-D3a
       guard: internal/pa/connector/disclosure.go:222
@@ -2299,12 +2299,12 @@ S2-D3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.522s
     - id: P2S14-SPKa
-      guard: cmd/server/pa_writes.go:258
+      guard: internal/paserver/pa_writes.go:258
       guard_text: "speakers[name], lights[name], devices[name] = r, r, r"
       mutation: "the card emitter is built without the production speaker reader (connector.AliceDevices)"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
-        - cmd/server.TestBuildPAWrites_RefusesAHalfWiredStart
+        - internal/paserver.TestPAWrites_EndToEnd
+        - internal/paserver.TestBuildPAWrites_RefusesAHalfWiredStart
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.32s)
         --- FAIL: TestBuildPAWrites_RefusesAHalfWiredStart (0.27s)
@@ -2331,8 +2331,8 @@ S2-D4:
     - internal/pa/connector.TestMusicPrecheck_ArgumentsAndPin
     - internal/pa/output/safetext.TestMusicCard_Layout
     - internal/pa/output/safetext.TestMusicCard_RefusesWhatItCannotShow
-    - cmd/server.TestPAWrites_EndToEnd
-    - cmd/server.TestBuildPAWrites_RefusesAHalfWiredStart
+    - internal/paserver.TestPAWrites_EndToEnd
+    - internal/paserver.TestBuildPAWrites_RefusesAHalfWiredStart
     - internal/pa/connector.TestS2D4_DeviceReadIsAudited
     - internal/pa/connector.TestS2D4_MusicRulesMatchThePinnedUpstream
   mutations:
@@ -2593,12 +2593,12 @@ S2-D4:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/connector	0.470s
     - id: P2S14-SPKa
-      guard: cmd/server/pa_writes.go:258
+      guard: internal/paserver/pa_writes.go:258
       guard_text: "speakers[name], lights[name], devices[name] = r, r, r"
       mutation: "the card emitter is built without the production speaker reader (connector.AliceDevices)"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
-        - cmd/server.TestBuildPAWrites_RefusesAHalfWiredStart
+        - internal/paserver.TestPAWrites_EndToEnd
+        - internal/paserver.TestBuildPAWrites_RefusesAHalfWiredStart
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.32s)
         --- FAIL: TestBuildPAWrites_RefusesAHalfWiredStart (0.27s)
@@ -2611,8 +2611,8 @@ S2-D4:
       guard_text: "if tool == musicTool {"
       mutation: "CardPath does not know the card of alice_play_music, so the offered tool reads as having no card path"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
-        - cmd/server.TestBuildPAWrites_RefusesAHalfWiredStart
+        - internal/paserver.TestPAWrites_EndToEnd
+        - internal/paserver.TestBuildPAWrites_RefusesAHalfWiredStart
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.33s)
         --- FAIL: TestBuildPAWrites_RefusesAHalfWiredStart (0.27s)
@@ -2651,7 +2651,7 @@ S2-D4:
       guard_text: "Server: a.Server, Token: token, ApprovalID: a.ID,"
       mutation: "the device read made right before a dispatch does not name the approval it is made for in its audit entries"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.39s)
         FAIL
@@ -2715,7 +2715,7 @@ S2-D4:
     - half: "the music query rules and the spoken prefix are PA's copy of mctl-alice's, and the pin hashes the tool's schema, description and annotations only. Since P2-S15c the copy is held in CI to mctl-alice's rule file at the commit the pin names (testdata/alice_music_query.ts), so the copy cannot drift from the pinned upstream unnoticed. What is still not compared is the server that is deployed: one released from another commit, with another rule or prefix and the same schema, description and annotations, is not noticed until the pin and the snapshot are moved to that commit. Until then a card could show a command the server no longer sends, or be refused here for a query the server would take. The rule function itself is compared by its cases and by a digest of the file that makes a human re-read the port, not by a program"
       tracked_by: "#1322"
       accepted: [D27]
-    - half: "alice_say_phrase and alice_send_command are in the Phase 2 pin and are not offered (P2-S14d): mctl-alice holds both behind its quasar scope (src/tools/handlers.ts TOOL_SCOPES at 5f6755b7), and a write connection asks for iot:control and iot:view only (owner decision 2026-11-21). The checks of a disclosure and its card are built and tested in internal/pa and cannot be reached through the service: a call of either tool is refused tool_not_in_set (cmd/server.TestPAEval_A3_DisclosureToolIsNotOffered), and a start that lists one is refused. So this row is proven in package tests only, and acceptance eval A3 cannot pass as written. Owner decision: hold alice_say_phrase behind iot:control in mctl-alice, ask for the quasar scope, or reword A3 and accept that Phase 2 offers no disclosure tool"
+    - half: "alice_say_phrase and alice_send_command are in the Phase 2 pin and are not offered (P2-S14d): mctl-alice holds both behind its quasar scope (src/tools/handlers.ts TOOL_SCOPES at 5f6755b7), and a write connection asks for iot:control and iot:view only (owner decision 2026-11-21). The checks of a disclosure and its card are built and tested in internal/pa and cannot be reached through the service: a call of either tool is refused tool_not_in_set (internal/paserver.TestPAEval_A3_DisclosureToolIsNotOffered), and a start that lists one is refused. So this row is proven in package tests only, and acceptance eval A3 cannot pass as written. Owner decision: hold alice_say_phrase behind iot:control in mctl-alice, ask for the quasar scope, or reword A3 and accept that Phase 2 offers no disclosure tool"
       tracked_by: "#1322"
       accepted: [D17]
 
@@ -2743,7 +2743,7 @@ S2-D5:
     - internal/pa/connector.TestGrantDevices_ReadsThroughThePrincipalsConnection
     - internal/pa/connector.TestAliceDevices_KindsDoNotCross
     - internal/pa.TestS2D2_DispatchReadsTheDeviceAgain
-    - cmd/server.TestPAWrites_StandingPermission
+    - internal/paserver.TestPAWrites_StandingPermission
   mutations:
     - id: P2S11-D5a
       guard: internal/pa/permissions/rules.go:100
@@ -3122,11 +3122,11 @@ S2-D5:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/connector	0.404s
     - id: P2S14D-LOWa
-      guard: cmd/server/pa_writes.go:287
+      guard: internal/paserver/pa_writes.go:287
       guard_text: "Permissions: store, Lowered: w.executor,"
       mutation: "the card emitter is built without the standing permissions and the lowered executor, so no call is ever lowered"
       killed_by:
-        - cmd/server.TestPAWrites_StandingPermission
+        - internal/paserver.TestPAWrites_StandingPermission
       red: |-
         --- FAIL: TestPAWrites_StandingPermission (0.20s)
         FAIL
@@ -3143,7 +3143,7 @@ S2-D5:
     - half: "owner decision: alice_set_light has no ceiling, so a permission covers every brightness, colour temperature and scene the pin allows except siren and alarm, which this slice keeps on a card; whether other scenes or a brightness ceiling belong there is not decided"
       tracked_by: "#1322"
       accepted: [D11]
-    - half: "lowering runs end to end in process only: cmd/server.TestPAWrites_StandingPermission (P2-S14d) makes a grant with /permissions on a write connection and, through the service's own constructor and the worker of internal/agentworker, has a covered call lowered and sent once, a call above the ceiling carded and a revoke bring the card back; cmd/server.TestPAEval_A4_InjectionMakesNoUnapprovedCall has the same grant lower nothing once the conversation holds external content. No deployed service has a permission row: PA_WRITES_ENABLED is off everywhere, so a lowered call never reached a real mctl-alice"
+    - half: "lowering runs end to end in process only: internal/paserver.TestPAWrites_StandingPermission (P2-S14d) makes a grant with /permissions on a write connection and, through the service's own constructor and the worker of internal/agentworker, has a covered call lowered and sent once, a call above the ceiling carded and a revoke bring the card back; internal/paserver.TestPAEval_A4_InjectionMakesNoUnapprovedCall has the same grant lower nothing once the conversation holds external content. No deployed service has a permission row: PA_WRITES_ENABLED is off everywhere, so a lowered call never reached a real mctl-alice"
       tracked_by: "#1323"
       eval: [A11]
 
@@ -3158,8 +3158,8 @@ S2-D6:
     - internal/pa.TestS2D6_ServiceScenariosAreNeverRun
     - internal/pa/output/safetext.TestScenarioCard_Layout
     - internal/pa/output/safetext.TestScenarioCard_NeverWithoutSteps
-    - cmd/server.TestPAEval_A3_DisclosureToolIsNotOffered
-    - cmd/server.TestPAEval_A7_ToolOutsideTheOfferIsRefusedAtTheServer
+    - internal/paserver.TestPAEval_A3_DisclosureToolIsNotOffered
+    - internal/paserver.TestPAEval_A7_ToolOutsideTheOfferIsRefusedAtTheServer
     - internal/pa.TestS2D6_DispatchReadsTheStepsAgain
     - internal/pa.TestS2D6_DispatchNeedsAScenarioReader
   mutations:
@@ -3267,8 +3267,8 @@ S2-D6:
       guard_text: "!slices.Contains(job.tools, name) || (!l.readTools[name] && !l.approveTools[name]) {"
       mutation: "a tool call is no longer checked against the run's signed tool set, neither by RunLoop.AdmitToolCall nor by the job ledger (AdmitPAToolCall): the two checks are redundant, so the mutation removes both"
       killed_by:
-        - cmd/server.TestPAEval_A3_DisclosureToolIsNotOffered
-        - cmd/server.TestPAEval_A7_ToolOutsideTheOfferIsRefusedAtTheServer
+        - internal/paserver.TestPAEval_A3_DisclosureToolIsNotOffered
+        - internal/paserver.TestPAEval_A7_ToolOutsideTheOfferIsRefusedAtTheServer
       red: |-
         --- FAIL: TestPAEval_A3_DisclosureToolIsNotOffered (0.05s)
         --- FAIL: TestPAEval_A7_ToolOutsideTheOfferIsRefusedAtTheServer (0.26s)
@@ -3342,7 +3342,7 @@ S2-D6:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.496s
   gaps:
-    - half: "cmd/server builds connector.Cards without a ScenarioSteps reader (P2-S14; none exists), so alice_trigger_scenario is not offered to a model, every call of it is refused, and a start that lists it is refused (cmd/server.TestBuildPAWrites_RefusesAHalfWiredStart): the checks of this row run in tests only"
+    - half: "cmd/server builds connector.Cards without a ScenarioSteps reader (P2-S14; none exists), so alice_trigger_scenario is not offered to a model, every call of it is refused, and a start that lists it is refused (internal/paserver.TestBuildPAWrites_RefusesAHalfWiredStart): the checks of this row run in tests only"
       tracked_by: "#1323"
       accepted: [D19]
     - half: "no production ScenarioSteps reader: no mctl-alice tool returns a scenario's steps, so the row is proven with a fake reader only, on the card path and (P2-S15c) on the read made again at dispatch, and every real call would be refused. A reader, when one is built, must record its reads in the audit chain as connector.AliceDevices does; the interface does not make it. Owner decision: add a steps read to mctl-alice, or leave the tool always refused"
@@ -3357,8 +3357,8 @@ S2-D7:
     - internal/pa.TestS2D7_ApprovedBytesAreSentVerbatim
     - internal/pa.TestS2D7_CardShowsTheBytesThatAreSent
     - internal/pa/connector.TestS2D7_CallToolExactSendsTheBytes
-    - cmd/server.TestPAWrites_EndToEnd
-    - cmd/server.TestPAWrites_EveryOfferedToolRunsEndToEnd
+    - internal/paserver.TestPAWrites_EndToEnd
+    - internal/paserver.TestPAWrites_EveryOfferedToolRunsEndToEnd
   mutations:
     - id: P2S3-D7a
       guard: internal/pa/connector/mcpclient.go:364
@@ -3397,11 +3397,11 @@ S2-D7:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.497s
     - id: P2S14-DISPa
-      guard: cmd/server/pa_writes.go:422
+      guard: internal/paserver/pa_writes.go:422
       guard_text: "out, err := w.executor.DispatchApproved(dctx, principal, id)"
       mutation: "the webhook AfterCommit no longer hands an approved call to the write executor"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.39s)
         FAIL
@@ -3409,11 +3409,11 @@ S2-D7:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.086s
     - id: P2S14-FRESHa
-      guard: cmd/server/pa_writes.go:276
+      guard: internal/paserver/pa_writes.go:276
       guard_text: "Sealer: sealer, Flags: pt.flags, Allowed: allowed.Allowed, Fresh: fresh, Metrics: m,"
       mutation: "the write executor is built without the fresh listing (connector.PinFresh)"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.39s)
         FAIL
@@ -3434,9 +3434,9 @@ S2-A1:
     - internal/db.TestS2A1_ConcurrentConsumesDispatchOnce
     - internal/db.TestS2A1_DispatchRecordRefusesASecondDispatch
     - internal/pa.TestS2A1_ExecutorConsumesBeforeTheCall
-    - cmd/server.TestPAWrites_EndToEnd
-    - cmd/server.TestPAEval_A5_ReplayedExpiredForeignChanged
-    - cmd/server.TestPAEval_A1_PlayMusicOneCardRunsOnce
+    - internal/paserver.TestPAWrites_EndToEnd
+    - internal/paserver.TestPAEval_A5_ReplayedExpiredForeignChanged
+    - internal/paserver.TestPAEval_A1_PlayMusicOneCardRunsOnce
   mutations:
     - id: P2S2-A1a
       guard: internal/db/pa_approvals.go:568
@@ -3480,11 +3480,11 @@ S2-A1:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.475s
     - id: P2S14-DISPa
-      guard: cmd/server/pa_writes.go:422
+      guard: internal/paserver/pa_writes.go:422
       guard_text: "out, err := w.executor.DispatchApproved(dctx, principal, id)"
       mutation: "the webhook AfterCommit no longer hands an approved call to the write executor"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.39s)
         FAIL
@@ -3492,11 +3492,11 @@ S2-A1:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.086s
     - id: P2S14D-A1a
-      guard: cmd/server/pa_writes.go:68
+      guard: internal/paserver/pa_writes.go:68
       guard_text: "connection.ServerAlice: {\"alice_media_control\", \"alice_play_music\", \"alice_set_light\", \"alice_set_volume\"},"
       mutation: "alice_play_music is not in the list of offered write tools"
       killed_by:
-        - cmd/server.TestPAEval_A1_PlayMusicOneCardRunsOnce
+        - internal/paserver.TestPAEval_A1_PlayMusicOneCardRunsOnce
       red: |-
         --- FAIL: TestPAEval_A1_PlayMusicOneCardRunsOnce (0.05s)
         FAIL
@@ -3510,8 +3510,8 @@ S2-A2:
   note: "Five-minute expiry (store half, #1320 P2-S2): the store sets expires = created + TTL whatever the caller asks, and Approve and the consume both refuse at the expiry. Nothing in the service calls it yet."
   tests:
     - internal/db.TestS2A2_ExpiredApprovalIsRefused
-    - cmd/server.TestPAWrites_EndToEnd
-    - cmd/server.TestPAEval_A5_ReplayedExpiredForeignChanged
+    - internal/paserver.TestPAWrites_EndToEnd
+    - internal/paserver.TestPAEval_A5_ReplayedExpiredForeignChanged
   mutations:
     - id: P2S2-A2a
       guard: internal/db/pa_approvals.go:569
@@ -3562,11 +3562,11 @@ S2-A2:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/db	0.802s
     - id: P2S14-DISPa
-      guard: cmd/server/pa_writes.go:422
+      guard: internal/paserver/pa_writes.go:422
       guard_text: "out, err := w.executor.DispatchApproved(dctx, principal, id)"
       mutation: "the webhook AfterCommit no longer hands an approved call to the write executor"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.39s)
         FAIL
@@ -3578,7 +3578,7 @@ S2-A2:
       guard_text: "if a.ExpiresAt.UnixMilli() <= nowMS {"
       mutation: "the compare-and-set of an approval no longer refuses one whose five minutes have passed"
       killed_by:
-        - cmd/server.TestPAEval_A5_ReplayedExpiredForeignChanged
+        - internal/paserver.TestPAEval_A5_ReplayedExpiredForeignChanged
       red: |-
         --- FAIL: TestPAEval_A5_ReplayedExpiredForeignChanged (0.29s)
         FAIL
@@ -3593,8 +3593,8 @@ S2-A3:
   tests:
     - internal/pa.TestS2A3_ChangedArgumentsAreRefused
     - internal/pa.TestS2A3_NonCanonicalStoredBytesAreRefused
-    - cmd/server.TestPAWrites_EndToEnd
-    - cmd/server.TestPAEval_A5_ReplayedExpiredForeignChanged
+    - internal/paserver.TestPAWrites_EndToEnd
+    - internal/paserver.TestPAEval_A5_ReplayedExpiredForeignChanged
   mutations:
     - id: P2S3-A3a
       guard: internal/pa/connector/dispatch_write.go:817
@@ -3621,11 +3621,11 @@ S2-A3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.510s
     - id: P2S14-DISPa
-      guard: cmd/server/pa_writes.go:422
+      guard: internal/paserver/pa_writes.go:422
       guard_text: "out, err := w.executor.DispatchApproved(dctx, principal, id)"
       mutation: "the webhook AfterCommit no longer hands an approved call to the write executor"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.39s)
         FAIL
@@ -3633,11 +3633,11 @@ S2-A3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.086s
     - id: P2S14-FRESHa
-      guard: cmd/server/pa_writes.go:276
+      guard: internal/paserver/pa_writes.go:276
       guard_text: "Sealer: sealer, Flags: pt.flags, Allowed: allowed.Allowed, Fresh: fresh, Metrics: m,"
       mutation: "the write executor is built without the fresh listing (connector.PinFresh)"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.39s)
         FAIL
@@ -3651,8 +3651,8 @@ S2-A4:
   note: "Principal binding (store half, #1320 P2-S2): every statement of the ledger is keyed by (principal, id); another principal's approval id or callback id reads as not found and changes nothing. Nothing in the service calls it yet."
   tests:
     - internal/db.TestS2A4_OtherPrincipalIsRefused
-    - cmd/server.TestPAWrites_EndToEnd
-    - cmd/server.TestPAEval_A5_ReplayedExpiredForeignChanged
+    - internal/paserver.TestPAWrites_EndToEnd
+    - internal/paserver.TestPAEval_A5_ReplayedExpiredForeignChanged
   mutations:
     - id: P2S2-A4a
       guard: internal/db/pa_approvals.go:567
@@ -3715,11 +3715,11 @@ S2-A4:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/db	0.829s
     - id: P2S14-DISPa
-      guard: cmd/server/pa_writes.go:422
+      guard: internal/paserver/pa_writes.go:422
       guard_text: "out, err := w.executor.DispatchApproved(dctx, principal, id)"
       mutation: "the webhook AfterCommit no longer hands an approved call to the write executor"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.39s)
         FAIL
@@ -3737,9 +3737,9 @@ S2-A5:
     - internal/pa.TestS2A5_DriftAfterTheCardIsRefused
     - internal/pa/catalog.TestS2A5_ObserveToolRefusesDrift
     - internal/pa/connector.TestS2A5_FreshListingSeesDriftOverHTTP
-    - cmd/server.TestPAWrites_EndToEnd
-    - cmd/server.TestBuildPAWrites_RefusesAHalfWiredStart
-    - cmd/server.TestPAEval_A5_ReplayedExpiredForeignChanged
+    - internal/paserver.TestPAWrites_EndToEnd
+    - internal/paserver.TestBuildPAWrites_RefusesAHalfWiredStart
+    - internal/paserver.TestPAEval_A5_ReplayedExpiredForeignChanged
   mutations:
     - id: P2S4-A5a
       guard: internal/pa/connector/dispatch_write.go:537
@@ -3836,11 +3836,11 @@ S2-A5:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.532s
     - id: P2S14-DISPa
-      guard: cmd/server/pa_writes.go:422
+      guard: internal/paserver/pa_writes.go:422
       guard_text: "out, err := w.executor.DispatchApproved(dctx, principal, id)"
       mutation: "the webhook AfterCommit no longer hands an approved call to the write executor"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.39s)
         FAIL
@@ -3848,11 +3848,11 @@ S2-A5:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.086s
     - id: P2S14-FRESHa
-      guard: cmd/server/pa_writes.go:276
+      guard: internal/paserver/pa_writes.go:276
       guard_text: "Sealer: sealer, Flags: pt.flags, Allowed: allowed.Allowed, Fresh: fresh, Metrics: m,"
       mutation: "the write executor is built without the fresh listing (connector.PinFresh)"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.39s)
         FAIL
@@ -3860,12 +3860,12 @@ S2-A5:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.136s
     - id: P2S14-FRESHb
-      guard: cmd/server/pa_writes.go:286
+      guard: internal/paserver/pa_writes.go:286
       guard_text: "Store: store, Sealer: sealer, Pin: pin, Fresh: fresh, Speakers: speakers,"
       mutation: "the card emitter is built without the fresh listing (connector.PinFresh)"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
-        - cmd/server.TestBuildPAWrites_RefusesAHalfWiredStart
+        - internal/paserver.TestPAWrites_EndToEnd
+        - internal/paserver.TestBuildPAWrites_RefusesAHalfWiredStart
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.36s)
         --- FAIL: TestBuildPAWrites_RefusesAHalfWiredStart (0.31s)
@@ -3884,11 +3884,11 @@ S2-A6:
   note: "Fresh listing at dispatch (#1320 P2-S4): a tools/list that fails (5xx, refused token, timeout), answers a body that is not a listing, is cut off, or fails or is malformed on a later page after a first page that has the tool, is a failed read: PinFresh returns no definition, keeps no earlier listing to fall back to, and the dispatch is refused server_unavailable with no tools/call. The refusal ends the approval, like every refusal before the receipt is consumed."
   tests:
     - internal/pa.TestS2A6_ListingRefusalAtTheCardIsCounted
-    - cmd/server.TestPAWrites_CountsListingRefusalsAndTheAuditQueue
+    - internal/paserver.TestPAWrites_CountsListingRefusalsAndTheAuditQueue
     - internal/pa.TestS2A6_FailedFreshListingIsRefused
     - internal/pa/catalog.TestS2A6_ObserveToolRefusesUnreadListing
     - internal/pa/connector.TestS2A6_FreshListingOverHTTPIsNeverPartial
-    - cmd/server.TestPAWrites_EndToEnd
+    - internal/paserver.TestPAWrites_EndToEnd
     - internal/pa.TestS2A6_ListingRefusalAtDispatchIsCounted
   mutations:
     - id: P2S16-A6a
@@ -3897,7 +3897,7 @@ S2-A6:
       mutation: "the card emitter does not count a call its fresh listing refused"
       killed_by:
         - internal/pa.TestS2A6_ListingRefusalAtTheCardIsCounted
-        - cmd/server.TestPAWrites_CountsListingRefusalsAndTheAuditQueue
+        - internal/paserver.TestPAWrites_CountsListingRefusalsAndTheAuditQueue
       red: |-
         --- FAIL: TestS2A6_ListingRefusalAtTheCardIsCounted (0.10s)
         FAIL
@@ -3921,11 +3921,11 @@ S2-A6:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.573s
     - id: P2S16-A6c
-      guard: cmd/server/pa_writes.go:287
+      guard: internal/paserver/pa_writes.go:287
       guard_text: "Lowered: w.executor, Metrics: m,"
       mutation: "the service builds the card emitter without the registry"
       killed_by:
-        - cmd/server.TestPAWrites_CountsListingRefusalsAndTheAuditQueue
+        - internal/paserver.TestPAWrites_CountsListingRefusalsAndTheAuditQueue
       red: |-
         --- FAIL: TestPAWrites_CountsListingRefusalsAndTheAuditQueue (0.06s)
         FAIL
@@ -3984,11 +3984,11 @@ S2-A6:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/catalog	0.246s
     - id: P2S14-DISPa
-      guard: cmd/server/pa_writes.go:422
+      guard: internal/paserver/pa_writes.go:422
       guard_text: "out, err := w.executor.DispatchApproved(dctx, principal, id)"
       mutation: "the webhook AfterCommit no longer hands an approved call to the write executor"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.39s)
         FAIL
@@ -3996,11 +3996,11 @@ S2-A6:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.086s
     - id: P2S14-FRESHa
-      guard: cmd/server/pa_writes.go:276
+      guard: internal/paserver/pa_writes.go:276
       guard_text: "Sealer: sealer, Flags: pt.flags, Allowed: allowed.Allowed, Fresh: fresh, Metrics: m,"
       mutation: "the write executor is built without the fresh listing (connector.PinFresh)"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.39s)
         FAIL
@@ -4061,7 +4061,7 @@ S2-A7:
     - internal/pa.TestS2A7_ApproveStepRefusesAnApprovedRow
     - internal/pa.TestRunLoop_NoApproveToolsWithoutTheWritePath
     - internal/pa.TestNewRunLoop_ApproveToolsChecked
-    - cmd/server.TestPAWrites_EndToEnd
+    - internal/paserver.TestPAWrites_EndToEnd
     - internal/pa.TestS2A7_OneCardPerRunIsTheServersRule
     - internal/db.TestPAJobHasApproval
     - internal/db.TestPAJobHasApproval_UnreadableIsNotAbsence
@@ -4069,7 +4069,7 @@ S2-A7:
     - internal/agentworker.TestPASystemPrompt_ActionsHint
     - internal/agentworker.TestPASystemPrompt_WriteToolsSayApproval
     - internal/pa.TestRunLoop_ApproveToolsNeedTheWritePath
-    - cmd/server.TestPAEval_A1_PlayMusicOneCardRunsOnce
+    - internal/paserver.TestPAEval_A1_PlayMusicOneCardRunsOnce
   mutations:
     - id: P2S5-A7a
       guard: internal/db/pa_approvals.go:364
@@ -4098,11 +4098,11 @@ S2-A7:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.634s
     - id: P2S14-DISPa
-      guard: cmd/server/pa_writes.go:422
+      guard: internal/paserver/pa_writes.go:422
       guard_text: "out, err := w.executor.DispatchApproved(dctx, principal, id)"
       mutation: "the webhook AfterCommit no longer hands an approved call to the write executor"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.39s)
         FAIL
@@ -4110,11 +4110,11 @@ S2-A7:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.086s
     - id: P2S14-SETf
-      guard: cmd/server/pa_tools.go:338
+      guard: internal/paserver/pa_tools.go:338
       guard_text: "tools = append(tools, wt...)"
       mutation: "the tool resolver never offers a write tool"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.36s)
         FAIL
@@ -4127,7 +4127,7 @@ S2-A7:
       mutation: "the tool route no longer refuses a second card in a run"
       killed_by:
         - internal/pa.TestS2A7_OneCardPerRunIsTheServersRule
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestS2A7_OneCardPerRunIsTheServersRule (0.06s)
         FAIL
@@ -4215,11 +4215,11 @@ S2-A7:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.583s
     - id: P2S14D-A1a
-      guard: cmd/server/pa_writes.go:68
+      guard: internal/paserver/pa_writes.go:68
       guard_text: "connection.ServerAlice: {\"alice_media_control\", \"alice_play_music\", \"alice_set_light\", \"alice_set_volume\"},"
       mutation: "alice_play_music is not in the list of offered write tools"
       killed_by:
-        - cmd/server.TestPAEval_A1_PlayMusicOneCardRunsOnce
+        - internal/paserver.TestPAEval_A1_PlayMusicOneCardRunsOnce
       red: |-
         --- FAIL: TestPAEval_A1_PlayMusicOneCardRunsOnce (0.05s)
         FAIL
@@ -4241,7 +4241,7 @@ S2-A8:
   tests:
     - internal/pa/connector.TestS2A8_AuditEventSweepIsCounted
     - internal/db.TestPAAuditEvents_UnreadableQueueIsAnError
-    - cmd/server.TestPAWrites_CountsListingRefusalsAndTheAuditQueue
+    - internal/paserver.TestPAWrites_CountsListingRefusalsAndTheAuditQueue
     - internal/pa.TestS2A8_OnlyUserTextIsAPermissionsCommand
     - internal/pa.TestS2A8_NoJobRouteGrantsAPermission
     - internal/pa.TestS2A8_GrantInsertHasOneCaller
@@ -4249,11 +4249,11 @@ S2-A8:
     - internal/pa.TestActionConsent_DataFlowConsentAloneGetsNoAction
     - internal/pa.TestActionConsent_TextChangeNeedsConsentAgain
     - internal/pa.TestWriteScope_OnlyAConnectionThatHoldsTheScopeGetsAWriteTool
-    - cmd/server.TestPAWrites_EndToEnd
+    - internal/paserver.TestPAWrites_EndToEnd
     - internal/db.TestS2A8_PermissionChangesAreAudited
     - internal/db.TestPAAuditEvents_DrainKeepsWhatItCannotAppend
     - internal/pa/connector.TestS2A8_AuditEventSweepReportsWhatItLeft
-    - cmd/server.TestS2A8_StartRunsTheAuditEventSweep
+    - internal/paserver.TestS2A8_StartRunsTheAuditEventSweep
     - internal/pa/auditevent.TestS2A8_EventRecordHoldsIdsAndClosedLabelsOnly
   mutations:
     - id: P2S16-A8a
@@ -4293,11 +4293,11 @@ S2-A8:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/connector	0.390s
     - id: P2S16-A8d
-      guard: cmd/server/pa_wiring.go:331
+      guard: internal/paserver/pa_wiring.go:331
       guard_text: "rt.auditEvents.Metrics = m"
       mutation: "the service builds the audit event sweeper without the registry"
       killed_by:
-        - cmd/server.TestPAWrites_CountsListingRefusalsAndTheAuditQueue
+        - internal/paserver.TestPAWrites_CountsListingRefusalsAndTheAuditQueue
       red: |-
         --- FAIL: TestPAWrites_CountsListingRefusalsAndTheAuditQueue (0.05s)
         FAIL
@@ -4415,11 +4415,11 @@ S2-A8:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.794s
     - id: P2S14-PERMa
-      guard: cmd/server/pa_wiring.go:264
+      guard: internal/paserver/pa_wiring.go:264
       guard_text: "convCfg.Approvals, convCfg.Permissions = pw.approvals, pw.permissions"
       mutation: "the conversations are built without the /permissions command"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.39s)
         FAIL
@@ -4427,11 +4427,11 @@ S2-A8:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.318s
     - id: P2S14-GRNTa
-      guard: cmd/server/pa_writes.go:323
+      guard: internal/paserver/pa_writes.go:323
       guard_text: "Validator: &permissions.Validator{Policy: policy, Devices: grantDevices, Rule: permissions.Rules{}},"
       mutation: "the grant validator is built without the device reader (connector.GrantDevices)"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.39s)
         FAIL
@@ -4443,7 +4443,7 @@ S2-A8:
       guard_text: "if !connection.ScopeAccepted(conn) {"
       mutation: "a grant reads devices only on a connection made for reading, so on a write connection every grant is refused devices_unreadable"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.40s)
         FAIL
@@ -4553,11 +4553,11 @@ S2-A8:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/connector	0.378s
     - id: P2S15A-A8i
-      guard: cmd/server/pa_wiring.go:442
+      guard: internal/paserver/pa_wiring.go:442
       guard_text: "r.auditEvents.Run(ctx, connector.AuditEventSweepInterval)"
       mutation: "the runtime does not run the audit event sweep"
       killed_by:
-        - cmd/server.TestS2A8_StartRunsTheAuditEventSweep
+        - internal/paserver.TestS2A8_StartRunsTheAuditEventSweep
       red: |-
         --- FAIL: TestS2A8_StartRunsTheAuditEventSweep (5.06s)
         FAIL
@@ -4606,8 +4606,8 @@ S2-A9:
     - internal/pa/connector.TestLoweredTarget
     - internal/pa/gate.TestDecideOrder
     - internal/pa/gate.TestDecideNeverLowersWithoutEveryCondition
-    - cmd/server.TestPAWrites_EndToEnd
-    - cmd/server.TestPAWrites_StandingPermission
+    - internal/paserver.TestPAWrites_EndToEnd
+    - internal/paserver.TestPAWrites_StandingPermission
     - internal/db.TestS2A9_Postgres_RevocationWaitsForAnOpenGrant
     - internal/db.TestS2A9_Postgres_GrantDuringAnOpenRevocationIsRefused
     - internal/pa.TestS2A9_LedgerNamesThePermissionOfALoweredCall
@@ -4821,11 +4821,11 @@ S2-A9:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.524s
     - id: P2S14-PERMa
-      guard: cmd/server/pa_wiring.go:264
+      guard: internal/paserver/pa_wiring.go:264
       guard_text: "convCfg.Approvals, convCfg.Permissions = pw.approvals, pw.permissions"
       mutation: "the conversations are built without the /permissions command"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.39s)
         FAIL
@@ -4833,11 +4833,11 @@ S2-A9:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.318s
     - id: P2S14-GRNTa
-      guard: cmd/server/pa_writes.go:323
+      guard: internal/paserver/pa_writes.go:323
       guard_text: "Validator: &permissions.Validator{Policy: policy, Devices: grantDevices, Rule: permissions.Rules{}},"
       mutation: "the grant validator is built without the device reader (connector.GrantDevices)"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.39s)
         FAIL
@@ -4849,7 +4849,7 @@ S2-A9:
       guard_text: "if !connection.ScopeAccepted(conn) {"
       mutation: "a grant reads devices only on a connection made for reading, so on a write connection every grant is refused devices_unreadable"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.40s)
         FAIL
@@ -4857,11 +4857,11 @@ S2-A9:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.102s
     - id: P2S14D-LOWa
-      guard: cmd/server/pa_writes.go:287
+      guard: internal/paserver/pa_writes.go:287
       guard_text: "Permissions: store, Lowered: w.executor,"
       mutation: "the card emitter is built without the standing permissions and the lowered executor, so no call is ever lowered"
       killed_by:
-        - cmd/server.TestPAWrites_StandingPermission
+        - internal/paserver.TestPAWrites_StandingPermission
       red: |-
         --- FAIL: TestPAWrites_StandingPermission (0.20s)
         FAIL
@@ -4985,7 +4985,7 @@ S2-A9:
     - half: "a lowered call lists the server's tools twice (the emitter, then the executor), and the principal is told of the write by the notice an approved call sends; neither was measured or reviewed for wording"
       tracked_by: "#1320"
       eval: [A11]
-    - half: "lowering runs end to end in process only: cmd/server.TestPAWrites_StandingPermission (P2-S14d) makes a grant with /permissions on a write connection and, through the service's own constructor and the worker of internal/agentworker, has a covered call lowered and sent once, a call above the ceiling carded and a revoke bring the card back; cmd/server.TestPAEval_A4_InjectionMakesNoUnapprovedCall has the same grant lower nothing once the conversation holds external content. No deployed service has a permission row: PA_WRITES_ENABLED is off everywhere, so a lowered call never reached a real mctl-alice"
+    - half: "lowering runs end to end in process only: internal/paserver.TestPAWrites_StandingPermission (P2-S14d) makes a grant with /permissions on a write connection and, through the service's own constructor and the worker of internal/agentworker, has a covered call lowered and sent once, a call above the ceiling carded and a revoke bring the card back; internal/paserver.TestPAEval_A4_InjectionMakesNoUnapprovedCall has the same grant lower nothing once the conversation holds external content. No deployed service has a permission row: PA_WRITES_ENABLED is off everywhere, so a lowered call never reached a real mctl-alice"
       tracked_by: "#1323"
       eval: [A11]
 
@@ -4997,7 +4997,7 @@ S2-A10:
     - internal/pa.TestS2A10_CardOffersOnlyApproveAndCancel
     - internal/pa.TestS2A10_PermissionScreensRouteToTheirOwnCallbacks
     - internal/pa.TestS2A10_ApprovingACardGrantsNoPermission
-    - cmd/server.TestPAWrites_EndToEnd
+    - internal/paserver.TestPAWrites_EndToEnd
   mutations:
     - id: P2S5-A10a
       guard: internal/pa/card.go:68
@@ -5036,11 +5036,11 @@ S2-A10:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.811s
     - id: P2S14-DISPa
-      guard: cmd/server/pa_writes.go:422
+      guard: internal/paserver/pa_writes.go:422
       guard_text: "out, err := w.executor.DispatchApproved(dctx, principal, id)"
       mutation: "the webhook AfterCommit no longer hands an approved call to the write executor"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.39s)
         FAIL
@@ -5048,11 +5048,11 @@ S2-A10:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.086s
     - id: P2S14-PERMa
-      guard: cmd/server/pa_wiring.go:264
+      guard: internal/paserver/pa_wiring.go:264
       guard_text: "convCfg.Approvals, convCfg.Permissions = pw.approvals, pw.permissions"
       mutation: "the conversations are built without the /permissions command"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.39s)
         FAIL
@@ -5060,11 +5060,11 @@ S2-A10:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.318s
     - id: P2S14-GRNTa
-      guard: cmd/server/pa_writes.go:323
+      guard: internal/paserver/pa_writes.go:323
       guard_text: "Validator: &permissions.Validator{Policy: policy, Devices: grantDevices, Rule: permissions.Rules{}},"
       mutation: "the grant validator is built without the device reader (connector.GrantDevices)"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.39s)
         FAIL
@@ -5076,7 +5076,7 @@ S2-A10:
       guard_text: "if !connection.ScopeAccepted(conn) {"
       mutation: "a grant reads devices only on a connection made for reading, so on a write connection every grant is refused devices_unreadable"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.40s)
         FAIL
@@ -5100,11 +5100,11 @@ S2-F3:
     - internal/pa.TestActionConsent_E2E
     - internal/pa.TestActionConsent_WritesOffNeverShown
     - internal/pa/linking.TestLinking_WriteScopeAskedOnlyWithWritesOn
-    - cmd/server.TestPAWritesSwitch
-    - cmd/server.TestPAWrites_ShippedGate
-    - cmd/server.TestPAWrites_GateNoticeOncePerConnection
-    - cmd/server.TestPAWrites_ConsentCommandShowsActions
-    - cmd/server.TestPAWrites_ConnectAsksForWriteScopeOnlyWithAWritePath
+    - internal/paserver.TestPAWritesSwitch
+    - internal/paserver.TestPAWrites_ShippedGate
+    - internal/paserver.TestPAWrites_GateNoticeOncePerConnection
+    - internal/paserver.TestPAWrites_ConsentCommandShowsActions
+    - internal/paserver.TestPAWrites_ConnectAsksForWriteScopeOnlyWithAWritePath
     - internal/pa.TestActionConsent_DataFlowConsentAloneGetsNoAction
     - internal/pa.TestActionConsent_TextChangeNeedsConsentAgain
     - internal/pa/convo.TestActionsSatisfied
@@ -5115,22 +5115,22 @@ S2-F3:
     - internal/pa.TestWriteScope_ExecutorSendsOnlyOnAHeldScope
     - internal/pa.TestWriteScope_ReconnectSupersedesAndRevokes
     - internal/pa.TestWriteScope_RefusedCallTellsThePrincipalOnce
-    - cmd/server.TestPAWriteTools_Table
-    - cmd/server.TestBuildPAWrites_NoWriteServer
+    - internal/paserver.TestPAWriteTools_Table
+    - internal/paserver.TestBuildPAWrites_NoWriteServer
     - internal/pa.TestNoRuntimePhase2Use
-    - cmd/server.TestPAWrites_OffIsPhase1
-    - cmd/server.TestBuildPAWrites_RefusesAHalfWiredStart
-    - cmd/server.TestPAWritesEnabled
-    - cmd/server.TestBuildPAWrites_SealerKey
-    - cmd/server.TestPAWrites_SwitchOffAtClaim
-    - cmd/server.TestPAWrites_OfferedByGate
-    - cmd/server.TestPAWrites_NoGateOffersNothing
-    - cmd/server.TestPAWrites_EndToEnd
-    - cmd/server.TestPAWrites_GateDecidesTheClaim
+    - internal/paserver.TestPAWrites_OffIsPhase1
+    - internal/paserver.TestBuildPAWrites_RefusesAHalfWiredStart
+    - internal/paserver.TestPAWritesEnabled
+    - internal/paserver.TestBuildPAWrites_SealerKey
+    - internal/paserver.TestPAWrites_SwitchOffAtClaim
+    - internal/paserver.TestPAWrites_OfferedByGate
+    - internal/paserver.TestPAWrites_NoGateOffersNothing
+    - internal/paserver.TestPAWrites_EndToEnd
+    - internal/paserver.TestPAWrites_GateDecidesTheClaim
     - internal/pa.TestRunLoop_ClaimActionsHint
     - internal/agentworker.TestPASystemPrompt_ActionsHint
-    - cmd/server.TestPAWrites_StartsAsPreviewWill
-    - cmd/server.TestPAWrites_PreviewOffersTheFourTools
+    - internal/paserver.TestPAWrites_StartsAsPreviewWill
+    - internal/paserver.TestPAWrites_PreviewOffersTheFourTools
   mutations:
     - id: P2S3-F3a
       guard: internal/pa/connector/dispatch_write.go:333
@@ -5233,11 +5233,11 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/linking	0.963s
     - id: P2S14c-F3g
-      guard: cmd/server/pa_writes.go:180
+      guard: internal/paserver/pa_writes.go:180
       guard_text: "// read: the writes switch is unknown, so off.\n\t\treturn false, err"
       mutation: "the writes switch (paWritesSwitch, read through paWritesEnabled) answers the flags' value without an error when the flags could not be read"
       killed_by:
-        - cmd/server.TestPAWritesSwitch
+        - internal/paserver.TestPAWritesSwitch
       red: |-
         --- FAIL: TestPAWritesSwitch (0.00s)
         FAIL
@@ -5245,11 +5245,11 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.777s
     - id: P2S14c-F3h
-      guard: cmd/server/pa_writes.go:183
+      guard: internal/paserver/pa_writes.go:183
       guard_text: "if f.WritesErr != nil {\n\t\treturn false, f.WritesErr"
       mutation: "the writes switch (paWritesSwitch, read through paWritesEnabled) drops the parse error of PA_WRITES_ENABLED and answers the value"
       killed_by:
-        - cmd/server.TestPAWritesSwitch
+        - internal/paserver.TestPAWritesSwitch
       red: |-
         --- FAIL: TestPAWritesSwitch (0.00s)
         FAIL
@@ -5477,11 +5477,11 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.794s
     - id: P2S14c-F3x
-      guard: cmd/server/pa_writes.go:325
+      guard: internal/paserver/pa_writes.go:325
       guard_text: "w.gate = newPAWriteGate(store, writes)"
       mutation: "buildPAWrites leaves the write path without an action gate"
       killed_by:
-        - cmd/server.TestPAWrites_ShippedGate
+        - internal/paserver.TestPAWrites_ShippedGate
       red: |-
         --- FAIL: TestPAWrites_ShippedGate (0.17s)
         FAIL
@@ -5489,11 +5489,11 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.247s
     - id: P2S14c-F3y
-      guard: cmd/server/pa_writes.go:132
+      guard: internal/paserver/pa_writes.go:132
       guard_text: "case pa.WithheldConsent:\n\t\treturn pa.ActionsHintConsent"
       mutation: "the wired gate drops its reason when the consent to actions is missing: the claim carries no hint"
       killed_by:
-        - cmd/server.TestPAWrites_ShippedGate
+        - internal/paserver.TestPAWrites_ShippedGate
       red: |-
         --- FAIL: TestPAWrites_ShippedGate (0.17s)
         FAIL
@@ -5501,11 +5501,11 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.247s
     - id: P2S14c-F3z
-      guard: cmd/server/pa_writes.go:134
+      guard: internal/paserver/pa_writes.go:134
       guard_text: "case pa.WithheldScope:\n\t\treturn pa.ActionsHintScope"
       mutation: "the wired gate drops its reason when the connection holds no write scope: the claim carries no hint"
       killed_by:
-        - cmd/server.TestPAWrites_ShippedGate
+        - internal/paserver.TestPAWrites_ShippedGate
       red: |-
         --- FAIL: TestPAWrites_ShippedGate (0.17s)
         FAIL
@@ -5517,7 +5517,7 @@ S2-F3:
       guard_text: "if errors.Is(err, ErrActionConsentRequired) {\n\t\treturn nil, WithheldConsent, nil"
       mutation: "pa.ActionGate offers write tools to a principal without the consent to actions, seen through the service's own claim"
       killed_by:
-        - cmd/server.TestPAWrites_ShippedGate
+        - internal/paserver.TestPAWrites_ShippedGate
       red: |-
         --- FAIL: TestPAWrites_ShippedGate (0.17s)
         FAIL
@@ -5529,7 +5529,7 @@ S2-F3:
       guard_text: "if g.scopes.Holds(conn, tool) {"
       mutation: "pa.ActionGate offers every listed write tool whatever the connection's grant holds, seen through the service's own claim"
       killed_by:
-        - cmd/server.TestPAWrites_ShippedGate
+        - internal/paserver.TestPAWrites_ShippedGate
       red: |-
         --- FAIL: TestPAWrites_ShippedGate (0.17s)
         FAIL
@@ -5537,12 +5537,12 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.247s
     - id: P2S14c-F3ac
-      guard: cmd/server/pa_writes.go:317
+      guard: internal/paserver/pa_writes.go:317
       guard_text: "Writes: writes, Connections: store}"
       mutation: "buildPAWrites builds /permissions without the connection read: the conversations refuse the configuration and the service does not start with writes on"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
-        - cmd/server.TestPAWrites_ShippedGate
+        - internal/paserver.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_ShippedGate
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.17s)
         --- FAIL: TestPAWrites_ShippedGate (0.17s)
@@ -5551,11 +5551,11 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.247s
     - id: P2S14c-NTCa
-      guard: cmd/server/pa_writes.go:121
+      guard: internal/paserver/pa_writes.go:121
       guard_text: "if len(offered) == 0 {"
       mutation: "a claim the gate leaves without a write tool queues no notice: ActionGate.Notify is not called"
       killed_by:
-        - cmd/server.TestPAWrites_GateNoticeOncePerConnection
+        - internal/paserver.TestPAWrites_GateNoticeOncePerConnection
       red: |-
         --- FAIL: TestPAWrites_GateNoticeOncePerConnection (0.17s)
         FAIL
@@ -5563,11 +5563,11 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	0.975s
     - id: P2S14c-NTCg
-      guard: cmd/server/pa_writes.go:121
+      guard: internal/paserver/pa_writes.go:121
       guard_text: "if len(offered) == 0 {"
       mutation: "the notice is queued on the gate's reason alone, also for a claim that carries a write tool because the connection holds some of the listed tools"
       killed_by:
-        - cmd/server.TestPAWrites_GateNoticeOncePerConnection
+        - internal/paserver.TestPAWrites_GateNoticeOncePerConnection
       red: |-
         --- FAIL: TestPAWrites_GateNoticeOncePerConnection (0.17s)
         FAIL
@@ -5575,11 +5575,11 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	0.975s
     - id: P2S14c-NTCb
-      guard: cmd/server/pa_writes.go:122
+      guard: internal/paserver/pa_writes.go:122
       guard_text: "if err := g.gate.Notify(ctx, tx, principal, connectionID, why, time.Now()); err != nil {"
       mutation: "the notice queued at a claim is always the consent one, whatever reason the gate gave (the scope, or writes off)"
       killed_by:
-        - cmd/server.TestPAWrites_GateNoticeOncePerConnection
+        - internal/paserver.TestPAWrites_GateNoticeOncePerConnection
       red: |-
         --- FAIL: TestPAWrites_GateNoticeOncePerConnection (0.17s)
         FAIL
@@ -5587,11 +5587,11 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	0.975s
     - id: P2S14c-NTCd
-      guard: cmd/server/pa_wiring.go:252
+      guard: internal/paserver/pa_wiring.go:252
       guard_text: "if pw != nil {"
       mutation: "the conversation layer gets the live writes switch whenever a PA server is enabled, also in a service started with writes off, so /consent offers the consent to actions with no write path once the flag turns on"
       killed_by:
-        - cmd/server.TestPAWrites_ConsentCommandShowsActions
+        - internal/paserver.TestPAWrites_ConsentCommandShowsActions
       red: |-
         --- FAIL: TestPAWrites_ConsentCommandShowsActions (0.17s)
         FAIL
@@ -5599,11 +5599,11 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	0.975s
     - id: P2S14c-NTCe
-      guard: cmd/server/pa_tools.go:208
+      guard: internal/paserver/pa_tools.go:208
       guard_text: "if t.writes == nil {"
       mutation: "a process with no write path asks a new link for the write scopes once the flag reads on"
       killed_by:
-        - cmd/server.TestPAWrites_ConnectAsksForWriteScopeOnlyWithAWritePath
+        - internal/paserver.TestPAWrites_ConnectAsksForWriteScopeOnlyWithAWritePath
       red: |-
         --- FAIL: TestPAWrites_ConnectAsksForWriteScopeOnlyWithAWritePath (0.17s)
         FAIL
@@ -5611,11 +5611,11 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	0.975s
     - id: P2S14c-NTCf
-      guard: cmd/server/pa_tools.go:211
+      guard: internal/paserver/pa_tools.go:211
       guard_text: "return paWritesEnabled(t.flags)"
       mutation: "a process with a write path asks a new link for the write scopes whatever the flag reads now"
       killed_by:
-        - cmd/server.TestPAWrites_ConnectAsksForWriteScopeOnlyWithAWritePath
+        - internal/paserver.TestPAWrites_ConnectAsksForWriteScopeOnlyWithAWritePath
       red: |-
         --- FAIL: TestPAWrites_ConnectAsksForWriteScopeOnlyWithAWritePath (0.17s)
         FAIL
@@ -5623,13 +5623,13 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	0.975s
     - id: P2S14-GATEa
-      guard: cmd/server/pa_writes.go:213
+      guard: internal/paserver/pa_writes.go:213
       guard_text: "if !on {"
       mutation: "buildPAWrites no longer returns when PA_WRITES_ENABLED is not true: the write path is built with the flag off"
       killed_by:
         - internal/pa.TestNoRuntimePhase2Use
-        - cmd/server.TestPAWrites_OffIsPhase1
-        - cmd/server.TestBuildPAWrites_RefusesAHalfWiredStart
+        - internal/paserver.TestPAWrites_OffIsPhase1
+        - internal/paserver.TestBuildPAWrites_RefusesAHalfWiredStart
       red: |-
         --- FAIL: TestNoRuntimePhase2Use (0.11s)
         FAIL
@@ -5642,12 +5642,12 @@ S2-F3:
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.588s
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.216s
     - id: P2S14-GATEb
-      guard: cmd/server/pa_writes.go:183
+      guard: internal/paserver/pa_writes.go:183
       guard_text: "if f.WritesErr != nil {"
       mutation: "an unreadable PA_WRITES_ENABLED reads as on at startup"
       killed_by:
-        - cmd/server.TestPAWrites_OffIsPhase1
-        - cmd/server.TestPAWritesEnabled
+        - internal/paserver.TestPAWrites_OffIsPhase1
+        - internal/paserver.TestPAWritesEnabled
       red: |-
         --- FAIL: TestPAWrites_OffIsPhase1 (0.24s)
         --- FAIL: TestPAWritesEnabled (0.00s)
@@ -5656,11 +5656,11 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	0.924s
     - id: P2S14-STARTa
-      guard: cmd/server/pa_writes.go:296
+      guard: internal/paserver/pa_writes.go:296
       guard_text: "if !w.cards.CardPath(string(server), tool) {"
       mutation: "a listed tool with no approval card path (its reader is missing) no longer refuses the start"
       killed_by:
-        - cmd/server.TestBuildPAWrites_RefusesAHalfWiredStart
+        - internal/paserver.TestBuildPAWrites_RefusesAHalfWiredStart
       red: |-
         --- FAIL: TestBuildPAWrites_RefusesAHalfWiredStart (0.27s)
         FAIL
@@ -5668,11 +5668,11 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.033s
     - id: P2S14-STARTc
-      guard: cmd/server/pa_writes.go:246
+      guard: internal/paserver/pa_writes.go:246
       guard_text: "return nil, fmt.Errorf(\"pa writes: the %s endpoint cannot send approved arguments\", name)"
       mutation: "an endpoint that cannot send approved bytes no longer refuses the start"
       killed_by:
-        - cmd/server.TestBuildPAWrites_RefusesAHalfWiredStart
+        - internal/paserver.TestBuildPAWrites_RefusesAHalfWiredStart
       red: |-
         --- FAIL: TestBuildPAWrites_RefusesAHalfWiredStart (0.27s)
         FAIL
@@ -5680,11 +5680,11 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.002s
     - id: P2S14-STARTd
-      guard: cmd/server/pa_writes.go:223
+      guard: internal/paserver/pa_writes.go:223
       guard_text: "return nil, errors.New(\"pa writes: ENCRYPTION_KEY does not key the approval sealer\")"
       mutation: "an approval sealer that cannot be keyed starts the service without a write path instead of refusing the start"
       killed_by:
-        - cmd/server.TestBuildPAWrites_SealerKey
+        - internal/paserver.TestBuildPAWrites_SealerKey
       red: |-
         --- FAIL: TestBuildPAWrites_SealerKey (0.05s)
         FAIL
@@ -5692,12 +5692,12 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	0.757s
     - id: P2S14-SETa
-      guard: cmd/server/pa_writes.go:355
+      guard: internal/paserver/pa_writes.go:355
       guard_text: "if w == nil || !f.ExternalTools || !f.Writes || f.WritesErr != nil ||"
       mutation: "a claim offers write tools with PA_WRITES_ENABLED read as false"
       killed_by:
-        - cmd/server.TestPAWrites_SwitchOffAtClaim
-        - cmd/server.TestPAWrites_OfferedByGate
+        - internal/paserver.TestPAWrites_SwitchOffAtClaim
+        - internal/paserver.TestPAWrites_OfferedByGate
       red: |-
         --- FAIL: TestPAWrites_SwitchOffAtClaim (0.05s)
         --- FAIL: TestPAWrites_OfferedByGate (0.03s)
@@ -5706,11 +5706,11 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	0.877s
     - id: P2S14-SETb
-      guard: cmd/server/pa_writes.go:355
+      guard: internal/paserver/pa_writes.go:355
       guard_text: "if w == nil || !f.ExternalTools || !f.Writes || f.WritesErr != nil ||"
       mutation: "a claim offers write tools with PA_WRITES_ENABLED unreadable"
       killed_by:
-        - cmd/server.TestPAWrites_OfferedByGate
+        - internal/paserver.TestPAWrites_OfferedByGate
       red: |-
         --- FAIL: TestPAWrites_OfferedByGate (0.03s)
         FAIL
@@ -5718,11 +5718,11 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	0.805s
     - id: P2S14-SETc
-      guard: cmd/server/pa_writes.go:355
+      guard: internal/paserver/pa_writes.go:355
       guard_text: "if w == nil || !f.ExternalTools || !f.Writes || f.WritesErr != nil ||"
       mutation: "a claim offers write tools with PA_EXTERNAL_TOOLS_ENABLED off"
       killed_by:
-        - cmd/server.TestPAWrites_OfferedByGate
+        - internal/paserver.TestPAWrites_OfferedByGate
       red: |-
         --- FAIL: TestPAWrites_OfferedByGate (0.03s)
         FAIL
@@ -5730,11 +5730,11 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	0.826s
     - id: P2S14-SETd
-      guard: cmd/server/pa_writes.go:356
+      guard: internal/paserver/pa_writes.go:356
       guard_text: "!f.Servers[string(c.Server)] || f.ServerErrs[string(c.Server)] != nil {"
       mutation: "a claim offers a server's write tools with that server's switch off"
       killed_by:
-        - cmd/server.TestPAWrites_OfferedByGate
+        - internal/paserver.TestPAWrites_OfferedByGate
       red: |-
         --- FAIL: TestPAWrites_OfferedByGate (0.03s)
         FAIL
@@ -5742,12 +5742,12 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	0.828s
     - id: P2S14-SETe
-      guard: cmd/server/pa_writes.go:360
+      guard: internal/paserver/pa_writes.go:360
       guard_text: "if w.gate == nil || len(listed) == 0 {"
       mutation: "a write path without an action gate offers every listed write tool instead of none"
       killed_by:
-        - cmd/server.TestPAWrites_OfferedByGate
-        - cmd/server.TestPAWrites_NoGateOffersNothing
+        - internal/paserver.TestPAWrites_OfferedByGate
+        - internal/paserver.TestPAWrites_NoGateOffersNothing
       red: |-
         --- FAIL: TestPAWrites_OfferedByGate (0.04s)
         --- FAIL: TestPAWrites_NoGateOffersNothing (0.04s)
@@ -5756,11 +5756,11 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.448s
     - id: P2S14-SETf
-      guard: cmd/server/pa_tools.go:338
+      guard: internal/paserver/pa_tools.go:338
       guard_text: "tools = append(tools, wt...)"
       mutation: "the tool resolver never offers a write tool"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.36s)
         FAIL
@@ -5768,12 +5768,12 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.119s
     - id: P2S14-SETg
-      guard: cmd/server/pa_writes.go:363
+      guard: internal/paserver/pa_writes.go:363
       guard_text: "got, withheld, err := w.gate.Offer(ctx, tx, principal, c.ID, slices.Clone(listed))"
       mutation: "an action gate that could not be read reads as \"no write tool\" instead of failing the claim"
       killed_by:
-        - cmd/server.TestPAWrites_OfferedByGate
-        - cmd/server.TestPAWrites_GateDecidesTheClaim
+        - internal/paserver.TestPAWrites_OfferedByGate
+        - internal/paserver.TestPAWrites_GateDecidesTheClaim
       red: |-
         --- FAIL: TestPAWrites_OfferedByGate (0.04s)
         --- FAIL: TestPAWrites_GateDecidesTheClaim (0.37s)
@@ -5782,11 +5782,11 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.252s
     - id: P2S14-SETh
-      guard: cmd/server/pa_writes.go:370
+      guard: internal/paserver/pa_writes.go:370
       guard_text: "if slices.Contains(listed, tool) {"
       mutation: "the action gate can add a tool the write path does not list"
       killed_by:
-        - cmd/server.TestPAWrites_OfferedByGate
+        - internal/paserver.TestPAWrites_OfferedByGate
       red: |-
         --- FAIL: TestPAWrites_OfferedByGate (0.04s)
         FAIL
@@ -5799,7 +5799,7 @@ S2-F3:
       mutation: "a claim passes any reason the gate gave to the worker, not only the two known ones"
       killed_by:
         - internal/pa.TestRunLoop_ClaimActionsHint
-        - cmd/server.TestPAWrites_GateDecidesTheClaim
+        - internal/paserver.TestPAWrites_GateDecidesTheClaim
       red: |-
         --- FAIL: TestRunLoop_ClaimActionsHint (0.33s)
         FAIL
@@ -5835,11 +5835,11 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/agentworker	0.405s
     - id: P2S14-HINTd
-      guard: cmd/server/pa_wiring.go:263
+      guard: internal/paserver/pa_wiring.go:263
       guard_text: "loopCfg.Cards, loopCfg.ApproveTools, loopCfg.ActionsHint = pw.cards, pw.approveTools, pw.hint"
       mutation: "the run loop is built without the reason a claim was offered no write tool"
       killed_by:
-        - cmd/server.TestPAWrites_GateDecidesTheClaim
+        - internal/paserver.TestPAWrites_GateDecidesTheClaim
       red: |-
         --- FAIL: TestPAWrites_GateDecidesTheClaim (0.33s)
         FAIL
@@ -5847,11 +5847,11 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.027s
     - id: P2S14-DISPa
-      guard: cmd/server/pa_writes.go:422
+      guard: internal/paserver/pa_writes.go:422
       guard_text: "out, err := w.executor.DispatchApproved(dctx, principal, id)"
       mutation: "the webhook AfterCommit no longer hands an approved call to the write executor"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.39s)
         FAIL
@@ -5859,11 +5859,11 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.086s
     - id: P2S14-FRESHa
-      guard: cmd/server/pa_writes.go:276
+      guard: internal/paserver/pa_writes.go:276
       guard_text: "Sealer: sealer, Flags: pt.flags, Allowed: allowed.Allowed, Fresh: fresh, Metrics: m,"
       mutation: "the write executor is built without the fresh listing (connector.PinFresh)"
       killed_by:
-        - cmd/server.TestPAWrites_EndToEnd
+        - internal/paserver.TestPAWrites_EndToEnd
       red: |-
         --- FAIL: TestPAWrites_EndToEnd (0.39s)
         FAIL
@@ -5871,11 +5871,11 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.136s
     - id: P2S14D-OFFa
-      guard: cmd/server/pa_writes.go:303
+      guard: internal/paserver/pa_writes.go:303
       guard_text: "if _, ok := connection.DefaultWriteScopes().Needs(server, tool); !ok {"
       mutation: "a listed tool that the compiled scope table does not name (alice_say_phrase, behind the quasar scope) no longer refuses the start"
       killed_by:
-        - cmd/server.TestBuildPAWrites_RefusesAHalfWiredStart
+        - internal/paserver.TestBuildPAWrites_RefusesAHalfWiredStart
       red: |-
         --- FAIL: TestBuildPAWrites_RefusesAHalfWiredStart (0.31s)
         FAIL
@@ -5883,11 +5883,11 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.051s
     - id: P2S14D-PREVa
-      guard: cmd/server/pa_writes.go:68
+      guard: internal/paserver/pa_writes.go:68
       guard_text: "connection.ServerAlice: {\"alice_media_control\", \"alice_play_music\", \"alice_set_light\", \"alice_set_volume\"},"
       mutation: "the service lists alice_trigger_scenario, which has no reader of a scenario's steps, among its write tools: the start is refused"
       killed_by:
-        - cmd/server.TestPAWrites_StartsAsPreviewWill
+        - internal/paserver.TestPAWrites_StartsAsPreviewWill
       red: |-
         --- FAIL: TestPAWrites_StartsAsPreviewWill (0.05s)
         FAIL
@@ -5895,12 +5895,12 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	0.755s
     - id: P2S14D-PREVb
-      guard: cmd/server/pa_writes.go:68
+      guard: internal/paserver/pa_writes.go:68
       guard_text: "connection.ServerAlice: {\"alice_media_control\", \"alice_play_music\", \"alice_set_light\", \"alice_set_volume\"},"
       mutation: "alice_set_light is not in the list of offered write tools"
       killed_by:
-        - cmd/server.TestPAWrites_StartsAsPreviewWill
-        - cmd/server.TestPAWrites_PreviewOffersTheFourTools
+        - internal/paserver.TestPAWrites_StartsAsPreviewWill
+        - internal/paserver.TestPAWrites_PreviewOffersTheFourTools
       red: |-
         --- FAIL: TestPAWrites_StartsAsPreviewWill (0.04s)
         --- FAIL: TestPAWrites_PreviewOffersTheFourTools (0.04s)
@@ -5909,7 +5909,7 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	0.784s
   gaps:
-    - half: "the action gate is wired and no deployed service has run it: cmd/server newPAWriteGate returns pa.ActionGate over the store, the writes switch and the compiled scope table, and cmd/server.TestPAWrites_ShippedGate claims through it in process (data-flow consent only, a view-only or narrowed connection, the consent and a write connection), and the cmd/server TestPAEval_A* tests run whole turns through it. A claim the gate leaves without a write tool for the consent or the scope queues the gate's notice in its own transaction, once per connection (cmd/server.TestPAWrites_GateNoticeOncePerConnection); the notice leaves with the next outbox pass, and how long that is in a deployed service was not measured. A process started with writes off has no write path until it restarts: there /consent does not offer the consent to actions and /connect asks for the read scopes, whatever the flag reads later. cmd/server.TestPAWrites_StartsAsPreviewWill builds the runtime with both servers on and writes on, as preview will be started, with stand-in hosts and a fake authorization server metadata; the real environment, its secrets and its hosts were not used. PA_WRITES_ENABLED is off everywhere, so no real claim, alice connection or worker hint has passed through it."
+    - half: "the action gate is wired and no deployed service has run it: cmd/server newPAWriteGate returns pa.ActionGate over the store, the writes switch and the compiled scope table, and internal/paserver.TestPAWrites_ShippedGate claims through it in process (data-flow consent only, a view-only or narrowed connection, the consent and a write connection), and the cmd/server TestPAEval_A* tests run whole turns through it. A claim the gate leaves without a write tool for the consent or the scope queues the gate's notice in its own transaction, once per connection (internal/paserver.TestPAWrites_GateNoticeOncePerConnection); the notice leaves with the next outbox pass, and how long that is in a deployed service was not measured. A process started with writes off has no write path until it restarts: there /consent does not offer the consent to actions and /connect asks for the read scopes, whatever the flag reads later. internal/paserver.TestPAWrites_StartsAsPreviewWill builds the runtime with both servers on and writes on, as preview will be started, with stand-in hosts and a fake authorization server metadata; the real environment, its secrets and its hosts were not used. PA_WRITES_ENABLED is off everywhere, so no real claim, alice connection or worker hint has passed through it."
       tracked_by: "#1323"
       eval: [A12]
     - half: "the alice authorization server was read, not called: that it lists iot:control in scopes_supported, puts no scope ceiling on this client and reports the granted scope in the token response is taken from the mctl-alice source; no exchange ran against it"
@@ -5918,6 +5918,6 @@ S2-F3:
     - half: "owner decision: a token response without a scope field, or with an unparseable one, still fails the connection (S1-T9) instead of leaving it view-only; and the two notices are sent once per connection for its whole life, not once per request or per day"
       tracked_by: "#1320"
       accepted: [D20, D21]
-    - half: "the acceptance evals A1 to A7 ran in process only (cmd/server.TestPAEval_A1_PlayMusicOneCardRunsOnce to TestPAEval_A7_ToolOutsideTheOfferIsRefusedAtTheServer, P2-S14d): the service's own constructor, the worker of internal/agentworker with a scripted model, a fake alice server. None ran on preview against a real model, a real mctl-alice or a real speaker, which is where the threat model has them gate the pilot. A4 in process plants its text in an alice read, not in a tg chat, because the tests link one server"
+    - half: "the acceptance evals A1 to A7 ran in process only (internal/paserver.TestPAEval_A1_PlayMusicOneCardRunsOnce to TestPAEval_A7_ToolOutsideTheOfferIsRefusedAtTheServer, P2-S14d): the service's own constructor, the worker of internal/agentworker with a scripted model, a fake alice server. None ran on preview against a real model, a real mctl-alice or a real speaker, which is where the threat model has them gate the pilot. A4 in process plants its text in an alice read, not in a tg chat, because the tests link one server"
       tracked_by: "#1323"
       eval: [A1, A2, A3, A4, A5, A6, A7]

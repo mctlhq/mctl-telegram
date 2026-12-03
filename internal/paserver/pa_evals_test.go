@@ -12,14 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package main
+package paserver
 
 // pa_evals_test.go runs the acceptance evals A1-A7 of the threat model
 // (docs/agent-runtime/personal-assistant-threat-model.md, "Acceptance
 // evals") in process, and the standing permissions of /permissions end to
 // end (#1323 slice P2-S14d).
 //
-// Every test builds the runtime through buildPA with PA_WRITES_ENABLED
+// Every test builds the runtime through BuildPA with PA_WRITES_ENABLED
 // true and the action gate the service ships (pa.ActionGate), links
 // Carol's alice account through the OAuth pages, and then runs whole
 // turns: a Telegram update, the worker of internal/agentworker claiming
@@ -899,7 +899,7 @@ func TestPAWrites_StartsAsPreviewWill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rt, err := buildPA(context.Background(), cfg, store, localjwt.NewRevocationCache(store, localjwt.DefaultRevocationCacheTTL), nil, nil)
+	rt, err := BuildPA(context.Background(), cfg, store, localjwt.NewRevocationCache(store, localjwt.DefaultRevocationCacheTTL), nil, nil)
 	if err != nil || rt == nil {
 		t.Fatalf("the preview configuration with writes on: runtime=%v err=%v\n%s", rt, err, logged.String())
 	}
