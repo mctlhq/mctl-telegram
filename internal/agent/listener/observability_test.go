@@ -175,3 +175,65 @@ func TestReconcile_DisabledProfileForgetsItsSkipReason(t *testing.T) {
 		t.Fatalf("warn count after off and on = %d, want 2\n%s", got, logs.String())
 	}
 }
+
+// A message in a conversation the owner took over is ingested, its job is
+// marked ignored at once, and the sender gets no answer. That used to leave no
+// trace at all; it must now say which conversation and which state.
+func TestOnMessage_IngestOutcomeIsLogged(t *testing.T) {
+	ctx := context.Background()
+	l, store, acct := newTestListener(t, nil)
+	if !l.SetAccountProfile(acct.userID, acct.tgID, "") {
+		t.Fatal("set account profile")
+	}
+	live, _ := l.get(acct.userID)
+	entities := ents(&tg.User{ID: recruit, Username: "anna_hr", FirstName: "Anna"})
+	send := func(id int, text string) string {
+		t.Helper()
+		logs := captureLogs(t)
+		msg := &tg.Message{ID: id, PeerID: &tg.PeerUser{UserID: recruit}, Message: text}
+		if err := l.onMessage(ctx, live, entities, msg, false); err != nil {
+			t.Fatalf("onMessage: %v", err)
+		}
+		return logs.String()
+	}
+
+	// Active conversation: queued, and nothing is reported as ignored.
+	out := send(50, "SECRET-BODY-3")
+	if !strings.Contains(out, "agent listener: job queued") {
+		t.Fatalf("queued job not reported\n%s", out)
+	}
+	if strings.Contains(out, "conversation is not active") {
+		t.Fatalf("active conversation reported as inactive\n%s", out)
+	}
+
+	// The same message delivered again is a no-op and says so.
+	if out := send(50, "SECRET-BODY-3"); !strings.Contains(out, "already ingested") {
+		t.Fatalf("redelivery not reported\n%s", out)
+	}
+
+	// The owner takes the conversation over: the next message is ignored, and
+	// the log names the state.
+	conv, err := store.GetConversationByPeer(ctx, acct.userID, recruit)
+	if err != nil {
+		t.Fatalf("get conversation: %v", err)
+	}
+	if err := store.SetConversationState(ctx, acct.userID, conv.ID, db.ConversationTakenOver); err != nil {
+		t.Fatalf("set state: %v", err)
+	}
+	out = send(51, "SECRET-BODY-4")
+	if !strings.Contains(out, "job ignored, conversation is not active") || !strings.Contains(out, "state=taken_over") {
+		t.Fatalf("ignored job not explained\n%s", out)
+	}
+	if strings.Contains(out, "SECRET-BODY") {
+		t.Fatalf("log carries the message body\n%s", out)
+	}
+	var status string
+	if err := store.DB.QueryRowContext(ctx,
+		`SELECT status FROM agent_jobs WHERE user_id = $1 ORDER BY id DESC LIMIT 1`, acct.userID,
+	).Scan(&status); err != nil {
+		t.Fatalf("job status: %v", err)
+	}
+	if status != db.JobIgnored {
+		t.Fatalf("job status = %q, want %q: the log must describe what the store really did", status, db.JobIgnored)
+	}
+}

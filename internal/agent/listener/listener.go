@@ -395,6 +395,23 @@ func (l *Listener) onMessage(ctx context.Context, acct *account, ents tg.Entitie
 	return nil
 }
 
+// logIngest says what became of an ingested message. A job whose conversation
+// is not active (the owner replied in the thread, or paused it) is created and
+// at once marked ignored by Queue.Ingest, so the sender gets no answer and
+// nothing else records why; that case is logged at Info. The state is the one
+// read just before the ingest, which is what the ingest transaction sees unless
+// the owner changed it in between. No message text is logged.
+func (l *Listener) logIngest(userID int64, conv *db.Conversation, jobID int64, enqueued bool) {
+	switch {
+	case !enqueued:
+		slog.Debug("agent listener: event already ingested, nothing queued", "user_id", userID, "conversation_id", conv.ID)
+	case conv.State != db.ConversationActive:
+		slog.Info("agent listener: job ignored, conversation is not active", "user_id", userID, "conversation_id", conv.ID, "state", conv.State, "job_id", jobID)
+	default:
+		slog.Debug("agent listener: job queued", "user_id", userID, "conversation_id", conv.ID, "job_id", jobID)
+	}
+}
+
 func (l *Listener) persistExtracted(ctx context.Context, acct *account, ex Extracted) error {
 	if ex.Event.Kind != db.EventKindSavedCommand {
 		return l.persist(ctx, acct, ex)
@@ -481,9 +498,11 @@ func (l *Listener) persist(ctx context.Context, acct *account, ex Extracted) err
 		// Queue.Ingest atomically commits the event, job, and conversation's
 		// last_incoming_at timestamp. Duplicate gotd redeliveries are a no-op and
 		// therefore cannot make an old conversation look newly active.
-		if _, _, err := l.Queue.Ingest(ctx, ex.Event, conv.ID); err != nil {
+		jobID, enqueued, err := l.Queue.Ingest(ctx, ex.Event, conv.ID)
+		if err != nil {
 			return fmt.Errorf("ingest event and job: %w", err)
 		}
+		l.logIngest(acct.userID, conv, jobID, enqueued)
 		return nil
 
 	case db.EventKindOwnerOutgoing:
