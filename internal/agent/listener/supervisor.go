@@ -85,6 +85,7 @@ func reconcile(ctx context.Context, l *Listener, pool Pool, res AccountResolver)
 	for _, p := range profiles {
 		enabled[p.UserID] = struct{}{}
 	}
+	l.pruneSkipped(enabled)
 	// Reconcile removals as well as additions. Otherwise disabling a profile
 	// leaves its pool entry pinned forever and exempt from idle collection.
 	for _, userID := range l.ActiveUserIDs() {

@@ -83,6 +83,19 @@ func (l *Listener) noteSkipped(userID int64, reason string) {
 	}
 }
 
+// pruneSkipped forgets the reason of every profile that is no longer listener
+// enabled, so a profile that is switched off and on again is reported again
+// and the map cannot grow with deleted users.
+func (l *Listener) pruneSkipped(enabled map[int64]struct{}) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for userID := range l.skipped {
+		if _, ok := enabled[userID]; !ok {
+			delete(l.skipped, userID)
+		}
+	}
+}
+
 // clearSkipped drops the remembered reason once the account is tracked again.
 func (l *Listener) clearSkipped(userID int64) {
 	l.mu.Lock()

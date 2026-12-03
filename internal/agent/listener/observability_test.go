@@ -156,3 +156,22 @@ func TestOnMessage_HiddenChatExplainsItself(t *testing.T) {
 		t.Fatalf("log carries the message body\n%s", out)
 	}
 }
+
+// A profile that is switched off while it is in the skipped state must forget
+// that state: switched on again, it is a new condition and is reported again.
+func TestReconcile_DisabledProfileForgetsItsSkipReason(t *testing.T) {
+	logs := captureLogs(t)
+	ctx := context.Background()
+	l := New(nil, nil, nil, nil)
+	pool := &fakePool{}
+	res := &fakeResolver{profiles: []db.AgentProfile{{UserID: 7}}, tgIDs: map[int64]int64{}}
+
+	reconcile(ctx, l, pool, res)
+	res.profiles = nil
+	reconcile(ctx, l, pool, res)
+	res.profiles = []db.AgentProfile{{UserID: 7}}
+	reconcile(ctx, l, pool, res)
+	if got := strings.Count(logs.String(), "has no live listener"); got != 2 {
+		t.Fatalf("warn count after off and on = %d, want 2\n%s", got, logs.String())
+	}
+}
