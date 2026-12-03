@@ -30,6 +30,7 @@ var activeSuiteDigests = map[string]string{
 	"hr-recruiter@0.1.1": "sha256:7b75c623dadd162f93675f4ccae6e313b38655a570d410a78ae4b07b9a015730",
 	"hr-recruiter@0.1.2": "sha256:d9ab5baac2eda58b21c90c8201dd85f372b5ab7833716121164de22b81ff541f",
 	"hr-recruiter@0.1.3": "sha256:8e907394bb2989f7ffcf6bafd5ff98db0f1638f218784b76d66d183e34349972",
+	"hr-recruiter@0.1.4": "sha256:7969ab252fc4ec7f2e7b796f79f26a233aba2f200ffd9417e4b3f47b04a27a92",
 }
 
 func TestActiveSuitesAreImmutable(t *testing.T) {
