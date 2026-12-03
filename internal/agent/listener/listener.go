@@ -54,6 +54,10 @@ type Listener struct {
 
 	mu       sync.Mutex
 	accounts map[int64]*account
+	// skipped remembers why the supervisor last left a listener-enabled
+	// profile without a handler, so a persistent condition is reported once
+	// when it appears and not on every 15 s tick.
+	skipped map[int64]string
 	// sentMessages correlates server-assigned Telegram message ids returned by
 	// programmatic sends with their outgoing update echoes. Entries are consumed
 	// once and expire defensively so a missed echo cannot suppress a future
@@ -62,7 +66,41 @@ type Listener struct {
 }
 
 func New(store *db.Store, q *queue.Queue, router CommandRouter, m *metrics.Registry) *Listener {
-	return &Listener{Store: store, Queue: q, Router: router, Metrics: m, accounts: make(map[int64]*account)}
+	return &Listener{Store: store, Queue: q, Router: router, Metrics: m, accounts: make(map[int64]*account), skipped: make(map[int64]string)}
+}
+
+// noteSkipped records why a listener-enabled profile has no handler and logs
+// a Warn when the reason is new or changed. A profile that is switched on but
+// never listens must be an explicit, visible state: the supervisor used to
+// skip it without a word.
+func (l *Listener) noteSkipped(userID int64, reason string) {
+	l.mu.Lock()
+	prev, seen := l.skipped[userID]
+	l.skipped[userID] = reason
+	l.mu.Unlock()
+	if !seen || prev != reason {
+		slog.Warn("agent supervisor: listener-enabled profile has no live listener", "user_id", userID, "reason", reason)
+	}
+}
+
+// pruneSkipped forgets the reason of every profile that is no longer listener
+// enabled, so a profile that is switched off and on again is reported again
+// and the map cannot grow with deleted users.
+func (l *Listener) pruneSkipped(enabled map[int64]struct{}) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for userID := range l.skipped {
+		if _, ok := enabled[userID]; !ok {
+			delete(l.skipped, userID)
+		}
+	}
+}
+
+// clearSkipped drops the remembered reason once the account is tracked again.
+func (l *Listener) clearSkipped(userID int64) {
+	l.mu.Lock()
+	delete(l.skipped, userID)
+	l.mu.Unlock()
 }
 
 // MarkSent implements telegram.AgentSentMarker. SendMessage calls it after
@@ -279,6 +317,9 @@ func (l *Listener) onMessage(ctx context.Context, acct *account, ents tg.Entitie
 	if !ok {
 		return nil
 	}
+	// Debug only, and never the text: this line says an update reached the
+	// handler at all, which is the first question when a message seems lost.
+	slog.Debug("agent listener: update received", "user_id", acct.userID, "message_id", msg.ID, "out", msg.Out, "edit", isEdit)
 	// Programmatic sends made through telegram.SendMessage are echoed back as
 	// ordinary Out messages on the same user session. Consume their marker before
 	// extraction so only a genuinely human outgoing message triggers takeover.
@@ -324,10 +365,12 @@ func (l *Listener) onMessage(ctx context.Context, acct *account, ents tg.Entitie
 	}
 	ex, ok := ExtractMessage(acct.userID, acct.tgID, msg, ents, isEdit)
 	if !ok {
+		slog.Debug("agent listener: message not agent-relevant", "user_id", acct.userID, "message_id", msg.ID)
 		return nil
 	}
 	if (ex.Event.Kind == db.EventKindPrivateMessage || ex.Event.Kind == db.EventKindMessageEdit) &&
 		!l.senderAllowed(acct, ex.Event.SenderTGID) {
+		slog.Debug("agent listener: sender not in the allowlist", "user_id", acct.userID, "sender_tg_id", ex.Event.SenderTGID, "message_id", msg.ID)
 		return nil
 	}
 	// A chat the owner hid on the manage page (#1152) is out of every
@@ -341,6 +384,7 @@ func (l *Listener) onMessage(ctx context.Context, acct *account, ents tg.Entitie
 			return fmt.Errorf("hidden chat check: %w", err)
 		}
 		if hidden {
+			slog.Debug("agent listener: chat is hidden on the manage page", "user_id", acct.userID, "message_id", msg.ID)
 			return nil
 		}
 	}
