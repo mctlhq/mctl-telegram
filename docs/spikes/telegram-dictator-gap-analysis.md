@@ -374,7 +374,7 @@ Sources for 2.2 and 2.4: `M:docs/adr/0011-personal-assistant.md:1`,
 | Telegram transport | The user's own MTProto session via the Mac app (`TM:...LocalAgentActionService.swift:540`) | Bot API bot (not the user's account); Local Bridge keeps an MTProto session on the user's machine (`M:internal/bridge/DESIGN.md:12`) | Different account model: Dictator acts as the user; PA acts as a bot |
 | Agent runtime | Hermes in a VM (`D:AgentUpdates.swift:99`) | Managed runtime worker (`M:internal/pa`) | Not interchangeable; see 4.1 |
 | Model / provider proxy | Host proxy, key injected host-side, model and token caps (`D:ProxyServer.swift:748`, `:217`) | Platform-held provider keys; user-owned keys not in PA | Dictator is a user-owned-key design. See 4.3 |
-| Credential custody | Keychain, `ThisDeviceOnly` (`D:SecretStore.swift:220`); user secrets still enter the VM as env vars (`VENDOR-DOCUMENTED`) | Worker never holds a downstream credential; executor calls MCP (`M:internal/pa/connector/identity.go`) | PA is stronger for downstream credentials; Dictator is stronger for the model key being user-owned |
+| Credential custody | Keychain, `ThisDeviceOnly` (`D:SecretStore.swift:220`); user secrets still enter the VM as env vars (`VENDOR-DOCUMENTED`) | Worker never holds a downstream credential; executor calls MCP (`M:internal/pa/connector/identity.go`) | PA is stronger for downstream credentials; Dictator differs in model-key ownership; relative security requires threat-specific evidence |
 | Isolation | VM, vsock, optional no-NIC (`D:HarnessVirtualMachine.swift:180`) | Process and cluster isolation of the managed runtime; no per-user VM | VM isolation is a stronger boundary for arbitrary code; PA runs no user code |
 | Network egress | Guest-side nftables for uid `hermes` (`D:EgressGuest.swift:7-21`) | HTTPS-only, host allowlist, post-DNS address check, pinned dial (`M:internal/pa/egress/egress.go:349`, `:355`, `:373`) | PA enforces on the host side of the call; Dictator's rule is guest-enforced |
 | Persistence / memory | Local state, snapshots, user memory (`D:Harness+Lifecycle.swift:382`) | Server-side conversation state in Postgres; sealed connections | Local-first vs server-held |
@@ -382,7 +382,7 @@ Sources for 2.2 and 2.4: `M:docs/adr/0011-personal-assistant.md:1`,
 | Grants / revocation | Local per-action rules, `StateSeal`, Full Access (`D:TelegramPermissions.swift:5-35`) | Bound approvals and standing permissions bound to `authority_revision` (`M:docs/adr/0011-personal-assistant.md:69`) | PA binds to schema and args hash; Dictator keys to kind and title (`D:MacScripts.swift:385`) |
 | Host OS integration | Mac scripts, Accessibility, agent-desktop (`D:...`) | None (cloud bot); Local Bridge has local files and Telegram only (`M:cmd/local/daemon.go:33`) | Out of scope for PA (T6) |
 | UI surface | Native chat, Loom widgets and add-ons (`TM`, `L:`) | Bot cards; MCP Apps (`M:internal/mcpui/app.go:52`) | See 4.2 |
-| Audit | Plain rotating journal (`D:Journal.swift:53`); Telegram-side outcome log (`TM:...AIAgentAuditLog.swift`) | Hash-chained audit (`M:internal/db/audit_chain.go:29`) | PA is stronger for tamper evidence |
+| Audit | Plain rotating journal (`D:Journal.swift:53`); Telegram-side outcome log (`TM:...AIAgentAuditLog.swift`) | Hash-chained audit (`M:internal/db/audit_chain.go:29`) | PA has hash chaining; the observed Dictator journal lacks it; Telegram-side audit remains partially unverified |
 | Emergency stop | Lockdown (`D:LockdownPolicy.swift:4-19`) | Independent fail-closed flags rechecked at every dispatch (`M:docs/agent-runtime/personal-assistant-threat-model.md:559`) | Different shape: Dictator is user-facing and one switch; PA's are operator flags plus a principal disable |
 | Multi-account isolation | Per-account gates on the Mac app (`TM:...LocalAgentAccountLifecycle.swift:10-21`) | Principal-scoped connections, jobs and cards (T4) | Comparable; not cross-tested |
 
@@ -405,7 +405,7 @@ This builds on the earlier research (`M:docs/reports/mcp-apps-spike.md`,
 `M:docs/reports/telegram-dashboard.md:22`, which records that the real A2UI
 renderer is not embedded, and `mctlhq/.github#430`). It does not restart it.
 
-Loom rows are from `L:docs/security.md` (read on `main`, not pinned to the gitlink)
+Loom rows are from `L:docs/security.md` (the security model was additionally checked at the actual gitlink; see section 11)
 and `TM:docs/loom/README.md:3`. A2UI and AG-UI are from their READMEs. MCP Apps
 is the repository's own implementation (`M:internal/mcpui/app.go:52`) and the
 `ext-apps` README.
@@ -415,15 +415,13 @@ is the repository's own implementation (`M:internal/mcpui/app.go:52`) and the
 | UI description model | Declarative source compiled to a binary document, SwiftUI-like (`TM:docs/loom/README.md:3`) `VENDOR-DOCUMENTED` | UI expressed as data against a component catalog (A2UI README) `VENDOR-DOCUMENTED` | Not a UI format; an event protocol between agent and app (AG-UI README) `VENDOR-DOCUMENTED` | HTML resource at a `ui://` URI (`M:internal/mcpui/app.go:52`) `VERIFIED` |
 | Executable code | The README says "no executable code"; `security.md` says a VM runs bytecode with no I/O (`L:docs/security.md`, "model in one paragraph"). The two statements differ; read the second as the precise one. `VENDOR-DOCUMENTED` | Data, not code (A2UI README) `VENDOR-DOCUMENTED` | Not applicable `VENDOR-DOCUMENTED` | Sandboxed iframe with script in the host's sandbox; the dashboard's CSP allows no origin and no loaded script (`M:docs/reports/telegram-dashboard.md:22`) `VERIFIED` |
 | Interactivity and events | Actions are host-chosen commands; `emit` events; async in actions (`L:docs/security.md`) `VENDOR-DOCUMENTED` | Interaction events back to the agent (A2UI README, not read in depth) `UNKNOWN` | Bi-directional typed events (README) `VENDOR-DOCUMENTED` | `postMessage` to the host (`M:docs/reports/telegram-dashboard.md:5`) `VERIFIED` |
-| Streaming updates | Widgets refresh by calling back into the VM (`D:docs/architecture.md`, Widgets) `VENDOR-DOCUMENTED` | "Streaming dynamic user interfaces" (README) `VENDOR-DOCUMENTED` | Core purpose: one event stream (README) `VENDOR-DOCUMENTED` | Poll only, 15 to 300 s, no push (`M:docs/reports/telegram-dashboard.md:13`) `VERIFIED` |
+| Streaming updates | Widgets refresh by calling back into the VM (`D:docs/architecture.md`, Widgets) `VENDOR-DOCUMENTED` | "Streaming dynamic user interfaces" (README) `VENDOR-DOCUMENTED` | Core purpose: one event stream (README) `VENDOR-DOCUMENTED` | Current MCTL dashboard polls every 15–300 s (`M:docs/reports/telegram-dashboard.md:13`) `VERIFIED`; MCP Apps protocol also supports host-to-view notifications and partial tool-input streaming (section 11) `VENDOR-DOCUMENTED` |
 | Isolation and sandbox | Three trust levels; untrusted widgets get public functions only, 1 MiB source cap, compiled in a separate XPC compiler (`L:docs/security.md`, `D:Package.swift:19` names `LoomCompilerXPC`) `VENDOR-DOCUMENTED` | Strict schema and catalog as the trust boundary (README) `VENDOR-DOCUMENTED` | Transport only; isolation is the host's `VENDOR-DOCUMENTED` | Host iframe sandbox plus server-side allowlist of data sources and actions (`M:docs/reports/telegram-dashboard.md:13-20`) `VERIFIED` |
 | Persistence | Per-document key-value store in the account database (`TM:docs/loom/README.md`, `import store` row) `VENDOR-DOCUMENTED` | Not in the README `UNKNOWN` | Shared state events (README) `VENDOR-DOCUMENTED` | Server-side templates in the repository; no client store `VERIFIED` |
 | Cross-platform reach | Apple platforms only in the material read (CoreAnimation renderer, `TM:docs/loom/README.md:3`) `VENDOR-DOCUMENTED` | Flutter, React, SwiftUI, Compose (README) `VENDOR-DOCUMENTED` | Web, mobile, chat apps, terminal clients (README) `VENDOR-DOCUMENTED` | Any MCP Apps host; Telegram Mini App path in #1589 `VENDOR-DOCUMENTED` |
-| Licensing | No LICENSE found in `TelegramMessenger/Loom` (GitHub licence API 404) `VERIFIED`; used inside GPL-2.0 `TM` | Apache-2.0 (GitHub licence detection) `VERIFIED` | MIT (GitHub licence detection) `VERIFIED` | `ext-apps` licence reported as NOASSERTION by GitHub; read the file before reuse `UNKNOWN` |
+| Licensing | No LICENSE found in `TelegramMessenger/Loom` (GitHub licence API 404) `VERIFIED`; used inside GPL-2.0 `TM` | Apache-2.0 (GitHub licence detection) `VERIFIED` | MIT (GitHub licence detection) `VERIFIED` | `ext-apps` LICENSE at the pin documents MIT/Apache-2.0 transition and CC-BY-4.0 for non-spec docs; review specific files before reuse (section 11) `VERIFIED` |
 
-Conclusion: no new renderer. Loom only renders inside Telegram for macOS, is
-hosted in a native client that MCTL does not control, and carries no licence
-grant at the pin. The dashboard's catalog-based renderer already follows the
+Conclusion: no new renderer. The examined Loom integration renders natively in Telegram for macOS; the separate engine is public, but other host support is not established by this review. MCTL does not control the Telegram host, and no reuse licence grant was found at the pin. The dashboard's catalog-based renderer already follows the
 A2UI "data not code" shape. A2UI and AG-UI stay comparison material; their
 adoption would be a separate decision under #1589 and `.github#430`.
 
@@ -476,7 +474,7 @@ that threat model, so "absent" means "no counterpart found", not "a defect".
 |---|---|---|---|
 | T1 account-linking misbinding | code-enforced (bot pairing), UI/doc (Mac pairing) | One-use pairing code, owner fixed on first pair: `D:TelegramBot/TelegramBotRules.swift:205`; signed-peer checks `D:ClientPeer.swift:89-92` | Different problem: Dictator pairs one owner to one Mac |
 | T2 connection state, scope, revocation | code-enforced (partly) | Policy `version` rule `D:TelegramPermissions.swift:35`; account removal revokes the gate `TM:...LocalAgentAccountLifecycle.swift:21` | No `authority_revision` equivalent found |
-| T3 credential theft | code-enforced for the model key, UI/doc for others | Host-side injection `D:ProxyServer.swift:748`; redaction `:715`; Keychain `D:SecretStore.swift:220`. Other user secrets enter the VM as env vars (`VENDOR-DOCUMENTED`) | Stronger than PA for key custody because the key is user-owned |
+| T3 credential theft | code-enforced for the model key, UI/doc for others | Host-side injection `D:ProxyServer.swift:748`; redaction `:715`; Keychain `D:SecretStore.swift:220`. Other user secrets enter the VM as env vars (`VENDOR-DOCUMENTED`) | Different custody model; user ownership alone does not demonstrate stronger security |
 | T4 ingress and cross-user | code-enforced | Only the paired private chat is heard `D:TelegramBot/TelegramBotRules.swift:205`; groups and other bots ignored (`VENDOR-DOCUMENTED`) | Close to PA ingress rules |
 | T5 prompt injection and taint | code-enforced | `D:InjectionGuard.swift:431`, `:447` | Closest analogue; its model (per-session windows) differs from PA's conversation taint |
 | T6 physical-world actions | UI/doc only | Mac scripts are allow/ask/never with fixed scripts (`D:MacScripts.swift:385`); no device bridge found | Not comparable |
@@ -485,7 +483,7 @@ that threat model, so "absent" means "no counterpart found", not "a defect".
 | T9 egress, SSRF | code-enforced but guest-side | `D:EgressGuest.swift:7-21` | Guest-enforced; binds uid `hermes` only |
 | T10 resource, cost | code-enforced | Daily request limit `D:Harness+Controls.swift:18`; `max_tokens` cap `D:ProxyServer.swift:217`; `maxMessages` `D:TelegramPermissions.swift:13` | |
 | T11 kill switches | code-enforced | Lockdown `D:LockdownPolicy.swift:4-19`, `D:Harness+Lockdown.swift:6` | User-facing; PA's are fail-closed operator flags rechecked per dispatch |
-| T12 audit | code-enforced but not chained | Plain rotating journal `D:Journal.swift:53`, `:41`; outcome-only action log `TM:...AIAgentAuditLog.swift:2-8` | Not tamper-evident in the ADR 0003 sense; the journal deletes the previous file on rotation |
+| T12 audit | code-enforced but not chained | Plain rotating journal `D:Journal.swift:53`, `:41`; outcome-only action log `TM:...AIAgentAuditLog.swift:2-8` | The observed journal is not hash-chained and replaces its previous file on rotation; other Telegram-side audit properties remain UNKNOWN |
 | T13 consent and model provider | UI/doc only | User chooses provider and key in Settings; no consent record found | |
 | T14 output exfiltration | UNKNOWN | Markdown formatting of outbound bot text is in `D:TelegramBot/TelegramBotFormat.swift` (not read) | |
 
@@ -521,7 +519,7 @@ title-keyed answer.
 | `App/Licenses/hex-LICENSE` | MIT, "Copyright (c) 2026 Christopher Langton" `VERIFIED` | `D:App/Licenses/hex-LICENSE:1-3` | Covers its own dependency only; does not cover the rest |
 | `third-party/agent-desktop` | Apache-2.0 by GitHub licence detection on `vercel-labs/agent-desktop` (`LICENSE`); declared Apache-2.0 in `D:docs/architecture.md` | `D:.gitmodules:1-3` | Usable under Apache-2.0 independent of Dictator, if ever needed; not needed now |
 | Hermes Agent | MIT, file `LICENSE` at `NousResearch/hermes-agent` (release `v0.23.6`) `VERIFIED` by GitHub licence detection | `H:LICENSE` | Legally reusable; rejected on security grounds (4.1) |
-| `telegram-macos` | GPL-2.0 `VERIFIED` | `TM:LICENSE:1` | Copying GPL-2.0 code into this repository would make it a derivative. Do not copy |
+| `telegram-macos` | GPL-2.0 `VERIFIED` | `TM:LICENSE:1` | GPL-2.0 obligations depend on the manner of reuse/distribution; no reuse without license review |
 | `TelegramMessenger/Loom` | No LICENSE found (GitHub licence API 404 at read time); the repository is public `VERIFIED` | repository listing: `.gitignore Devkit Package.swift README.md Sources Tests docs scripts` | No grant found: do not reuse |
 | Non-public parts | None found: all `packages/*` named in `D:Package.swift:14-19` exist in `TM` | `TM` tree | Nothing is `not public` at the pin |
 
@@ -586,7 +584,7 @@ Only gaps that no existing issue covers. Owner GO is required before filing.
 - Owner-GO gate: the owner approves any audio or provider data flow before
   implementation, because it changes what leaves the platform.
 
-No other draft is warranted: every other gap maps to an existing issue.
+No other draft is warranted: every other gap maps to an existing issue. Recheck D1 against #1586 and #1548 before filing (section 11).
 
 ## 10. Reviewer checklist
 
@@ -597,3 +595,18 @@ No other draft is warranted: every other gap maps to an existing issue.
   references name no person.
 - The final head SHA of the PR carries an independent review recorded against
   that exact SHA (to be recorded in the PR by the reviewer; not claimed here).
+
+## 11. Technical review addendum (2026-12-03)
+
+Reviewed the initial report head `feed0b293f97b2c062f7677ac4a055c3ad0db5fb` against the following primary sources, without executing any upstream code. This is a targeted technical review, not a full verification of every citation or a formal independent gate receipt. The amended head still requires independent review.
+
+- [Telegram macOS Loom integration](https://github.com/TelegramMessenger/telegram-macos/blob/c364d063a568929a6ad1506c602b9a1d8dbbea6d/docs/loom/README.md) and [gitmodules](https://github.com/TelegramMessenger/telegram-macos/blob/c364d063a568929a6ad1506c602b9a1d8dbbea6d/.gitmodules) confirm the public engine submodule and native rendering path. The engine is a distinct project; do not claim that its use is restricted to Telegram for macOS.
+- [Loom security model at the actual gitlink](https://github.com/TelegramMessenger/Loom/blob/6dee64f426d097f57451f97ee3c2c976be707d47/docs/security.md) confirms the documented source-only trust boundary, three trust levels, compile/load checks, VM work budgets, per-instance grants and cancellation on revocation. This is vendor documentation, not a verified security audit. The host implementations and the trusted compiler remain part of the trusted computing base. A root LICENSE lookup at this pin returned 404; no reuse permission established.
+- [MCP Apps specification at the report's pin](https://github.com/modelcontextprotocol/ext-apps/blob/87bcdc8cb626/specification/2026-01-26/apps.mdx) includes host-to-view notifications and partial tool inputs for streaming. The 15–300s poll in MCTL's dashboard is an implementation choice, not a protocol limitation. Compare protocols separately from current MCTL implementation.
+- [ext-apps LICENSE](https://github.com/modelcontextprotocol/ext-apps/blob/87bcdc8cb626/LICENSE) documents an MIT-to-Apache-2.0 licensing transition and CC-BY-4.0 for non-specification documentation; evaluate the specific contribution and file before reuse. GitHub NOASSERTION alone is not evidence that a license is unavailable.
+- [Dictator ProxyServer.swift](https://github.com/TelegramMessenger/Dictator/blob/93f3e818f3b0a1e7406341e925f794285b462f79/Sources/HarnessCore/ProxyServer.swift#L748) confirms host-side provider header injection; [EgressGuest.swift](https://github.com/TelegramMessenger/Dictator/blob/93f3e818f3b0a1e7406341e925f794285b462f79/Sources/HarnessCore/EgressGuest.swift#L7-L21) confirms the guest UID-scoped rules. Neither establishes end-to-end isolation under a compromised guest. User ownership of keys is a custody/UX distinction, not by itself stronger security.
+- [Dictator Journal.swift](https://github.com/TelegramMessenger/Dictator/blob/93f3e818f3b0a1e7406341e925f794285b462f79/Sources/HarnessCore/Journal.swift) confirms append/rotation without a hash chain in that component; do not generalize to the unread Telegram-side audit implementation.
+- [MCTL approval binding](https://github.com/mctlhq/mctl-telegram/blob/2761b00af5ea3b2d30c99c83fc4c15c7964e6238/internal/pa/approval/approval.go#L297) is the relevant comparison point; existing revocation, freshness and argument binding gates must not be weakened.
+
+Recommended disposition: keep the existing UI architecture (no Loom adoption or code reuse), treat Loom's documented trust tiers, scoped grants, revocation and bounded computation as reference for tests only. Map delayed prompt-injection regression cases and title-keyed approval negatives to #1506/#1320; one-switch lockdown to mctlhq/.github#417; governed automations to #1398; UI safeguards to #1589. These are proposed backlog additions only, not authorizations. Recheck overlaps of voice-note ingress with #1586 (media/voice ingress gap) and #1548 (voice-message transcription) before filing D1. No new runtime or desktop VM. Other report citations have not been independently revalidated. Open review of the new exact head before merge; no author merge.
+
