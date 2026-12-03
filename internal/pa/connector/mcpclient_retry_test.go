@@ -197,12 +197,13 @@ func TestParseRetryAfter(t *testing.T) {
 		return h
 	}
 	cases := map[string]time.Duration{
-		"":     0,
-		"3":    3 * time.Second,
-		" 3 ":  3 * time.Second,
-		"0":    0,
-		"-5":   0,
-		"soon": 0,
+		"":                  0,
+		"3":                 3 * time.Second,
+		" 3 ":               3 * time.Second,
+		"0":                 0,
+		"-5":                0,
+		"soon":              0,
+		"99999999999999999": 24 * time.Hour, // overflowed int64 nanoseconds before the clamp
 		now.Add(7 * time.Second).UTC().Format(http.TimeFormat): 7 * time.Second,
 		now.Add(-time.Minute).UTC().Format(http.TimeFormat):    0,
 	}

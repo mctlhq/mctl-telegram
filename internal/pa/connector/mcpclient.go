@@ -120,7 +120,7 @@ func parseRetryAfter(h http.Header, now time.Time) time.Duration {
 		if secs < 0 {
 			return 0
 		}
-		return time.Duration(secs) * time.Second
+		return time.Duration(min(secs, 86400)) * time.Second // clamp: a huge value must not overflow Duration
 	}
 	if t, err := http.ParseTime(v); err == nil {
 		if d := t.Sub(now); d > 0 {
