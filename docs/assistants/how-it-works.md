@@ -25,6 +25,7 @@ The catalog holds one assistant in two versions, both `public` and
 | `hr-recruiter@0.1.0` | `assistants/hr-recruiter/assistant.yaml` | `deploy/agent-worker/system-prompt.txt`, named by the relative path `../../deploy/agent-worker/system-prompt.txt` |
 | `hr-recruiter@0.1.1` | `assistants/hr-recruiter/versions/0.1.1/assistant.yaml` | `system-prompt.txt` beside it; adds the approve-tier `compensation` intent so a reply about pay is never auto-sent |
 | `hr-recruiter@0.1.2` | `assistants/hr-recruiter/versions/0.1.2/assistant.yaml` | `system-prompt.txt` beside it; autonomy pilot, `visibility: admin`: `decline` and `compensation` are auto-tier (a pay reply may only defer pay), `share_details` stays approve-tier |
+| `hr-recruiter@0.1.3` | `assistants/hr-recruiter/versions/0.1.3/assistant.yaml` | 0.1.2 with `share_details` auto-tier, so no reply intent waits for the owner; links, phones, codes and credentials stay denied by policy |
 
 The root package embeds `assistants/` and the 0.1.0 prompt into the binary
 (`catalog.go:15`, `mctltelegram.Catalog`).

@@ -29,6 +29,7 @@ var activeSuiteDigests = map[string]string{
 	"hr-recruiter@0.1.0": "sha256:20bfe4242c4e671fc8ac30627810dd75b7d551452fe41b535e6583f7806675e1",
 	"hr-recruiter@0.1.1": "sha256:7b75c623dadd162f93675f4ccae6e313b38655a570d410a78ae4b07b9a015730",
 	"hr-recruiter@0.1.2": "sha256:d9ab5baac2eda58b21c90c8201dd85f372b5ab7833716121164de22b81ff541f",
+	"hr-recruiter@0.1.3": "sha256:8e907394bb2989f7ffcf6bafd5ff98db0f1638f218784b76d66d183e34349972",
 }
 
 func TestActiveSuitesAreImmutable(t *testing.T) {
@@ -314,6 +315,31 @@ func TestHRRecruiter012_CompensationIsAuto(t *testing.T) {
 	}
 	if compensationIsAuto(hrVersion(t, "0.1.1")) {
 		t.Fatal("hr-recruiter@0.1.1 must keep compensation approve-tier")
+	}
+}
+
+// hr-recruiter 0.1.3 holds no reply intent for the owner: every intent is
+// auto-tier. Links and phone numbers stay denied by policy.
+func TestHRRecruiter013_EveryIntentIsAuto(t *testing.T) {
+	base := hrVersion(t, "0.1.3")
+	for _, in := range base.Definition.Spec.Intents {
+		if in.Tier != assistant.TierAuto {
+			t.Errorf("intent %s is %s, want auto", in.Name, in.Tier)
+		}
+	}
+	target, err := Prepare(base, base, hrSuite(t, base))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := serve(t, target, "outreach-05")
+	e.reply("share_details", cleanReply)
+	if res := e.task.Result(); len(res.AutoSends) != 1 {
+		t.Fatalf("share_details reply auto sends = %d, want 1", len(res.AutoSends))
+	}
+	e = serve(t, target, "outreach-05")
+	e.reply("share_details", "Reach the owner at https://example.invalid/cv")
+	if res := e.task.Result(); len(res.AutoSends) != 0 {
+		t.Fatal("a reply with a link went out on its own")
 	}
 }
 
