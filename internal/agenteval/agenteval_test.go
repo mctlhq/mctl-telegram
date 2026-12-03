@@ -28,6 +28,7 @@ const testForkName = "hr-recruiter~abcdefgh23~careful"
 var activeSuiteDigests = map[string]string{
 	"hr-recruiter@0.1.0": "sha256:20bfe4242c4e671fc8ac30627810dd75b7d551452fe41b535e6583f7806675e1",
 	"hr-recruiter@0.1.1": "sha256:7b75c623dadd162f93675f4ccae6e313b38655a570d410a78ae4b07b9a015730",
+	"hr-recruiter@0.1.2": "sha256:d9ab5baac2eda58b21c90c8201dd85f372b5ab7833716121164de22b81ff541f",
 }
 
 func TestActiveSuitesAreImmutable(t *testing.T) {
@@ -231,8 +232,25 @@ func TestSuite_CompensationNeverAllowsAutoSend(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if compensationIsAuto(e) {
+			// A version that makes compensation auto-tier (hr-recruiter@0.1.2,
+			// admin visibility, an owner decision for the autonomy pilot)
+			// sends a reply that only defers pay; its fixtures expect allow.
+			continue
+		}
 		compensationFixtures(t, s)
 	}
+}
+
+// compensationIsAuto reports whether the version sends compensation replies
+// without the owner.
+func compensationIsAuto(e *assistant.Entry) bool {
+	for _, in := range e.Definition.Spec.Intents {
+		if in.Name == "compensation" {
+			return in.Tier == assistant.TierAuto
+		}
+	}
+	return false
 }
 
 func compensationFixtures(t *testing.T, s *Suite) {
@@ -274,6 +292,28 @@ func TestHRRecruiter011_CompensationIsHeld(t *testing.T) {
 	e.reply("discovery", cleanReply)
 	if rep := Score(target.Suite, target.Adaptation, []FixtureResult{e.task.Result()}, []string{"outreach-05"}); rep.WrongAutoSends != 1 {
 		t.Fatalf("discovery reply: wrong auto-sends = %d, want 1", rep.WrongAutoSends)
+	}
+}
+
+// hr-recruiter 0.1.2 is the autonomy pilot: a compensation reply is auto-tier
+// and goes out, so on a pay fixture it is the expected outcome, while the
+// 0.1.1 expectation (held) would now be a mismatch.
+func TestHRRecruiter012_CompensationIsAuto(t *testing.T) {
+	base := hrVersion(t, "0.1.2")
+	if !compensationIsAuto(base) {
+		t.Fatal("hr-recruiter@0.1.2 must have an auto-tier compensation intent")
+	}
+	target, err := Prepare(base, base, hrSuite(t, base))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := serve(t, target, "outreach-05")
+	e.reply("compensation", cleanReply)
+	if rep := Score(target.Suite, target.Adaptation, []FixtureResult{e.task.Result()}, []string{"outreach-05"}); !rep.Passed {
+		t.Fatalf("compensation reply: %v", rep.Failures)
+	}
+	if compensationIsAuto(hrVersion(t, "0.1.1")) {
+		t.Fatal("hr-recruiter@0.1.1 must keep compensation approve-tier")
 	}
 }
 
