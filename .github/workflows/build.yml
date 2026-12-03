@@ -8,7 +8,37 @@ permissions:
   contents: read
 
 jobs:
+  # `test` is the required check (branch protection names it). It is an
+  # aggregate of two shards that run in parallel, so the wall time is the
+  # slower shard instead of their sum, and every PR still runs everything:
+  #   test-core  every package EXCEPT the Personal Assistant packages
+  #   test-pa    the Personal Assistant packages (internal/pa, internal/paserver,
+  #              cmd/pa-server, internal/agentworker)
+  # The PA packages import about sixty of the module's packages (config, db,
+  # oauth, mcp, telegram, web ...), so a path filter that ran them only for PA
+  # paths would skip them on a change that can break them. Hence a split, not
+  # a filter. test-core computes its package list as the exact complement of
+  # test-pa's patterns, so a package can never fall between the two.
   test:
+    if: ${{ always() }}
+    needs: [test-core, test-pa]
+    runs-on: ubuntu-latest
+    steps:
+      # skipped and cancelled count as failures: a shard that did not run is
+      # not a pass.
+      - name: Every test shard passed
+        env:
+          CORE: ${{ needs.test-core.result }}
+          PA: ${{ needs.test-pa.result }}
+        run: |
+          echo "test-core: ${CORE}"
+          echo "test-pa: ${PA}"
+          if [ "${CORE}" != "success" ] || [ "${PA}" != "success" ]; then
+            echo "::error::a test shard did not succeed"
+            exit 1
+          fi
+
+  test-core:
     runs-on: ubuntu-latest
     # internal/db has two backends, and until now CI only ever exercised one.
     # Five tests gate on TEST_DATABASE_URL and skipped on every run, including
@@ -81,7 +111,18 @@ jobs:
       # per-package timeout under -race on the hosted runner, and crossed it
       # on #1421 and #1432 with no test failing; 20m keeps a real hang
       # bounded without failing on runner speed.
-      - run: go test -race -timeout 20m ./...
+      - name: Tests under the race detector (all packages but the PA shard)
+        run: |
+          set -euo pipefail
+          # The PA shard's patterns live in test-pa; keep the two lists in step.
+          pa='./internal/pa/... ./internal/paserver/... ./cmd/pa-server/... ./internal/agentworker/...'
+          all="$(go list ./... | sort)"
+          paonly="$(go list ${pa} | sort)"
+          test -n "${paonly}" || { echo "::error::the PA package patterns matched nothing"; exit 1; }
+          rest="$(comm -23 <(printf '%s\n' "${all}") <(printf '%s\n' "${paonly}"))"
+          test -n "${rest}" || { echo "::error::no packages left for test-core"; exit 1; }
+          echo "test-core packages: $(printf '%s\n' "${rest}" | wc -l), test-pa packages: $(printf '%s\n' "${paonly}" | wc -l)"
+          go test -race -timeout 20m ${rest}
       - name: Test Workspace protocol negotiation
         run: node --test internal/mcpui/testdata/workspace_handshake.test.mjs internal/mcpui/testdata/audience_view.test.mjs
       # The PA S1 gate in closing mode (#1317, #1318): any open gap in
@@ -170,6 +211,75 @@ jobs:
             echo "::error::expected at least $expected Postgres-backed tests to pass, saw $passed"
             exit 1
           fi
+
+  # The Personal Assistant shard of `test`: the same Postgres pin, Go version
+  # and cache as test-core, so the two behave alike. The packages are test-core's
+  # complement (see its race step); keep the pattern list in step with it.
+  test-pa:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres@sha256:3267c505060a0052e5aa6e5175a7b41ab6b04da2f8c4540fc6e98a37210aa2d3 # 17.2
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: mctl_test
+        ports:
+          - 5432:5432
+        # TCP healthcheck on purpose, see the long comment in test-core.
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/mctl_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.26.11"
+          cache: false
+      # Read-only restore of the cache go-cache.yml saves on main, as test-core.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-race-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-race-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            go-race-${{ runner.os }}-
+      # Same 20m per-package bound as test-core: internal/pa runs close to the
+      # 10m default under -race on a hosted runner.
+      - name: PA packages under the race detector
+        run: go test -race -timeout 20m ./internal/pa/... ./internal/paserver/... ./cmd/pa-server/... ./internal/agentworker/...
+      # The PA-side tests that live in internal/db (stores for jobs, outbox,
+      # approvals, linking...). Picked by file name so a new pa_*_test.go is
+      # covered without a CI edit. They need Postgres: a skip must fail.
+      - name: PA tests in internal/db (Postgres, no skips)
+        run: |
+          set -euo pipefail
+          names=$(grep -h '^func Test' internal/db/pa_*_test.go | sed -E 's/^func (Test[A-Za-z0-9_]+).*/\1/' | sort -u | paste -sd'|' -)
+          test -n "$names" || { echo "::error::no PA tests found in internal/db"; exit 1; }
+          go test -race -timeout 20m -count=1 -v -run "^(${names})\$" ./internal/db/ > pa-db.log 2>&1 || { tail -n 200 pa-db.log; exit 1; }
+          # Dual-backend tests skip their sqlite subtest by design
+          # (TestPAPrincipalLock_SerialisesWithdraw/*/sqlite: no row locks), so
+          # a skip is only a failure when it is NOT a sqlite subtest. A skipped
+          # Postgres subtest or top-level test, or the "not set" warning, means
+          # the service container never reached the tests.
+          if grep -q "TEST_DATABASE_URL not set" pa-db.log; then
+            echo "::error::TEST_DATABASE_URL not set: the Postgres service did not reach the tests"
+            exit 1
+          fi
+          if grep -E "^[[:space:]]*--- SKIP" pa-db.log | grep -Ev "/sqlite \("; then
+            echo "::error::a PA test in internal/db skipped on a non-sqlite path; is the Postgres service reachable?"
+            exit 1
+          fi
+          if grep -q "no tests to run" pa-db.log; then
+            echo "::error::the -run filter matched no tests"
+            exit 1
+          fi
+          echo "passed: $(grep -c '^--- PASS' pa-db.log)"
 
   # The release cross-compiles darwin/arm64 and windows/amd64. These builds
   # ran at the end of `test`, adding about two and a half minutes to the
