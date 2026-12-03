@@ -780,16 +780,15 @@ func TestPARuntime_StartRunsDispatcher(t *testing.T) {
 	}
 }
 
-// TestWirePARevokers: with tools on, the web account handlers and the MCP
-// server both get the runtime's connection manager as their PA revoker;
-// with tools off, PA off (a nil runtime) or a runtime without a manager,
-// both stay a nil interface, never a typed-nil *connection.Manager.
+// TestWirePARevokers: with a connection manager, the web account handlers
+// and the MCP server both get it as their PA revoker; with none (no server
+// enabled) both stay a nil interface, never a typed-nil *connection.Manager.
 func TestWirePARevokers(t *testing.T) {
 	fakePAServerNet(t, 4242003)
-	check := func(name string, rt *Runtime, want *connection.Manager) {
+	check := func(name string, c *Connections, want *connection.Manager) {
 		t.Helper()
 		account, srv := &web.AccountHandlers{}, &mcpapp.Server{}
-		WirePARevokers(rt, account, srv)
+		WirePARevokers(c, account, srv)
 		if want == nil {
 			if account.PARevoker != nil || srv.PARevoker != nil {
 				t.Fatalf("%s: revokers set to %#v / %#v, want nil interfaces", name, account.PARevoker, srv.PARevoker)
@@ -799,18 +798,104 @@ func TestWirePARevokers(t *testing.T) {
 		a, aok := account.PARevoker.(*connection.Manager)
 		m, mok := srv.PARevoker.(*connection.Manager)
 		if !aok || !mok || a != want || m != want {
-			t.Fatalf("%s: revokers %#v / %#v, want the runtime's manager %p", name, account.PARevoker, srv.PARevoker, want)
+			t.Fatalf("%s: revokers %#v / %#v, want the manager %p", name, account.PARevoker, srv.PARevoker, want)
 		}
 	}
-	check("PA off", nil, nil)
-	_, off := buildEnabledPA(t, paTestStore(t))
-	check("tools off", off, nil)
+	check("no connections", nil, nil)
+	check("empty connections", &Connections{}, nil)
 	enablePAToolsEnv(t)
-	_, on := buildEnabledPA(t, paTestStore(t))
-	if on.Connections() == nil {
-		t.Fatal("tools on built no manager")
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
 	}
-	check("tools on", on, on.Connections())
+	conns, err := BuildConnections(cfg, paTestStore(t))
+	if err != nil || conns == nil {
+		t.Fatalf("BuildConnections: %v, %v", conns, err)
+	}
+	check("connections", conns, conns.Manager)
+}
+
+// TestBuildConnections_RevokesWithPADisabled: the server builds the
+// connection manager with PA_ENABLED=false (the PA loop lives in
+// cmd/pa-server), and deleting an account through it revokes the provider
+// tokens a connection holds. Without it, account deletion would stop
+// revoking them after the cutover.
+func TestBuildConnections_RevokesWithPADisabled(t *testing.T) {
+	const carol = 4242003
+	f := fakePAServerNet(t, carol)
+	enablePAToolsEnv(t)
+	t.Setenv("PA_ENABLED", "false")
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PAEnabled {
+		t.Fatal("PA_ENABLED=false loaded as enabled")
+	}
+	store := paTestStore(t)
+	if rt, err := BuildPA(context.Background(), cfg, store, localjwt.NewRevocationCache(store, time.Second), nil, nil); rt != nil || err != nil {
+		t.Fatalf("BuildPA with PA off: %v, %v, want nil nil", rt, err)
+	}
+	conns, err := BuildConnections(cfg, store)
+	if err != nil || conns == nil || conns.Manager == nil {
+		t.Fatalf("BuildConnections with PA off: %v, %v", conns, err)
+	}
+	account, srv := &web.AccountHandlers{}, &mcpapp.Server{}
+	WirePARevokers(conns, account, srv)
+	if account.PARevoker == nil || srv.PARevoker == nil {
+		t.Fatal("revokers not wired with PA off")
+	}
+
+	// A connection that holds tokens.
+	ctx := context.Background()
+	c, err := conns.Manager.Begin(ctx, carol, connection.ServerTG)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, err = conns.Manager.StartOAuth(ctx, carol, c.ID, c.AuthorityRevision); err != nil {
+		t.Fatal(err)
+	}
+	if c, err = conns.Manager.StoreAuthorizationCode(ctx, carol, c.ID, c.AuthorityRevision, connection.NewSecret("fake-code")); err != nil {
+		t.Fatal(err)
+	}
+	tokens := `{"access_token":"fake-at-held","token_type":"Bearer","expires_in":3600,` +
+		`"refresh_token":"fake-rt-held","scope":"` + paTGScope + `"}`
+	if _, err = conns.Manager.CompleteExchange(ctx, carol, c.ID, c.AuthorityRevision, "fake-account", []byte(tokens)); err != nil {
+		t.Fatal(err)
+	}
+
+	// What the account handlers and the MCP delete tool call per principal
+	// (db.Store.RevokeAccountPATokens), through both wired fields.
+	for name, r := range map[string]db.PATokenRevoker{"account": account.PARevoker, "mcp": srv.PARevoker} {
+		if err := r.RevokeHeldTokens(ctx, carol); err != nil {
+			t.Fatalf("%s revoker: %v", name, err)
+		}
+	}
+	if rv := f.revoker.got(); !slices.ContainsFunc(rv, func(s string) bool { return strings.Contains(s, "fake-at-held") }) {
+		t.Fatalf("revocations %v, want the held access token revoked at the provider", rv)
+	}
+}
+
+// TestBuildConnections_Config: no server enabled is nil (nothing could have
+// been connected); an enabled server without its registration refuses
+// startup rather than returning a nil manager.
+func TestBuildConnections_Config(t *testing.T) {
+	fakePAServerNet(t, 4242003)
+	enablePAToolsEnv(t)
+	t.Setenv("PA_ENABLED", "false")
+	t.Setenv("PA_SERVER_TG_ENABLED", "false")
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, err := BuildConnections(cfg, paTestStore(t)); c != nil || err != nil {
+		t.Fatalf("no server enabled: %v, %v, want nil nil", c, err)
+	}
+	t.Setenv("PA_SERVER_TG_ENABLED", "true")
+	t.Setenv("PA_SERVER_TG_CLIENT_ID", "")
+	if c, err := BuildConnections(cfg, paTestStore(t)); c != nil || err == nil {
+		t.Fatalf("enabled server without a client id: %v, %v, want an error", c, err)
+	}
 }
 
 // paTGScope is tg's canonical scope, which a refresh response must carry.
