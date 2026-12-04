@@ -192,8 +192,8 @@ func (s *Server) sweepJTIs(now time.Time) {
 }
 
 // validateCIMDRedirect checks redirectURI against a resolved document. The
-// match is exact, except for an http redirect on 127.0.0.1 or [::1], where
-// any port is accepted (RFC 8252 section 7.3).
+// match is exact, except for an http redirect on 127.0.0.1, [::1] or
+// localhost, where any port is accepted (RFC 8252 section 7.3).
 func (s *Server) validateCIMDRedirect(doc cimd.Document, redirectURI string) error {
 	if cimd.RedirectAllowed(doc.RedirectURIs, redirectURI) {
 		return nil
