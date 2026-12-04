@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.162.2](https://github.com/mctlhq/mctl-telegram/compare/0.162.1...0.162.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **oauth:** accept localhost loopback redirects from CIMD documents ([daf959b](https://github.com/mctlhq/mctl-telegram/commit/daf959ba0bb3f40fa9f7922292f330d6e52756cb))
+* **oauth:** accept localhost loopback redirects from CIMD documents ([dad3ea0](https://github.com/mctlhq/mctl-telegram/commit/dad3ea0d2ac3e63ca36ab569ea48ed3b32d77f59)), closes [#1651](https://github.com/mctlhq/mctl-telegram/issues/1651)
+
 ## [0.162.1](https://github.com/mctlhq/mctl-telegram/compare/0.162.0...0.162.1) (2026-12-04)
 
 
