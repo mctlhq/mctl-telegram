@@ -1251,9 +1251,12 @@ mctl_agent_managed_accounts
 
 ### Symptom
 
-- Alert `MctlAgentManagedPoolWorkerDown` fires when
-  `max(mctl_agent_managed_accounts) > 0` and the `up` series of
-  `labs-agent-worker-managed-preview-base-service` is absent for 10 minutes.
+- Alert `MctlAgentManagedPoolWorkerDown` covers preview. It fires when the
+  preview server reports managed accounts and no `up` series of
+  `labs-agent-worker-managed-preview-base-service` has been positive for 10
+  minutes.
+- Alert `MctlAgentManagedProdWorkerDown` covers production
+  (`labs-agent-worker-managed-base-service`) and also links here.
 - Managed accounts exist but nothing is claiming their jobs; jobs wait.
 
 ### Likely causes
@@ -1268,8 +1271,12 @@ mctl_agent_managed_accounts
 ### Diagnostic queries
 
 ```promql
-max(mctl_agent_managed_accounts)
+# preview
+max(mctl_agent_managed_accounts{namespace="labs", service="labs-mctl-telegram-preview-base-service"})
 up{namespace="labs", service="labs-agent-worker-managed-preview-base-service"}
+# production
+max(mctl_agent_managed_accounts{namespace="labs", service="labs-mctl-telegram-base-service"})
+up{namespace="labs", service="labs-agent-worker-managed-base-service"}
 ```
 
 Check the Argo CD Application, the pod state and the worker log for the
@@ -1284,7 +1291,8 @@ refusal reason. Check the ExternalSecrets for `SecretSynced`.
 
 ### Escalation
 
-- **Warning**: investigate within 1 business day.
+- **Preview (warning)**: investigate within 1 business day.
+- **Production (critical)**: investigate at once; recruiters are not answered.
 
 <a id="mctlagentmanagedaccountmonthcaphit"></a>
 ## MctlAgentManagedAccountMonthCapHit — managed account monthly budget exhausted
