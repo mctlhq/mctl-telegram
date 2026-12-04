@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -193,6 +194,22 @@ func (r Result) DenyCode() DenyCode {
 func deny(code DenyCode, reasons ...string) Result {
 	return Result{Decision: Deny, Reasons: reasons, Code: code}
 }
+
+const (
+	reasonReplyTooLong = "reply exceeds max length once the disclosure is appended"
+	reasonReplyURL     = "reply contains a URL"
+)
+
+// RedraftableReasons returns the stored reasons of the denials that concern
+// only the shape of a draft, so the same job may propose a corrected one
+// (#1646). Every other denial is final for its job: it follows from the
+// account, the conversation or the sender, or (a never intent, a never field,
+// credential-like text) a second try would only be a way around the rule.
+func RedraftableReasons() []string { return []string{reasonReplyTooLong, reasonReplyURL} }
+
+// Redraftable reports whether a stored policy_reasons value is one of
+// RedraftableReasons.
+func Redraftable(stored string) bool { return slices.Contains(RedraftableReasons(), stored) }
 
 const riskyTLD = `com|net|org|io|ru|me|dev|co|ai|app|xyz|zip|link|click|top|info|biz|site|online|live|shop|store|cloud|tech|space|website|fun|icu|cc|tv|ly|sh|to|gg|fm|gl|be|us|uk|de|fr|es|it|nl|pl|cz|eu|in|id|ua|by|kz|tr|cn|jp|br|mx|ca|au|nz|jobs|agency|careers|career|work|works|team|company|group|consulting|solutions|network|community|recruiting|staffing|hr`
 
@@ -551,10 +568,10 @@ func Evaluate(in Input) Result {
 		replyLen += len([]rune(DisclosureSep)) + len([]rune(disclosure))
 	}
 	if replyLen > maxChars {
-		return deny(DenyReplyTooLong, "reply exceeds max length once the disclosure is appended")
+		return deny(DenyReplyTooLong, reasonReplyTooLong)
 	}
 	if containsURL(text) {
-		return deny(DenyReplyURL, "reply contains a URL")
+		return deny(DenyReplyURL, reasonReplyURL)
 	}
 	if containsCredentialLike(text) {
 		return deny(DenyReplyCredentials, "reply contains credentials-like content")
