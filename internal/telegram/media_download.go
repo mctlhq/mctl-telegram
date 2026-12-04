@@ -116,14 +116,14 @@ func prepareMediaRefWith(ctx context.Context, api *tg.Client, peerSpec string, i
 		}
 	}
 	if msg == nil {
-		return nil, nil, fmt.Errorf("message %d not found", messageID)
+		return nil, nil, newCallerFault(ErrMessageNotFound, "message %d not found", messageID)
 	}
 	// messages.getMessages looks up by GLOBAL message ID with no peer scoping
 	// (unlike channels.getMessages) — without this check the confirmation
 	// record could label media from a completely different chat with the
 	// requested peer.
 	if !messageBelongsToPeer(msg, inputPeer) {
-		return nil, nil, fmt.Errorf("message %d does not belong to peer %q", messageID, peerSpec)
+		return nil, nil, newCallerFault(ErrMessageNotInPeer, "message %d does not belong to peer %q", messageID, peerSpec)
 	}
 	// Content protection: the chat owner marked this content non-savable
 	// (Telegram clients disable saving/forwarding). Refuse to mint a
@@ -253,7 +253,7 @@ func findPeerInDialogs(ctx context.Context, api *tg.Client, peerSpec string) (tg
 			return input, nil
 		}
 	}
-	return nil, fmt.Errorf("peer %q not in the dialog list", peerSpec)
+	return nil, newCallerFault(ErrPeerNotInDialogs, "peer %q not in the dialog list", peerSpec)
 }
 
 // largestPhotoSizeType returns the type code of the largest downloadable
