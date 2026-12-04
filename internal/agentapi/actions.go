@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -152,6 +153,26 @@ type actionResponse struct {
 	Reasons      []string `json:"reasons,omitempty"`
 	Status       string   `json:"status"`
 	ApprovalCode string   `json:"approval_code,omitempty"`
+	// Next tells the worker what it may still do with this job (#1646).
+	Next string `json:"next,omitempty"`
+}
+
+// What actionResponse.Next says. Without it a model reads a denial as an
+// invitation to redraft and spends every turn of every attempt on it.
+const (
+	nextRedraft = "This draft was denied because of its text. Fix it and call propose_reply again."
+	nextFinal   = "This decision is final for this job. Do not call propose_reply again; call complete_agent_job."
+)
+
+func nextStep(jobID int64, persisted db.AgentAction) string {
+	switch {
+	case jobID == 0 || persisted.Status == db.ActionApproved:
+		return ""
+	case persisted.Status == db.ActionDenied && policy.Redraftable(persisted.PolicyReasons):
+		return nextRedraft
+	default:
+		return nextFinal
+	}
 }
 
 // pauseAlertWindow bounds how often an account is told that autopilot pause
@@ -333,6 +354,10 @@ func (s *Server) handleProposeReply(w http.ResponseWriter, r *http.Request) {
 		PolicyDecision: string(result.Decision), PolicyReasons: strings.Join(result.Reasons, "; "),
 	}
 
+	if req.JobID != 0 {
+		base.SupersedeDeniedReasons = policy.RedraftableReasons()
+	}
+
 	var actionID int64
 	var approvalCode string
 	notificationQueued := false
@@ -484,9 +509,18 @@ func (s *Server) handleProposeReply(w http.ResponseWriter, r *http.Request) {
 	if persisted.PolicyReasons != "" {
 		responseReasons = strings.Split(persisted.PolicyReasons, "; ")
 	}
+	// Codes and ids only: the draft, the reasons' quoted settings and the
+	// peer stay out of the log.
+	attrs := []any{"user_id", id.UserID, "job_id", req.JobID, "action_id", actionID,
+		"decision", persisted.PolicyDecision, "status", persisted.Status}
+	if result.Decision == policy.Deny {
+		attrs = append(attrs, "evaluated_deny_code", string(result.DenyCode()))
+	}
+	slog.Info("agent propose_reply decided", attrs...)
 	writeJSON(w, http.StatusOK, actionResponse{
 		ActionID: actionID, Decision: persisted.PolicyDecision, Reasons: responseReasons,
 		Status: persisted.Status, ApprovalCode: approvalCode,
+		Next: nextStep(req.JobID, *persisted),
 	})
 }
 

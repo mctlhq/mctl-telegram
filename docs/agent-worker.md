@@ -448,6 +448,16 @@ copy the file to the worker host and record the installed hash:
 shasum -a 256 ~/agent-worker/system-prompt.txt
 ```
 
+## Redrafting after a denial (#1646)
+
+A job holds one `propose_reply` decision. Two denials concern only the text of
+the draft, `reply_too_long` and `reply_contains_url`: after either, the next
+call in the same job replaces the denied action and is judged on its own. Every
+other denial, and a reply parked for approval, is final for the job. The
+response's `next` field tells the worker which case it is, and the server logs
+each decision with its deny code, never the text. With operator routing on, a
+redraftable denial is forwarded only if the job ends with it still in place.
+
 ## Edited and deleted source messages (#949, #950)
 
 A draft answers the text the sender wrote when the job read it. If the sender
