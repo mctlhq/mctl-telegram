@@ -37,7 +37,9 @@ func (e *peerNotAccessibleError) Is(target error) bool {
 // own wording (see callerFault); match with errors.Is.
 var (
 	// ErrPeerNotInDialogs: a bare peer id had no access hash and a dialog
-	// list that was read successfully does not contain it.
+	// list that was read successfully does not contain it. The list is the
+	// recentDialogsLimit most recent dialogs, the same window get_messages
+	// searches before refusing a peer, so an older chat lands here too.
 	ErrPeerNotInDialogs = errors.New("telegram: peer not in the dialog list")
 	// ErrMessageNotFound: the lookup succeeded and returned no such message.
 	ErrMessageNotFound = errors.New("telegram: message not found")
