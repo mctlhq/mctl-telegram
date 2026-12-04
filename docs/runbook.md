@@ -2380,7 +2380,10 @@ client faults and the JSON-RPC rejections that never resolve a handler.
 `status` is `ok`, `error`, `caller_error` or `no_session`, and only the first
 two enter the SLI) counts only records staged by a handler's own
 `Server.audit` call, and of those not the ones Telegram refused as the
-caller's mistake, which are `caller_error`, nor calls by a user with no
+caller's mistake, which are `caller_error` (as are a peer missing from a
+successfully read dialog list of the 200 most recent chats, a message id that is missing or belongs to
+another chat, and a `file_url` its own server answers with a 4xx), nor calls
+by a user with no
 connected account, which are `no_session`. Records
 synthesized by `flushRecordedCall` — every Rule 1 appended error record, every
 Rule 2 record (a failure that never reached `Server.audit`) and every Rule 3
