@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.162.1](https://github.com/mctlhq/mctl-telegram/compare/0.162.0...0.162.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **agent:** let a job redraft a reply denied only for its text ([2a808a9](https://github.com/mctlhq/mctl-telegram/commit/2a808a97f8fdadd72d74e59392abfeaf7288c16a))
+* **agent:** let a job redraft a reply denied only for its text ([8e98158](https://github.com/mctlhq/mctl-telegram/commit/8e981587b99b8cdff47a744b8ae925ddf529dbdf))
+* **mcp:** count a missing peer or message as the caller's error ([a2c3092](https://github.com/mctlhq/mctl-telegram/commit/a2c309283ba010d98fdc5073963ab38398e11b3a))
+* **mcp:** count a missing peer or message as the caller's error ([f54cf32](https://github.com/mctlhq/mctl-telegram/commit/f54cf322b9366cc42c9105aa4c51085262c8063d))
+
 ## [0.162.0](https://github.com/mctlhq/mctl-telegram/compare/0.161.0...0.162.0) (2026-12-03)
 
 
