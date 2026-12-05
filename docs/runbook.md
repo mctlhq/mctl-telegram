@@ -4210,6 +4210,12 @@ mctl-gitops vm-rules is part of enabling the PA (#1318).
   15s. On shutdown the server stops serving first and then waits, at most
   20s, for deliveries already started; one still running is abandoned and
   its row becomes `unknown`, never resent.
+- **Fragment format and rollback (#1664).** New conversation fragments are
+  sealed in format v2, which also binds `pa_fragments.after_seq`. v1 rows
+  written before the upgrade stay readable. A release older than this change
+  cannot open v2 rows: after a rollback, a job whose conversation holds one is
+  cancelled as unreadable until that conversation expires
+  (`PA_CONVERSATION_TTL`, at most 24h).
 - **Consent prompt and command answers (#1348).** The conversation's own
   answers -- the consent prompt with its "I agree" button, and the answers
   to `/new`, `/forget`, `/consent`, a pressed button and a refused message
