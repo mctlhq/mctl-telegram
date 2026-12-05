@@ -169,8 +169,9 @@ func peerLabel(display, username string) string {
 }
 
 // oneLine folds every run of Unicode white space to one space. sanitize.Name
-// keeps the line and paragraph separators (U+2028, U+2029) and U+0085, which
-// a Telegram client draws as a line break.
+// keeps the line and paragraph separators (U+2028, U+2029), which a Telegram
+// client draws as a line break. U+0085 is a control character and is already
+// removed there.
 func oneLine(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }

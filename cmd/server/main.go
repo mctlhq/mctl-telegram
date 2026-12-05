@@ -1476,6 +1476,7 @@ func selectAgentPoolProvider(cfg *config.Config, revocationCache *localjwt.Revoc
 		return nil
 	}
 	p, err := localjwt.NewPoolProvider(localjwt.PoolProviderConfig{
+		Names:           cfg.ManagedPoolNames,
 		Secret:          []byte(cfg.OAUTHJWTSecret),
 		ExpectedIssuer:  strings.TrimRight(cfg.PublicBaseURL, "/"),
 		RevocationCache: revocationCache,

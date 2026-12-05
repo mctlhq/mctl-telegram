@@ -59,6 +59,7 @@ const (
 func enablePAEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("PA_ENABLED", "true")
+	t.Setenv("PA_POOL_NAMES", "main")
 	t.Setenv("PA_BOT_TOKEN", "7000000001:pa-test-token-not-real-0123456789")
 	t.Setenv("PA_WEBHOOK_SECRET", testPASecret)
 	t.Setenv("PA_WEBHOOK_URL", "https://pa.example/pa/bot/webhook")
@@ -713,7 +714,7 @@ func TestBuildPA_RefusesMissingSecrets(t *testing.T) {
 	rc := localjwt.NewRevocationCache(store, time.Second)
 	base := func() *config.Config {
 		return &config.Config{
-			PAEnabled: true, PAWebhookSecret: testPASecret, PABotToken: "7000000001:pa-test-token-not-real-0123456789",
+			PAEnabled: true, PAPoolNames: []string{"main"}, PAWebhookSecret: testPASecret, PABotToken: "7000000001:pa-test-token-not-real-0123456789",
 			EncryptionKey: make([]byte, 32), OAUTHJWTSecret: testPASigningKey, OAUTHJWTSecretDedicated: true, PublicBaseURL: testPABaseURL,
 			PAConversationTTL: time.Hour, PARateMessages: 20, PARateWindow: time.Hour, PAMaxContextTokens: 1000,
 			PABudgetUSDJob: 0.25, PABudgetUSDDay: 2, PABudgetUSDMonth: 20, ManagedBudgetUSDGlobalDay: 20, PAMinTurnUSD: 0.005,
