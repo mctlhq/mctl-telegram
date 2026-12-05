@@ -460,6 +460,7 @@ func TestManagedPool_SharedKeyNeverWired(t *testing.T) {
 				OAUTHJWTSecretDedicated:         false,
 				PublicBaseURL:                   "https://tg.example.test",
 				ManagedRuntimeEnabled:           true,
+				ManagedPoolNames:                []string{"main"},
 				ManagedMaxInflightPerAccount:    1,
 				ManagedMaxJobCostUSD:            0.5,
 				ManagedBudgetUSDPerAccountDay:   1,

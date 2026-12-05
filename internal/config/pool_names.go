@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/mctlhq/mctl-telegram/internal/auth/localjwt"
+	"github.com/mctlhq/mctl-telegram/internal/auth/poolname"
 )
 
 // Default pool names, matching the deployments the runbook mints tokens for.
@@ -46,7 +46,7 @@ func poolNameList(env string, def []string) ([]string, error) {
 		if name == "" {
 			continue
 		}
-		if !localjwt.ValidPoolName(name) {
+		if !poolname.Valid(name) {
 			return nil, fmt.Errorf("%s: invalid pool name %q", env, name)
 		}
 		names = append(names, name)

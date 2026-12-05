@@ -4,11 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/mctlhq/mctl-telegram/internal/auth"
+	"github.com/mctlhq/mctl-telegram/internal/auth/poolname"
 )
 
 // PoolAudience is the aud value of the managed-runtime pool credential: a
@@ -19,11 +19,9 @@ const PoolAudience = "agent-pool"
 // PoolSubjectPrefix prefixes the subject of a pool credential.
 const PoolSubjectPrefix = "pool:"
 
-var poolNameRE = regexp.MustCompile("^[a-z0-9][a-z0-9-]{0,62}$")
-
 // ValidPoolName reports whether name is an acceptable pool name. Shared by
 // the mint handler and the verifier so there is one rule.
-func ValidPoolName(name string) bool { return poolNameRE.MatchString(name) }
+func ValidPoolName(name string) bool { return poolname.Valid(name) }
 
 // PoolProvider authenticates "agent-pool" credentials. It is deliberately a
 // separate type from Provider: the pool belongs to no account, so it never
