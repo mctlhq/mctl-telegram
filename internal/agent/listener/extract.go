@@ -220,6 +220,20 @@ func classifySavedCommand(accountUserID, selfTGID int64, msg *tg.Message, text s
 	if from, set := msg.GetFromID(); set && !isSelfPeer(from, selfTGID) {
 		return Extracted{}, false
 	}
+	// A command is the text the message was sent with. An edit is never
+	// one: the listener tells its own and the connector's sends apart by
+	// message id when they arrive, and an edit changes the text under an
+	// id that check has already passed. The owner resends a command to
+	// correct it. Both callers are covered: the live edit update, and a
+	// history fetch of a message whose text was edited before the poller
+	// read it. An edit Telegram makes on its own (edit_hide) leaves the
+	// sent text in place, so on the history path it still counts.
+	if isEdit {
+		return Extracted{}, false
+	}
+	if d, edited := msg.GetEditDate(); edited && d > 0 && !msg.EditHide {
+		return Extracted{}, false
+	}
 	// Saved Messages is private scratch space. Retain only explicit /mctl
 	// control commands; ordinary personal notes must never enter agent
 	// retention or reach the command router.
