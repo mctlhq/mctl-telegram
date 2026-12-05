@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/mctlhq/mctl-telegram/internal/sanitize"
 )
 
 // NotificationUnanswered tells the owner that a job ended and its chat got
@@ -40,7 +42,10 @@ func silentDenial(reasons string) bool {
 			ReasonSourceEdited, ReasonSourceDeleted:
 			return true
 		}
-		if strings.HasPrefix(r, AudienceReasonPrefix) {
+		// Only an exclusion is the owner's choice. An audience class that
+		// could not be told ("... unknown") leaves the chat unanswered for
+		// missing data, which the owner should hear about.
+		if strings.HasPrefix(r, AudienceReasonPrefix) && strings.HasSuffix(r, " are excluded") {
 			return true
 		}
 	}
@@ -148,15 +153,13 @@ func (s *Store) queueUnansweredAlertTx(ctx context.Context, tx *sql.Tx, jobID in
 // peerLabel names a chat in an owner message. Both inputs are the peer's own
 // text, so they are folded to one short line.
 func peerLabel(display, username string) string {
-	label := strings.Join(strings.Fields(display), " ")
-	if label == "" && strings.TrimSpace(username) != "" {
-		label = "@" + strings.TrimSpace(username)
+	// sanitize.Name also drops control and format characters, so a bidi
+	// override in a display name cannot reorder the rest of the message.
+	if name := sanitize.Name(display, maxPeerLabelRunes); name != "[empty]" {
+		return name
 	}
-	if label == "" {
-		return "a sender"
+	if name := sanitize.Name(username, maxPeerLabelRunes); name != "[empty]" {
+		return "@" + name
 	}
-	if r := []rune(label); len(r) > maxPeerLabelRunes {
-		label = string(r[:maxPeerLabelRunes]) + "..."
-	}
-	return label
+	return "a sender"
 }

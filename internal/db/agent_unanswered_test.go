@@ -122,6 +122,23 @@ func unansweredCases(t *testing.T, setup func(t *testing.T) (*Store, int64)) {
 			t.Fatalf("alerts = %d, want 1", n)
 		}
 	})
+	t.Run("audience class unknown", func(t *testing.T) {
+		f, job := start(t)
+		f.deniedAs(t, job, AudienceReasonPrefix+"chat history unknown")
+		f.complete(t, job, JobIgnored)
+		if n := len(unansweredAlerts(t, f)); n != 1 {
+			t.Fatalf("alerts = %d, want 1", n)
+		}
+	})
+	t.Run("failed through complete with result", func(t *testing.T) {
+		f, job := start(t)
+		if err := f.s.CompleteAgentJobWithResult(context.Background(), f.uid, job.ID, job.Attempts, JobFailed, "done", 0, 0); err != nil {
+			t.Fatalf("complete: %v", err)
+		}
+		if n := len(unansweredAlerts(t, f)); n != 1 {
+			t.Fatalf("alerts = %d, want 1", n)
+		}
+	})
 	quiet := map[string]func(t *testing.T, f *supersessionFixture, job AgentJob){
 		"ignored without a draft": func(t *testing.T, f *supersessionFixture, job AgentJob) {
 			f.complete(t, job, JobIgnored)
@@ -147,7 +164,8 @@ func unansweredCases(t *testing.T, setup func(t *testing.T) (*Store, int64)) {
 			f.complete(t, job, JobFailed)
 		},
 	}
-	for _, reason := range []string{ReasonSourceEdited, ReasonSenderBlocked, ReasonGlobalKill, AudienceReasonPrefix + "new chats are excluded"} {
+	for _, reason := range []string{ReasonSourceEdited, ReasonSourceDeleted, ReasonSenderBlocked, ReasonGlobalKill,
+		ReasonAutopilotPaused, ReasonInstallChanged, AudienceReasonPrefix + "new chats are excluded"} {
 		quiet["silent denial "+reason] = func(t *testing.T, f *supersessionFixture, job AgentJob) {
 			f.deniedAs(t, job, reason)
 			f.complete(t, job, JobIgnored)
@@ -197,4 +215,17 @@ func TestUnansweredAlert_Postgres(t *testing.T) {
 		})
 		return s, uid
 	})
+}
+
+func TestPeerLabel(t *testing.T) {
+	for _, tc := range []struct{ display, username, want string }{
+		{"Alice\n  Bob", "", "Alice Bob"},
+		{"Ali\u202ece\u2066\u200b", "", "Alice"},
+		{"\u202e\u200b", "alice", "@alice"},
+		{"", "", "a sender"},
+	} {
+		if got := peerLabel(tc.display, tc.username); got != tc.want {
+			t.Errorf("peerLabel(%q, %q) = %q, want %q", tc.display, tc.username, got, tc.want)
+		}
+	}
 }

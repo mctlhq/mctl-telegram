@@ -392,8 +392,10 @@ naming the chat, the conversation id and, for a denial, the policy reason
 and repeats for one chat at most once in 6 hours. It stays quiet when a reply
 is sent, approved or waiting for approval, when the job ended without a
 draft, when the conversation is not active or the account is paused or off,
-and for denials the owner caused (blocked sender, audience, install change,
-kill switch) or that newer work replaces (edited or deleted source).
+and for denials the owner caused (blocked sender, an audience exclusion,
+install change, kill switch) or that newer work replaces (edited or deleted
+source). An audience class that could not be told (`audience: ... unknown`)
+does raise the notice.
 
 ### Safe bootstrap and test-window procedure
 
