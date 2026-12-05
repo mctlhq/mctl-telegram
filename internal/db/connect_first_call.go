@@ -15,10 +15,31 @@ const (
 	ConnectOutcomeUnknown = "unknown"
 )
 
-// InsertConnectGrant records one authorization_code grant as an open row.
+// InsertConnectGrant records one authorization_code grant as an open row,
+// unless the same (userID, clientID) already has an open row granted in
+// [joinSince, grantedAt]: a re-authorization then joins that attempt and adds
+// nothing, so one user authorizing twice is not counted twice. The row keeps
+// its own granted_at, so a client re-authorizing in a loop is still judged
+// once per window instead of pushing its judgement away forever.
+//
 // client is the bounded label (claude, chatgpt, other); clientID is kept
 // only so CloseConnectGrants can match the first call to this grant.
-func (s *Store) InsertConnectGrant(ctx context.Context, userID int64, clientID, client string, grantedAt time.Time) error {
+//
+// The lookup and the insert are separate statements: two grants of one pair
+// racing each other can both insert, which counts them as two attempts.
+func (s *Store) InsertConnectGrant(ctx context.Context, userID int64, clientID, client string, grantedAt, joinSince time.Time) error {
+	var open int
+	if err := s.DB.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM connect_first_call
+		 WHERE outcome IS NULL AND user_id = $1 AND client_id = $2
+		   AND granted_at >= $3 AND granted_at <= $4`,
+		userID, clientID, joinSince.UTC(), grantedAt.UTC(),
+	).Scan(&open); err != nil {
+		return fmt.Errorf("insert connect grant: find open grant: %w", err)
+	}
+	if open > 0 {
+		return nil
+	}
 	if _, err := s.DB.ExecContext(ctx,
 		`INSERT INTO connect_first_call (user_id, client_id, client, granted_at) VALUES ($1, $2, $3, $4)`,
 		userID, clientID, client, grantedAt.UTC(),
