@@ -762,10 +762,12 @@ func ValidAudienceExcludes(csv string, installed bool) error {
 // send, so a peer that drops out of the audience mid-conversation gets no
 // further replies.
 //
-// A chat is existing when its conversation began before the assistant was
-// installed, or the peer is a contact; every other chat is new. Anything
-// the decision needs but cannot see excludes rather than admits: an
-// unknown contact status, no install time, or an unrecognised class.
+// A chat is existing when it began before the assistant was installed, or
+// the peer is a contact; every other chat is new. "Began" is judged by
+// Telegram's history as well as by the local row, which is only as old as
+// the first message the listener saw (#1647). Anything the decision needs
+// but cannot see excludes rather than admits: an unknown contact status, a
+// history never read, no install time, or an unrecognised class.
 func AudienceExcluded(p db.AgentProfile, c db.Conversation) (string, bool) {
 	ex := map[string]bool{}
 	for _, part := range strings.Split(p.AudienceExcludes, ",") {
@@ -799,7 +801,7 @@ func AudienceExcluded(p db.AgentProfile, c db.Conversation) (string, bool) {
 		if p.AssistantInstalledAt.IsZero() {
 			return db.AudienceReasonPrefix + "no install time to judge new chats against", true
 		}
-		existing := contact || (!c.CreatedAt.IsZero() && c.CreatedAt.Before(p.AssistantInstalledAt))
+		existing := contact || BeganBeforeInstall(p, c)
 		switch {
 		case existing && ex[AudienceExistingChats]:
 			return db.AudienceReasonPrefix + "existing chats are excluded", true
@@ -807,9 +809,42 @@ func AudienceExcluded(p db.AgentProfile, c db.Conversation) (string, bool) {
 			// Only a contact makes a chat begun after the install existing;
 			// without the contact status the class cannot be told.
 			return db.AudienceReasonPrefix + "contact status unknown", true
+		case !existing && !HistoryClearBeforeInstall(p, c):
+			return db.AudienceReasonPrefix + "chat history unknown", true
 		case !existing && ex[AudienceNewChats]:
 			return db.AudienceReasonPrefix + "new chats are excluded", true
 		}
 	}
 	return "", false
+}
+
+// BeganBeforeInstall reports evidence that the chat predates the assistant
+// install: the conversation row or a message in Telegram's history is older.
+// Telegram dates have second resolution, so the comparison does too.
+func BeganBeforeInstall(p db.AgentProfile, c db.Conversation) bool {
+	installed := p.AssistantInstalledAt.Truncate(time.Second)
+	older := func(t time.Time) bool { return !t.IsZero() && t.Before(installed) }
+	return older(c.CreatedAt) || older(c.PriorMessageAt)
+}
+
+// HistoryClearBeforeInstall reports that Telegram's history was read up to
+// the install and held no message.
+func HistoryClearBeforeInstall(p db.AgentProfile, c db.Conversation) bool {
+	return !c.HistoryClearBefore.IsZero() &&
+		!c.HistoryClearBefore.Truncate(time.Second).Before(p.AssistantInstalledAt.Truncate(time.Second))
+}
+
+// NeedsHistoryCheck reports that the audience setting depends on whether the
+// chat is new and neither the peer's contact status, the row nor an earlier
+// history read settles it.
+func NeedsHistoryCheck(p db.AgentProfile, c db.Conversation) bool {
+	if p.AssistantInstalledAt.IsZero() || c.PeerContact == db.PeerContactYes {
+		return false
+	}
+	asks := false
+	for _, part := range strings.Split(p.AudienceExcludes, ",") {
+		part = strings.TrimSpace(part)
+		asks = asks || part == AudienceNewChats || part == AudienceExistingChats
+	}
+	return asks && !BeganBeforeInstall(p, c) && !HistoryClearBeforeInstall(p, c)
 }
