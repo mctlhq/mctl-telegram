@@ -212,6 +212,11 @@ func migrateAgent(ctx context.Context, dbConn migrateDB, pg bool) error {
 	if err := addColumnIfMissing(ctx, dbConn, pg, "agent_jobs", "runtime", "TEXT", "TEXT"); err != nil {
 		return err
 	}
+	// conversations.unanswered_alert_at (#1646): when the owner was last told
+	// this chat got no reply.
+	if err := addColumnIfMissing(ctx, dbConn, pg, "conversations", "unanswered_alert_at", "TIMESTAMPTZ", "DATETIME"); err != nil {
+		return err
+	}
 	// conversations.peer_contact: whether the peer was in the owner's
 	// contacts on the latest inbound message: 'contact', 'non_contact', or
 	// '' when Telegram did not say.
