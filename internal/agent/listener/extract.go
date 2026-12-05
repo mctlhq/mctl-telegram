@@ -39,11 +39,12 @@ type Extracted struct {
 	// update carried the sender's full user entity, "" otherwise (none, or
 	// a min entity).
 	SenderContact string
-	// SentAt is when Telegram says the owner sent this message (msg.Date),
-	// set only for EventKindOwnerOutgoing. An edit keeps the original send
-	// time, so editing an old message is not fresh engagement (#953). Zero
-	// when Telegram gave no date.
+	// SentAt is when Telegram says this message was sent (msg.Date). An edit
+	// keeps the original send time, so editing an old message is not fresh
+	// engagement (#953). Zero when Telegram gave no date.
 	SentAt time.Time
+	// EditedAt is Telegram's edit time, set only for an edit.
+	EditedAt time.Time
 }
 
 // eventIDForMessage builds the deterministic dedup key for a message-bearing
@@ -120,11 +121,7 @@ func ExtractMessage(accountUserID, selfTGID int64, msg *tg.Message, ents tg.Enti
 			MessageID:  int64(msg.ID),
 			Body:       msg.Message,
 		}
-		var sentAt time.Time
-		if msg.Date > 0 {
-			sentAt = time.Unix(int64(msg.Date), 0).UTC()
-		}
-		return Extracted{Event: ev, SentAt: sentAt}, true
+		return Extracted{Event: ev, SentAt: telegramTime(msg.Date), EditedAt: telegramTime(editDate(msg, isEdit))}, true
 	}
 
 	// Media counts as content (#948): a file, photo or voice note with no
@@ -174,7 +171,8 @@ func ExtractMessage(accountUserID, selfTGID int64, msg *tg.Message, ents tg.Enti
 			contact = db.PeerContactYes
 		}
 	}
-	return Extracted{Event: ev, SenderAccessHash: senderAccessHash(senderUser, hasSenderUser), SenderContact: contact}, true
+	return Extracted{Event: ev, SenderAccessHash: senderAccessHash(senderUser, hasSenderUser), SenderContact: contact,
+		SentAt: telegramTime(msg.Date), EditedAt: telegramTime(editDate(msg, isEdit))}, true
 }
 
 // hiddenEdit reports an edit Telegram made without the sender editing
@@ -237,7 +235,8 @@ func classifySavedCommand(accountUserID, selfTGID int64, msg *tg.Message, text s
 		MessageID:  int64(msg.ID),
 		Body:       msg.Message,
 	}
-	return Extracted{Event: ev, SavedCommandText: msg.Message}, true
+	return Extracted{Event: ev, SavedCommandText: msg.Message,
+		SentAt: telegramTime(msg.Date), EditedAt: telegramTime(editDate(msg, isEdit))}, true
 }
 
 // ExtractSavedHistoryMessage classifies one message fetched via
@@ -272,6 +271,14 @@ func senderAccessHash(u *tg.User, ok bool) int64 {
 		return 0
 	}
 	return u.AccessHash
+}
+
+// telegramTime converts a Telegram date, keeping "not given" as zero.
+func telegramTime(unix int) time.Time {
+	if unix <= 0 {
+		return time.Time{}
+	}
+	return time.Unix(int64(unix), 0).UTC()
 }
 
 func editDate(msg *tg.Message, isEdit bool) int {

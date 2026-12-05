@@ -366,6 +366,25 @@ to the Communication Agent: see
 [`docs/reports/mcp-apps-spike.md`](reports/mcp-apps-spike.md) for the
 flag-gated MCP Apps prototype's own technical report.)
 
+**Old updates after switching on or after an outage.** Telegram delivers
+everything past the listener's stored watermark. An incoming message or a
+Saved Messages command sent before the listener was last switched on
+(`agent_profiles.listener_enabled_at`), or older than 24 hours, creates no
+job and runs no command. `/mctl pause`, `/mctl takeover` and `/mctl reject`
+still run when only the 24-hour limit applies, because they can only restrict
+the agent. A profile already listening when the column was added has no
+stamp until its listener is switched off and on; the 24-hour limit covers it.
+
+**New or existing chat.** When the audience setting excludes `new_chats` or
+`existing_chats`, a non-contact conversation first seen after the install is
+checked against Telegram's history before the install time
+(`conversations.prior_message_at`, `history_clear_before`). If the history
+cannot be read, the message is not answered, a Warn line `agent listener:
+chat history unknown` names the conversation id and the cause, and the
+peer's next message tries again. Conversations that predate this check read
+as unknown until their next incoming message: a draft or approval pending
+across the upgrade can be denied with `audience: chat history unknown`.
+
 ### Safe bootstrap and test-window procedure
 
 1. Start dark: server deployed by exact commit SHA with
