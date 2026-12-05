@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.162.4](https://github.com/mctlhq/mctl-telegram/compare/0.162.3...0.162.4) (2026-12-05)
+
+
+### Bug Fixes
+
+* **connectfunnel:** judge connection attempts over one hour ([76182f7](https://github.com/mctlhq/mctl-telegram/commit/76182f78370a78beca2d74882e754af979904546))
+* **connectfunnel:** judge connection attempts over one hour ([0749ee8](https://github.com/mctlhq/mctl-telegram/commit/0749ee80a28c9ef813e0eb058b724f1c48b5ffc9)), closes [#1657](https://github.com/mctlhq/mctl-telegram/issues/1657)
+
 ## [0.162.3](https://github.com/mctlhq/mctl-telegram/compare/0.162.2...0.162.3) (2026-12-05)
 
 
