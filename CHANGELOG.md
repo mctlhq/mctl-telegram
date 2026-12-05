@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.162.6](https://github.com/mctlhq/mctl-telegram/compare/0.162.5...0.162.6) (2026-12-05)
+
+
+### Bug Fixes
+
+* **agent:** accept only listed pool names on each claim route ([d370f52](https://github.com/mctlhq/mctl-telegram/commit/d370f52115896ce504b100302f5bf2ebcb3ca8a1))
+* **agent:** accept only listed pool names on each claim route ([91abbd0](https://github.com/mctlhq/mctl-telegram/commit/91abbd09cd46d35f5ace2288a18a7c8e645b77f6)), closes [#1644](https://github.com/mctlhq/mctl-telegram/issues/1644)
+* **agent:** do not act on replayed updates after enabling the listener ([64174da](https://github.com/mctlhq/mctl-telegram/commit/64174da04166423b1dbfd02b6da5964544a474f8))
+* **agent:** do not act on replayed updates after enabling the listener ([e9ffeeb](https://github.com/mctlhq/mctl-telegram/commit/e9ffeebdebc7aaab83fa49d37bd1b61def899c39)), closes [#1647](https://github.com/mctlhq/mctl-telegram/issues/1647)
+* **agent:** fold every white space in the unanswered-chat label ([8c523ec](https://github.com/mctlhq/mctl-telegram/commit/8c523ecb85f2ac7e6cce71e3fac04baae4f52a27)), closes [#1646](https://github.com/mctlhq/mctl-telegram/issues/1646)
+* **agent:** keep the shared-key pool test meaningful ([ed1ab11](https://github.com/mctlhq/mctl-telegram/commit/ed1ab11f2ce850fc7b007d32f0aebfd9bb8f383f))
+* **agent:** notify on unknown audience class, sanitize peer label ([008a022](https://github.com/mctlhq/mctl-telegram/commit/008a022480263223240c1138b4a790a5b7838388))
+* **agent:** tell the owner which chat a job left without a reply ([406cc18](https://github.com/mctlhq/mctl-telegram/commit/406cc18c6a5f18dd87a0a7263832eb44243bfe2d))
+* **agent:** tell the owner which chat a job left without a reply ([1903330](https://github.com/mctlhq/mctl-telegram/commit/1903330edfa1750e876b0308b2874a826dde9c59)), closes [#1646](https://github.com/mctlhq/mctl-telegram/issues/1646)
+* **pa:** bind fragment after_seq into the sealed AAD ([3b4e3c0](https://github.com/mctlhq/mctl-telegram/commit/3b4e3c06d88edeba64dcbcf7b3b29e51964146e9))
+* **pa:** bind fragment after_seq into the sealed AAD ([b3c5131](https://github.com/mctlhq/mctl-telegram/commit/b3c51310364ca9172bfe66747689775a157f8a9e)), closes [#1664](https://github.com/mctlhq/mctl-telegram/issues/1664)
+
 ## [0.162.5](https://github.com/mctlhq/mctl-telegram/compare/0.162.4...0.162.5) (2026-12-05)
 
 
