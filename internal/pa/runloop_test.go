@@ -1546,3 +1546,81 @@ func TestRunLoop_LeaseExpiryAlertsAdmins(t *testing.T) {
 		t.Fatalf("admin got %q, want %q", sentAdmin, wantAdmin)
 	}
 }
+
+// fragmentTrace is the claim's history as "kind:text", in order.
+func fragmentTrace(frags []wireFragment) []string {
+	out := make([]string, 0, len(frags))
+	for _, f := range frags {
+		out = append(out, f.Kind+":"+f.Text)
+	}
+	return out
+}
+
+// TestRunLoop_MessageDuringRunFollowsTheAnswer (#1661): a message that
+// arrives while a run is going is read by the next run only, after the
+// answer that run gave, so that the history ends with it.
+func TestRunLoop_MessageDuringRunFollowsTheAnswer(t *testing.T) {
+	stores := map[string]func(*testing.T) *db.Store{"sqlite": newStore, "postgres": newPostgresStore}
+	for name, open := range stores {
+		t.Run(name, func(t *testing.T) {
+			h := newRunLoopHarnessOn(t, open(t))
+			h.consent(aliceID)
+			reply := func(c claimResponse, text string) {
+				t.Helper()
+				if w := h.post(RouteTurn, c.Token, turnRequest{ContextTokens: 100}); w.Code != http.StatusOK {
+					t.Fatalf("turn: %d %s", w.Code, w.Body)
+				}
+				cost := 0.01
+				if w := h.post(RouteReply, c.Token, replyRequest{Text: text, CostUSD: &cost}); w.Code != http.StatusOK {
+					t.Fatalf("reply: %d %s", w.Code, w.Body)
+				}
+			}
+			h.text(aliceID, "first")
+			c1 := h.mustClaim()
+			h.text(aliceID, "second")
+			reply(c1, "one")
+			c2 := h.mustClaim()
+			want := []string{"text:first", "assistant:one", "text:second"}
+			if got := fragmentTrace(c2.Fragments); !slices.Equal(got, want) {
+				t.Fatalf("second claim = %v, want %v", got, want)
+			}
+			h.text(aliceID, "third")
+			reply(c2, "two")
+			c3 := h.mustClaim()
+			want = []string{"text:first", "assistant:one", "text:second", "assistant:two", "text:third"}
+			if got := fragmentTrace(c3.Fragments); !slices.Equal(got, want) {
+				t.Fatalf("third claim = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// loadHook runs before, once, ahead of a history load: after the claim
+// committed and before its fragments are read.
+type loadHook struct {
+	*db.Store
+	before func()
+}
+
+func (s *loadHook) LoadPAFragments(ctx context.Context, principal int64, conversationID string, now time.Time) ([]convo.SealedFragment, error) {
+	if f := s.before; f != nil {
+		s.before = nil
+		f()
+	}
+	return s.Store.LoadPAFragments(ctx, principal, conversationID, now)
+}
+
+// TestRunLoop_MessageBetweenClaimAndLoadWaits (#1661): a message stored
+// after the claim is not in that run's history, even if it is there by the
+// time the history is read.
+func TestRunLoop_MessageBetweenClaimAndLoadWaits(t *testing.T) {
+	hook := &loadHook{}
+	h := newRunLoopHarness(t, withStore(func(s *db.Store) RunLoopStore { hook.Store = s; return hook }))
+	h.consent(aliceID)
+	h.text(aliceID, "first")
+	hook.before = func() { h.text(aliceID, "second") }
+	c := h.mustClaim()
+	if want := []string{"text:first"}; !slices.Equal(fragmentTrace(c.Fragments), want) {
+		t.Fatalf("claim = %v, want %v", fragmentTrace(c.Fragments), want)
+	}
+}

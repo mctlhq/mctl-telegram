@@ -271,6 +271,10 @@ type Job struct {
 	// root context; it never leaves the server). Empty for a job queued
 	// before the column existed.
 	TraceContext string
+	// ContextSeq is the last fragment seq of the conversation when the
+	// current attempt was claimed: the run sees nothing later. 0 for a job
+	// claimed before the column existed.
+	ContextSeq int64
 }
 
 // Ref names one attempt of one job, as a verified pa-job token does. Every

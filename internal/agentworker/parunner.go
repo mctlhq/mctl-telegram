@@ -1132,8 +1132,17 @@ func paMessages(frags []paFragment) []ChatMessage {
 			msgs = append(msgs, ChatMessage{Role: "user", Content: paExternalBlock(f)})
 		}
 	}
+	// A request must not end with an assistant message: some models reject
+	// it and the others continue the old answer. The server orders history
+	// so that it does not (#1661); this covers rows stored before that.
+	if msgs[len(msgs)-1].Role == "assistant" {
+		msgs = append(msgs, ChatMessage{Role: "user", Content: paUnansweredNote})
+	}
 	return msgs
 }
+
+// paUnansweredNote closes a history that ends with an earlier answer.
+const paUnansweredNote = "Answer my latest message that your previous replies have not addressed."
 
 // paExternalEscaper escapes external text unconditionally: every "<" and
 // ">" becomes an entity, as does "&" so an entity in the text stays
