@@ -366,6 +366,16 @@ to the Communication Agent: see
 [`docs/reports/mcp-apps-spike.md`](reports/mcp-apps-spike.md) for the
 flag-gated MCP Apps prototype's own technical report.)
 
+**A chat that got no reply.** When a job ends with its draft denied, or fails
+for good (`failed`, `dead_letter`), the owner gets a Saved Messages notice
+naming the chat, the conversation id and, for a denial, the policy reason
+(`owner_notifications.kind=unanswered`). It carries no message or draft text
+and repeats for one chat at most once in 6 hours. It stays quiet when a reply
+is sent, approved or waiting for approval, when the job ended without a
+draft, when the conversation is not active or the account is paused or off,
+and for denials the owner caused (blocked sender, audience, install change,
+kill switch) or that newer work replaces (edited or deleted source).
+
 ### Safe bootstrap and test-window procedure
 
 1. Start dark: server deployed by exact commit SHA with

@@ -155,11 +155,11 @@ const (
 // wording ever changed. PolicyReasons is the "; "-joined reason list, and
 // the caller compares whole elements of it rather than the joined string,
 // so appending a second reason to this denial does not break the match.
-const ReasonAutopilotPaused = "autopilot paused for this account"
+const ReasonAutopilotPaused = db.ReasonAutopilotPaused
 
 // ReasonInstallChanged is the reason an install-revision denial carries.
 // Exported so the executor and /mctl approve can recognise it.
-const ReasonInstallChanged = "the assistant install changed since this work began"
+const ReasonInstallChanged = db.ReasonInstallChanged
 
 // ReasonInstallRevisionMissing is the reason an Evaluate input without an
 // install revision carries.
@@ -435,7 +435,7 @@ func phoneDigitsAndGroups(s string) (string, []string) {
 // Evaluate applies hard denials first, then accumulates approval requirements.
 func Evaluate(in Input) Result {
 	if in.GlobalKill {
-		return deny(DenyGlobalKill, "global kill switch engaged")
+		return deny(DenyGlobalKill, db.ReasonGlobalKill)
 	}
 	// A worker that accidentally pairs one user's AgentProfile with another
 	// user's Conversation must not authorize a reply under the wrong
@@ -497,7 +497,7 @@ func Evaluate(in Input) Result {
 		return deny(DenyConvStateUnknown, "unrecognized conversation state "+strconv.Quote(in.Conversation.State))
 	}
 	if isBlocked(in.Profile.BlockedSenders, in.Conversation.PeerTGID) {
-		return deny(DenySenderBlocked, "sender is blocked")
+		return deny(DenySenderBlocked, db.ReasonSenderBlocked)
 	}
 	if reason, out := AudienceExcluded(in.Profile, in.Conversation); out {
 		return deny(DenyAudienceExcluded, reason)
@@ -788,27 +788,27 @@ func AudienceExcluded(p db.AgentProfile, c db.Conversation) (string, bool) {
 	if ex[AudienceContacts] || ex[AudienceNonContacts] {
 		switch {
 		case !known:
-			return "audience: contact status unknown", true
+			return db.AudienceReasonPrefix + "contact status unknown", true
 		case contact && ex[AudienceContacts]:
-			return "audience: contacts are excluded", true
+			return db.AudienceReasonPrefix + "contacts are excluded", true
 		case !contact && ex[AudienceNonContacts]:
-			return "audience: non-contacts are excluded", true
+			return db.AudienceReasonPrefix + "non-contacts are excluded", true
 		}
 	}
 	if ex[AudienceNewChats] || ex[AudienceExistingChats] {
 		if p.AssistantInstalledAt.IsZero() {
-			return "audience: no install time to judge new chats against", true
+			return db.AudienceReasonPrefix + "no install time to judge new chats against", true
 		}
 		existing := contact || (!c.CreatedAt.IsZero() && c.CreatedAt.Before(p.AssistantInstalledAt))
 		switch {
 		case existing && ex[AudienceExistingChats]:
-			return "audience: existing chats are excluded", true
+			return db.AudienceReasonPrefix + "existing chats are excluded", true
 		case !existing && !known:
 			// Only a contact makes a chat begun after the install existing;
 			// without the contact status the class cannot be told.
-			return "audience: contact status unknown", true
+			return db.AudienceReasonPrefix + "contact status unknown", true
 		case !existing && ex[AudienceNewChats]:
-			return "audience: new chats are excluded", true
+			return db.AudienceReasonPrefix + "new chats are excluded", true
 		}
 	}
 	return "", false
