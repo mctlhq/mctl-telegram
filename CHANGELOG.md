@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.162.5](https://github.com/mctlhq/mctl-telegram/compare/0.162.4...0.162.5) (2026-12-05)
+
+
+### Bug Fixes
+
+* **pa:** keep a message sent during a run after that run's answer ([ac5e98b](https://github.com/mctlhq/mctl-telegram/commit/ac5e98b051bc4f5b59ea0bb858432071fa1f0102))
+* **pa:** keep a message sent during a run after that run's answer ([cfff514](https://github.com/mctlhq/mctl-telegram/commit/cfff514ba959c529fb01cb11f5b95421678f8286))
+
 ## [0.162.4](https://github.com/mctlhq/mctl-telegram/compare/0.162.3...0.162.4) (2026-12-05)
 
 
