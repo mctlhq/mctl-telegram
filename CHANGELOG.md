@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.162.7](https://github.com/mctlhq/mctl-telegram/compare/0.162.6...0.162.7) (2026-12-05)
+
+
+### Bug Fixes
+
+* **agent:** never read an edited Saved Messages message as a command ([2ed98f5](https://github.com/mctlhq/mctl-telegram/commit/2ed98f54589250ea896f58e66a7de69d0ba78ecf))
+* **agent:** never read an edited Saved Messages message as a command ([c6c900e](https://github.com/mctlhq/mctl-telegram/commit/c6c900e51ff3ddc12db73f858e49d3555c3723d6))
+
 ## [0.162.6](https://github.com/mctlhq/mctl-telegram/compare/0.162.5...0.162.6) (2026-12-05)
 
 
