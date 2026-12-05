@@ -56,7 +56,7 @@ func TestOnMessage_EchoOfUnconfirmedAgentSendIsNotTakeover(t *testing.T) {
 	l, store, acct := newTestListener(t, nil)
 	id := seedUnconfirmedSend(t, store, acct.userID, "Thanks, Bob. - AI assistant")
 
-	echo := &tg.Message{ID: 880, Out: true, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Thanks, Bob. - AI assistant"}
+	echo := &tg.Message{Date: recent(), ID: 880, Out: true, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Thanks, Bob. - AI assistant"}
 	if err := l.onMessage(ctx, acct, ents(), echo, false); err != nil {
 		t.Fatalf("echo: %v", err)
 	}
@@ -83,7 +83,7 @@ func TestOnMessage_EditedCopyOfUnconfirmedAgentSendIsTakeover(t *testing.T) {
 	l, store, acct := newTestListener(t, nil)
 	seedUnconfirmedSend(t, store, acct.userID, "Thanks, Bob. - AI assistant")
 
-	edited := &tg.Message{ID: 881, Out: true, PeerID: &tg.PeerUser{UserID: recruit},
+	edited := &tg.Message{Date: recent(), ID: 881, Out: true, PeerID: &tg.PeerUser{UserID: recruit},
 		Message: "Thanks, Bob. - AI assistant", EditDate: int(time.Now().Unix())}
 	if err := l.onMessage(ctx, acct, ents(), edited, false); err != nil {
 		t.Fatalf("edited copy: %v", err)
@@ -100,7 +100,7 @@ func TestOnMessage_OwnerTextBesideUnconfirmedSendIsTakeover(t *testing.T) {
 	l, store, acct := newTestListener(t, nil)
 	seedUnconfirmedSend(t, store, acct.userID, "Thanks, Bob. - AI assistant")
 
-	human := &tg.Message{ID: 882, Out: true, PeerID: &tg.PeerUser{UserID: recruit}, Message: "I'll take it from here"}
+	human := &tg.Message{Date: recent(), ID: 882, Out: true, PeerID: &tg.PeerUser{UserID: recruit}, Message: "I'll take it from here"}
 	if err := l.onMessage(ctx, acct, ents(), human, false); err != nil {
 		t.Fatalf("owner message: %v", err)
 	}
