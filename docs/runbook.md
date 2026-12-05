@@ -1826,6 +1826,12 @@ ChatGPT got a token and then posted to `/` instead of `/mcp`.
 - `outcome="ok"`: a successful call within an hour of the grant.
 - `outcome="none_within_window"`: none within an hour. A call that
   comes later does not change it.
+- `outcome="unknown"`: the process could not observe the answer, and
+  `reason` says why. `insert_error` means the grant's row could not be
+  written. `restart` means it was granted before the current process
+  started: a close that failed in the previous process left no trace.
+  `close_error` means a close failed while the row's window was open.
+  `unknown` is never folded into `none_within_window`.
 
 The window was five minutes until 2026-12-05. ChatGPT does not list tools
 when a connector is added, so a ChatGPT user's first call comes whenever
@@ -1834,12 +1840,6 @@ they next use the connector. That night two working connectors first called
 fired on them. A broken connector never calls, so the hour still catches it,
 up to an hour later. The cost is that a rollout turns every grant from the
 hour before it into `unknown/restart`.
-- `outcome="unknown"`: the process could not observe the answer, and
-  `reason` says why. `insert_error` means the grant's row could not be
-  written. `restart` means it was granted before the current process
-  started: a close that failed in the previous process left no trace.
-  `close_error` means a close failed while the row's window was open.
-  `unknown` is never folded into `none_within_window`.
 
 Each grant is a row in `connect_first_call`, so the correlation survives a
 restart. The first successful call closes it with
