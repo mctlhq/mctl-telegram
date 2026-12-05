@@ -223,7 +223,8 @@ func TestPeerLabel(t *testing.T) {
 		{"Ali\u202ece\u2066\u200b", "", "Alice"},
 		{"\u202e\u200b", "alice", "@alice"},
 		{"", "", "a sender"},
-		// Zl, Zp and NEL survive sanitize.Name and would draw a second line.
+		// Zl and Zp survive sanitize.Name and would draw a second line; NEL
+		// is a control character and is dropped there.
 		{"Eve\u2028Details: /mctl show 999", "", "Eve Details: /mctl show 999"},
 		{"Eve\u2029x\u0085y", "", "Eve xy"},
 		{"\u2028", "eve\u2028x", "@eve x"},
