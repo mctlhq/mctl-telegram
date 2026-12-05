@@ -1202,12 +1202,11 @@ func (l *RunLoop) appendFragment(ctx context.Context, tx *sql.Tx, j jobs.Job, f 
 	if err != nil {
 		return 0, err
 	}
-	sf, err := l.sealer.Seal(j.Principal, j.ConversationID, seq, f)
+	sf, err := l.sealer.SealAfter(j.Principal, j.ConversationID, seq, j.ContextSeq, f)
 	if err != nil {
 		return 0, err
 	}
 	sf.CreatedAt = l.now()
-	sf.AfterSeq = j.ContextSeq
 	return seq, l.store.AppendPAFragment(ctx, tx, sf)
 }
 
