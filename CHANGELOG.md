@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.162.3](https://github.com/mctlhq/mctl-telegram/compare/0.162.2...0.162.3) (2026-12-05)
+
+
+### Bug Fixes
+
+* **deps:** upgrade go-jose to 4.1.6 and chi to 5.4.0 ([905b260](https://github.com/mctlhq/mctl-telegram/commit/905b26066ebe3ff10dc10b1a6f762e914ac03617))
+* **deps:** upgrade go-jose to 4.1.6 and chi to 5.4.0 ([b3e28a5](https://github.com/mctlhq/mctl-telegram/commit/b3e28a5367e69f0d8541a1d193ef9479b918b46b))
+
 ## [0.162.2](https://github.com/mctlhq/mctl-telegram/compare/0.162.1...0.162.2) (2026-12-04)
 
 
