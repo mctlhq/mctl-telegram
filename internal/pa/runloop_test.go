@@ -207,7 +207,7 @@ func newRunLoopHarnessOn(t *testing.T, store *db.Store, opts ...rlOption) *runLo
 	h.issuer = iss
 	cache := localjwt.NewRevocationCache(store, time.Minute)
 	h.cache = cache
-	pool, err := localjwt.NewPoolProvider(localjwt.PoolProviderConfig{Secret: runLoopSecret, ExpectedIssuer: runLoopIssuer, RevocationCache: cache})
+	pool, err := localjwt.NewPoolProvider(localjwt.PoolProviderConfig{Secret: runLoopSecret, ExpectedIssuer: runLoopIssuer, RevocationCache: cache, Names: []string{"main"}})
 	if err != nil {
 		t.Fatal(err)
 	}

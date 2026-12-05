@@ -48,6 +48,7 @@ func newManagedSurface(t *testing.T, managedEnabled bool) *managedSurface {
 		PublicBaseURL:                   "https://tg.example.test",
 		AgentEnabled:                    true,
 		ManagedRuntimeEnabled:           managedEnabled,
+		ManagedPoolNames:                []string{"main"},
 		ManagedMaxInflightPerAccount:    1,
 		ManagedMaxJobCostUSD:            0.5,
 		ManagedBudgetUSDPerAccountDay:   1,
@@ -419,6 +420,7 @@ func TestManagedPool_DedicatedKeyOnly(t *testing.T) {
 	t.Setenv("OAUTH_JWT_SECRET", legacy)
 	t.Setenv("PUBLIC_BASE_URL", "https://tg.example.test")
 	t.Setenv("MANAGED_RUNTIME_ENABLED", "true")
+	t.Setenv("MANAGED_POOL_NAMES", "main")
 	t.Setenv("AGENT_ENABLED", "true")
 	cfg, err := config.Load()
 	if err != nil {
@@ -518,13 +520,14 @@ func TestPoolMintEnabled(t *testing.T) {
 func TestPoolMintForPA_GrantsNoManagedClaim(t *testing.T) {
 	s := newManagedSurfaceWith(t, &config.Config{
 		AuthMode: "local-jwt", OAUTHJWTSecret: managedTestSecret, OAUTHJWTSecretDedicated: true,
-		PublicBaseURL: "https://tg.example.test", AgentEnabled: true, PAEnabled: true,
+		PublicBaseURL: "https://tg.example.test", AgentEnabled: true, PAEnabled: true, PAPoolNames: []string{"main"},
 	})
 	s.seedManaged(9401, 1)
 	token, _ := s.mintPool()
 
 	verifier, err := localjwt.NewPoolProvider(localjwt.PoolProviderConfig{
 		Secret: []byte(managedTestSecret), ExpectedIssuer: "https://tg.example.test", RevocationCache: s.rc,
+		Names: []string{"main"},
 	})
 	if err != nil {
 		t.Fatal(err)

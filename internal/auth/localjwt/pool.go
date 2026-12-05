@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/mctlhq/mctl-telegram/internal/auth"
@@ -31,6 +32,8 @@ type PoolProvider struct {
 	Secret          []byte
 	ExpectedIssuer  string
 	RevocationCache *RevocationCache
+	// names are the pools this route accepts (#1644).
+	names []string
 }
 
 // PoolProviderConfig is the constructor input for NewPoolProvider.
@@ -38,6 +41,10 @@ type PoolProviderConfig struct {
 	Secret          []byte
 	ExpectedIssuer  string
 	RevocationCache *RevocationCache
+	// Names are the pool names this claim route accepts. Required: a
+	// provider that accepted any pool would let one worker's token claim
+	// another's jobs.
+	Names []string
 }
 
 // NewPoolProvider validates inputs. A pool with no revocation path must not
@@ -52,7 +59,16 @@ func NewPoolProvider(cfg PoolProviderConfig) (*PoolProvider, error) {
 	if cfg.RevocationCache == nil {
 		return nil, errors.New("localjwt: pool provider requires a revocation cache")
 	}
-	return &PoolProvider{Secret: cfg.Secret, ExpectedIssuer: cfg.ExpectedIssuer, RevocationCache: cfg.RevocationCache}, nil
+	if len(cfg.Names) == 0 {
+		return nil, errors.New("localjwt: pool provider requires the accepted pool names")
+	}
+	for _, name := range cfg.Names {
+		if !ValidPoolName(name) {
+			return nil, fmt.Errorf("localjwt: invalid accepted pool name %q", name)
+		}
+	}
+	return &PoolProvider{Secret: cfg.Secret, ExpectedIssuer: cfg.ExpectedIssuer, RevocationCache: cfg.RevocationCache,
+		names: slices.Clone(cfg.Names)}, nil
 }
 
 // checkPoolShape rejects any claim an account- or job-shaped token carries.
@@ -105,6 +121,9 @@ func (p *PoolProvider) Authenticate(r *http.Request) (*auth.Identity, error) {
 	name, err := checkPoolShape(c)
 	if err != nil {
 		return nil, &auth.AttributedError{Attr: attrFrom(c), Err: err}
+	}
+	if !slices.Contains(p.names, name) {
+		return nil, &auth.AttributedError{Attr: attrFrom(c), Err: fmt.Errorf("pool %q is not accepted on this claim route", name)}
 	}
 	// Telegram id 0: a blanket revocation (which refuses id <= 0) can never
 	// match, so only the jti denylist can revoke the pool.
