@@ -385,6 +385,19 @@ peer's next message tries again. Conversations that predate this check read
 as unknown until their next incoming message: a draft or approval pending
 across the upgrade can be denied with `audience: chat history unknown`.
 
+**A chat that got no reply.** When a job ends with its draft denied, or fails
+for good (`failed`, `dead_letter`), the owner gets a Saved Messages notice
+naming the chat, the conversation id and, for a denial, the policy reason
+(`owner_notifications.kind=unanswered`). It carries no message or draft text
+and repeats for one chat at most once in 6 hours. It stays quiet when a reply
+is sent, approved or waiting for approval, when the job ended without a
+draft, when the conversation is not active or the account is paused or off,
+and for denials the owner caused (blocked sender, an audience exclusion,
+install change, kill switch) or that newer work replaces (edited or deleted
+source). Any audience reason other than an exclusion (`audience: ... are
+excluded`) does raise the notice: a class that could not be told
+(`... unknown`) or an install with no install time.
+
 ### Safe bootstrap and test-window procedure
 
 1. Start dark: server deployed by exact commit SHA with
@@ -4202,6 +4215,12 @@ mctl-gitops vm-rules is part of enabling the PA (#1318).
   15s. On shutdown the server stops serving first and then waits, at most
   20s, for deliveries already started; one still running is abandoned and
   its row becomes `unknown`, never resent.
+- **Fragment format and rollback (#1664).** New conversation fragments are
+  sealed in format v2, which also binds `pa_fragments.after_seq`. v1 rows
+  written before the upgrade stay readable. A release older than this change
+  cannot open v2 rows: after a rollback, a job whose conversation holds one is
+  cancelled as unreadable until that conversation expires
+  (`PA_CONVERSATION_TTL`, at most 24h).
 - **Consent prompt and command answers (#1348).** The conversation's own
   answers -- the consent prompt with its "I agree" button, and the answers
   to `/new`, `/forget`, `/consent`, a pressed button and a refused message
