@@ -35,6 +35,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"os"
 	"slices"
@@ -699,7 +700,7 @@ func (l *RunLoop) serveClaim(w http.ResponseWriter, r *http.Request) {
 	}
 	j := res.Job
 	ref := jobs.Ref{Principal: j.Principal, JobID: j.ID, Attempt: j.Attempts, Digest: j.ContextDigest}
-	frags, err := l.loadFragments(ctx, j.Principal, j.ConversationID)
+	frags, err := l.loadFragments(ctx, j.Principal, j.ConversationID, j.ContextSeq)
 	if err != nil {
 		// Unmarked or unreadable state is never loaded (T5). A sealed row
 		// that does not open will not open on the next attempt either, so
@@ -778,13 +779,18 @@ func (l *RunLoop) claimTools(set []string) ([]wireTool, error) {
 
 // loadFragments opens the conversation's marked fragments for principal.
 // Any fragment that is unmarked or does not open fails the whole load.
-func (l *RunLoop) loadFragments(ctx context.Context, principal int64, conversationID string) ([]wireFragment, error) {
+// Fragments past maxSeq are left out: a claim passes its job's ContextSeq,
+// so a message that arrived after the claim is read by the next job only.
+func (l *RunLoop) loadFragments(ctx context.Context, principal int64, conversationID string, maxSeq int64) ([]wireFragment, error) {
 	rows, err := l.store.LoadPAFragments(ctx, principal, conversationID, l.now())
 	if err != nil {
 		return nil, err
 	}
 	out := make([]wireFragment, 0, len(rows))
 	for _, row := range rows {
+		if row.Seq > maxSeq {
+			continue
+		}
 		f, err := l.sealer.Open(principal, row)
 		if err != nil {
 			return nil, err
@@ -1076,7 +1082,7 @@ func (l *RunLoop) serveReply(w http.ResponseWriter, r *http.Request) {
 // typedAllowList is the allow-list of URLs the principal typed in this
 // conversation: user-provenance fragments only.
 func (l *RunLoop) typedAllowList(ctx context.Context, principal int64, conversationID string) (safetext.UserText, error) {
-	frags, err := l.loadFragments(ctx, principal, conversationID)
+	frags, err := l.loadFragments(ctx, principal, conversationID, math.MaxInt64)
 	if err != nil {
 		return safetext.UserText{}, err
 	}
@@ -1201,6 +1207,7 @@ func (l *RunLoop) appendFragment(ctx context.Context, tx *sql.Tx, j jobs.Job, f 
 		return 0, err
 	}
 	sf.CreatedAt = l.now()
+	sf.AfterSeq = j.ContextSeq
 	return seq, l.store.AppendPAFragment(ctx, tx, sf)
 }
 

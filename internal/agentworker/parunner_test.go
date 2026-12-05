@@ -715,3 +715,17 @@ func TestPAWorker_LoopLogsAndReportsAbandonedReason(t *testing.T) {
 		})
 	}
 }
+
+// TestPAMessages_NeverEndsWithAssistant (#1661).
+func TestPAMessages_NeverEndsWithAssistant(t *testing.T) {
+	user := paFragment{Kind: "text", Provenance: "user", Text: "q"}
+	answer := paFragment{Kind: "assistant", Provenance: "external", Text: "a"}
+	msgs := paMessages([]paFragment{user, user, answer})
+	if last := msgs[len(msgs)-1]; last.Role != "user" || last.Content != paUnansweredNote {
+		t.Fatalf("last message = %+v", last)
+	}
+	msgs = paMessages([]paFragment{user, answer, user})
+	if last := msgs[len(msgs)-1]; last.Role != "user" || last.Content != "q" || len(msgs) != 4 {
+		t.Fatalf("messages = %+v", msgs)
+	}
+}
