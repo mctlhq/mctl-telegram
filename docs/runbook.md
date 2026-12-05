@@ -1823,9 +1823,17 @@ ChatGPT got a token and then posted to `/` instead of `/mcp`.
   only separates loopback clients. Rows and series from before this split carry
   `other` for all of these, so compare only `claude` and `chatgpt` across it.
   No client id or user id is ever a label.
-- `outcome="ok"`: a successful call within 5 minutes of the grant.
-- `outcome="none_within_window"`: none within 5 minutes. A call that
+- `outcome="ok"`: a successful call within an hour of the grant.
+- `outcome="none_within_window"`: none within an hour. A call that
   comes later does not change it.
+
+The window was five minutes until 2026-12-05. ChatGPT does not list tools
+when a connector is added, so a ChatGPT user's first call comes whenever
+they next use the connector. That night two working connectors first called
+17 and 51 minutes after the grant, and `MctlTelegramConnectorNoFirstCall`
+fired on them. A broken connector never calls, so the hour still catches it,
+up to an hour later. The cost is that a rollout turns every grant from the
+hour before it into `unknown/restart`.
 - `outcome="unknown"`: the process could not observe the answer, and
   `reason` says why. `insert_error` means the grant's row could not be
   written. `restart` means it was granted before the current process
@@ -1849,7 +1857,7 @@ the browser's own sign-in, not a connector.
 waiting, not lost: open rows stay open until a pass succeeds.
 
 ```promql
-# Share of grants with no successful call within 5 minutes, per client
+# Share of grants with no successful call within an hour, per client
 sum by (client) (increase(mctl_connect_first_call_total{outcome="none_within_window"}[1h]))
 /
 sum by (client) (increase(mctl_connect_first_call_total{outcome=~"ok|none_within_window"}[1h]))

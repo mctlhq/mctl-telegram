@@ -255,6 +255,24 @@ func TestNoCallCountsNoneOnceAfterWindow(t *testing.T) {
 	assertCounts(t, f.m, map[string]int{"chatgpt/none_within_window/": 1})
 }
 
+// The 2026-12-05 shape: a ChatGPT user adds the connector on a phone, which
+// lists no tools, and first uses it 51 minutes later. That is a working
+// connector, not a broken one.
+func TestLateFirstChatGPTCallCountsOk(t *testing.T) {
+	f := newFixture(t)
+	tr := f.tracker()
+	ctx := context.Background()
+
+	tr.Granted(ctx, f.alice, chatgptClient, "", chatgptRedir)
+	f.clock.advance(51 * time.Minute)
+	tr.Reconcile(ctx)
+	tr.Called(ctx, f.alice, chatgptClient)
+	f.clock.advance(pastJudgement)
+	tr.Reconcile(ctx)
+
+	assertCounts(t, f.m, map[string]int{"chatgpt/ok/": 1})
+}
+
 func TestCallAfterWindowDoesNotCountOk(t *testing.T) {
 	f := newFixture(t)
 	tr := f.tracker()
