@@ -104,12 +104,12 @@ func TestOnMessage_SilentExitsExplainThemselves(t *testing.T) {
 	}{
 		{
 			name: "sender outside the allowlist",
-			msg:  &tg.Message{ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "SECRET-BODY-1"},
+			msg:  &tg.Message{Date: recent(), ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "SECRET-BODY-1"},
 			want: "sender not in the allowlist",
 		},
 		{
 			name: "message with neither text nor attachment",
-			msg:  &tg.Message{ID: 43, PeerID: &tg.PeerUser{UserID: recruit}},
+			msg:  &tg.Message{Date: recent(), ID: 43, PeerID: &tg.PeerUser{UserID: recruit}},
 			want: "message not agent-relevant",
 		},
 	}
@@ -144,7 +144,7 @@ func TestOnMessage_HiddenChatExplainsItself(t *testing.T) {
 		t.Fatalf("hide dialog: %v", err)
 	}
 	logs := captureLogs(t)
-	msg := &tg.Message{ID: 44, PeerID: &tg.PeerUser{UserID: recruit}, Message: "SECRET-BODY-2"}
+	msg := &tg.Message{Date: recent(), ID: 44, PeerID: &tg.PeerUser{UserID: recruit}, Message: "SECRET-BODY-2"}
 	if err := l.onMessage(ctx, live, ents(&tg.User{ID: recruit, FirstName: "Anna"}), msg, false); err != nil {
 		t.Fatalf("onMessage: %v", err)
 	}
@@ -190,7 +190,7 @@ func TestOnMessage_IngestOutcomeIsLogged(t *testing.T) {
 	send := func(id int, text string) string {
 		t.Helper()
 		logs := captureLogs(t)
-		msg := &tg.Message{ID: id, PeerID: &tg.PeerUser{UserID: recruit}, Message: text}
+		msg := &tg.Message{Date: recent(), ID: id, PeerID: &tg.PeerUser{UserID: recruit}, Message: text}
 		if err := l.onMessage(ctx, live, entities, msg, false); err != nil {
 			t.Fatalf("onMessage: %v", err)
 		}
