@@ -471,7 +471,7 @@ func TestManagedPool_SharedKeyNeverWired(t *testing.T) {
 			if rec := s.do("POST", "/api/agent/pool-token", "", `{"pool_name":"main"}`); rec.Code != http.StatusNotFound {
 				t.Fatalf("mint route answered %d, want 404", rec.Code)
 			}
-			if code, _ := s.claim(mintTestPool(t, managedTestSecret, "main")); code != http.StatusUnauthorized {
+			if code, _ := s.claim(mintTestPool(t, managedTestSecret, "shared-"+mode)); code != http.StatusUnauthorized {
 				t.Fatalf("pool token signed with a shared key: claim = %d, want 401", code)
 			}
 			if selectAgentPoolProvider(s.cfg, s.rc) != nil {

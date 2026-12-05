@@ -25,6 +25,22 @@ func TestNewPoolProvider_RefusesNilRevocationCache(t *testing.T) {
 	}
 }
 
+// A provider with no accepted names, or with a name no token can carry, must
+// not exist: the route would otherwise look wired while refusing every token.
+func TestNewPoolProvider_RefusesMissingOrInvalidNames(t *testing.T) {
+	cache := NewRevocationCache(newTestLocaljwtStore(t), time.Minute)
+	for label, names := range map[string][]string{
+		"nil":     nil,
+		"empty":   {},
+		"invalid": {"main", "Bad_Name"},
+	} {
+		cfg := PoolProviderConfig{Secret: testSecret, ExpectedIssuer: testIssuer, RevocationCache: cache, Names: names}
+		if p, err := NewPoolProvider(cfg); err == nil || p != nil {
+			t.Errorf("%s names: built = %t, err = %v, want an error and no provider", label, p != nil, err)
+		}
+	}
+}
+
 func TestPoolProvider_ValidToken(t *testing.T) {
 	p, iss, _ := newPoolFixture(t)
 	tok, err := iss.Mint(Claims{Subject: "pool:main", Audience: []string{PoolAudience}, Jti: "pj", OriginalIssuedAt: 1700000000}, time.Hour)
