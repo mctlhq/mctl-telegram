@@ -24,6 +24,10 @@ const (
 	ReasonInstallChanged  = "the assistant install changed since this work began"
 	// AudienceReasonPrefix starts every audience exclusion reason.
 	AudienceReasonPrefix = "audience: "
+	// AudienceExcludedSuffix ends an audience reason that is the owner's
+	// own exclusion. Any other audience reason means the class could not be
+	// told, and is not the owner's choice.
+	AudienceExcludedSuffix = " are excluded"
 )
 
 // unansweredAlertWindow bounds the alert to one per conversation, so an
@@ -42,10 +46,10 @@ func silentDenial(reasons string) bool {
 			ReasonSourceEdited, ReasonSourceDeleted:
 			return true
 		}
-		// Only an exclusion is the owner's choice. An audience class that
-		// could not be told ("... unknown") leaves the chat unanswered for
-		// missing data, which the owner should hear about.
-		if strings.HasPrefix(r, AudienceReasonPrefix) && strings.HasSuffix(r, " are excluded") {
+		// Only an exclusion is the owner's choice. Any other audience reason
+		// (a class that could not be told, no install time) leaves the chat
+		// unanswered for missing data, which the owner should hear about.
+		if strings.HasPrefix(r, AudienceReasonPrefix) && strings.HasSuffix(r, AudienceExcludedSuffix) {
 			return true
 		}
 	}
@@ -155,11 +159,18 @@ func (s *Store) queueUnansweredAlertTx(ctx context.Context, tx *sql.Tx, jobID in
 func peerLabel(display, username string) string {
 	// sanitize.Name also drops control and format characters, so a bidi
 	// override in a display name cannot reorder the rest of the message.
-	if name := sanitize.Name(display, maxPeerLabelRunes); name != "[empty]" {
+	if name := oneLine(sanitize.Name(display, maxPeerLabelRunes)); name != "" && name != "[empty]" {
 		return name
 	}
-	if name := sanitize.Name(username, maxPeerLabelRunes); name != "[empty]" {
+	if name := oneLine(sanitize.Name(username, maxPeerLabelRunes)); name != "" && name != "[empty]" {
 		return "@" + name
 	}
 	return "a sender"
+}
+
+// oneLine folds every run of Unicode white space to one space. sanitize.Name
+// keeps the line and paragraph separators (U+2028, U+2029) and U+0085, which
+// a Telegram client draws as a line break.
+func oneLine(s string) string {
+	return strings.Join(strings.Fields(s), " ")
 }

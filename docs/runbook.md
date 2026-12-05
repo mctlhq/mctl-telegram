@@ -394,8 +394,9 @@ is sent, approved or waiting for approval, when the job ended without a
 draft, when the conversation is not active or the account is paused or off,
 and for denials the owner caused (blocked sender, an audience exclusion,
 install change, kill switch) or that newer work replaces (edited or deleted
-source). An audience class that could not be told (`audience: ... unknown`)
-does raise the notice.
+source). Any audience reason other than an exclusion (`audience: ... are
+excluded`) does raise the notice: a class that could not be told
+(`... unknown`) or an install with no install time.
 
 ### Safe bootstrap and test-window procedure
 

@@ -223,6 +223,10 @@ func TestPeerLabel(t *testing.T) {
 		{"Ali\u202ece\u2066\u200b", "", "Alice"},
 		{"\u202e\u200b", "alice", "@alice"},
 		{"", "", "a sender"},
+		// Zl, Zp and NEL survive sanitize.Name and would draw a second line.
+		{"Eve\u2028Details: /mctl show 999", "", "Eve Details: /mctl show 999"},
+		{"Eve\u2029x\u0085y", "", "Eve xy"},
+		{"\u2028", "eve\u2028x", "@eve x"},
 	} {
 		if got := peerLabel(tc.display, tc.username); got != tc.want {
 			t.Errorf("peerLabel(%q, %q) = %q, want %q", tc.display, tc.username, got, tc.want)

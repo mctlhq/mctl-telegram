@@ -792,9 +792,9 @@ func AudienceExcluded(p db.AgentProfile, c db.Conversation) (string, bool) {
 		case !known:
 			return db.AudienceReasonPrefix + "contact status unknown", true
 		case contact && ex[AudienceContacts]:
-			return db.AudienceReasonPrefix + "contacts are excluded", true
+			return db.AudienceReasonPrefix + "contacts" + db.AudienceExcludedSuffix, true
 		case !contact && ex[AudienceNonContacts]:
-			return db.AudienceReasonPrefix + "non-contacts are excluded", true
+			return db.AudienceReasonPrefix + "non-contacts" + db.AudienceExcludedSuffix, true
 		}
 	}
 	if ex[AudienceNewChats] || ex[AudienceExistingChats] {
@@ -804,7 +804,7 @@ func AudienceExcluded(p db.AgentProfile, c db.Conversation) (string, bool) {
 		existing := contact || BeganBeforeInstall(p, c)
 		switch {
 		case existing && ex[AudienceExistingChats]:
-			return db.AudienceReasonPrefix + "existing chats are excluded", true
+			return db.AudienceReasonPrefix + "existing chats" + db.AudienceExcludedSuffix, true
 		case !existing && !known:
 			// Only a contact makes a chat begun after the install existing;
 			// without the contact status the class cannot be told.
@@ -812,7 +812,7 @@ func AudienceExcluded(p db.AgentProfile, c db.Conversation) (string, bool) {
 		case !existing && !HistoryClearBeforeInstall(p, c):
 			return db.AudienceReasonPrefix + "chat history unknown", true
 		case !existing && ex[AudienceNewChats]:
-			return db.AudienceReasonPrefix + "new chats are excluded", true
+			return db.AudienceReasonPrefix + "new chats" + db.AudienceExcludedSuffix, true
 		}
 	}
 	return "", false
