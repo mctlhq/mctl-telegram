@@ -1823,9 +1823,11 @@ ChatGPT got a token and then posted to `/` instead of `/mcp`.
   only separates loopback clients. Rows and series from before this split carry
   `other` for all of these, so compare only `claude` and `chatgpt` across it.
   No client id or user id is ever a label.
-- `outcome="ok"`: a successful call within 5 minutes of the grant.
-- `outcome="none_within_window"`: none within 5 minutes. A call that
-  comes later does not change it.
+- `outcome="ok"`: a successful call within 1 hour of the grant.
+- `outcome="none_within_window"`: none within 1 hour. A call that
+  comes later does not change it. The window was 5 minutes before
+  mctl-telegram#1657: a working client need not call right after it
+  connects, so a short window reported healthy connects.
 - `outcome="unknown"`: the process could not observe the answer, and
   `reason` says why. `insert_error` means the grant's row could not be
   written. `restart` means it was granted before the current process
@@ -1833,26 +1835,35 @@ ChatGPT got a token and then posted to `/` instead of `/mcp`.
   `close_error` means a close failed while the row's window was open.
   `unknown` is never folded into `none_within_window`.
 
-Each grant is a row in `connect_first_call`, so the correlation survives a
+The unit counted is a connection attempt. A re-authorization by the same
+user and client while their earlier grant is still open joins it and adds
+nothing to the counter. The window stays anchored at the first grant, so a
+client that re-authorizes in a loop is still judged once an hour; a call that
+comes more than an hour after that first grant does not close it, however
+recent the last re-authorization was. A grant is never joined to a row from
+before the current process started.
+
+Each attempt is a row in `connect_first_call`, so the correlation survives a
 restart. The first successful call closes it with
 `UPDATE ... WHERE outcome IS NULL RETURNING`, so a concurrent call or a retry
 cannot count twice. A reconciler inside the server runs every minute. It
 classifies rows whose window ended more than a minute ago (the grace for a
 close still in flight) and deletes classified rows after 7 days. The counter
-is incremented once per row, when its outcome is decided. Rows left open
-while the pod was down are classified on the next start, as
-`unknown/restart`. Self-connect (`/telegram/connect`) is not recorded: it is
-the browser's own sign-in, not a connector.
+is incremented once per row, when its outcome is decided. A row left open
+across a restart can still be closed by a call inside its window; otherwise
+it is classified `unknown/restart` once that window has ended. Self-connect
+(`/telegram/connect`) is not recorded: it is the browser's own sign-in, not a
+connector.
 
 `mctl_connect_first_call_errors_total{op}` (`insert`, `close`, `classify`,
 `sweep`) counts store errors. A non-zero `classify` rate means outcomes are
 waiting, not lost: open rows stay open until a pass succeeds.
 
 ```promql
-# Share of grants with no successful call within 5 minutes, per client
-sum by (client) (increase(mctl_connect_first_call_total{outcome="none_within_window"}[1h]))
+# Share of grants with no successful call within 1 hour, per client
+sum by (client) (increase(mctl_connect_first_call_total{outcome="none_within_window"}[6h]))
 /
-sum by (client) (increase(mctl_connect_first_call_total{outcome=~"ok|none_within_window"}[1h]))
+sum by (client) (increase(mctl_connect_first_call_total{outcome=~"ok|none_within_window"}[6h]))
 ```
 
 Unknown outcomes stay out of both sides of that ratio. Watch them separately:
@@ -1862,7 +1873,7 @@ healthy. To find the grants behind a spike, read the table, not the logs:
 ```sql
 SELECT client, outcome, reason, granted_at, classified_at
 FROM connect_first_call
-WHERE granted_at > now() - interval '1 hour'
+WHERE granted_at > now() - interval '6 hours'
 ORDER BY granted_at DESC;
 ```
 

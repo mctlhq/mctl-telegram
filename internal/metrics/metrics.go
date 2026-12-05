@@ -185,12 +185,12 @@ type Registry struct {
 	// user's Active Sessions.
 	LoginLogOutTotal *prometheus.CounterVec
 	// ConnectFirstCallTotal counts authorization_code grants by whether the
-	// same user and client made a successful MCP call within five minutes
-	// (issue #960): outcome "ok", "none_within_window" or "unknown", the last
-	// with a reason saying what could not be observed (insert_error, restart,
-	// close_error); reason is empty otherwise. client is the bounded label
-	// claude, chatgpt or other. Incremented once per grant, when internal/
-	// connectfunnel decides its outcome.
+	// same user and client made a successful MCP call within one hour
+	// (issues #960 and #1657): outcome "ok", "none_within_window" or
+	// "unknown", the last with a reason saying what could not be observed
+	// (insert_error, restart, close_error); reason is empty otherwise. client
+	// is a bounded label (connectfunnel.Clients). Incremented once per
+	// connection attempt, when internal/connectfunnel decides its outcome.
 	ConnectFirstCallTotal *prometheus.CounterVec
 	// ConnectFirstCallErrorsTotal counts store errors in the connect funnel
 	// by op (insert, close, classify, sweep).
@@ -875,7 +875,7 @@ func New() *Registry {
 
 	r.ConnectFirstCallTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "mctl_connect_first_call_total",
-		Help: "Total authorization_code grants by whether the same user and client made a successful MCP call within five minutes: outcome ok, none_within_window or unknown (reason insert_error, restart, close_error). client is claude, chatgpt, claude_code, codex, portal, local_agent or other.",
+		Help: "Total authorization_code grants (a re-authorization while one is still waiting joins it) by whether the same user and client made a successful MCP call within one hour: outcome ok, none_within_window or unknown (reason insert_error, restart, close_error). client is claude, chatgpt, claude_code, codex, portal, local_agent or other.",
 	}, []string{"client", "outcome", "reason"})
 
 	r.ConnectFirstCallErrorsTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
