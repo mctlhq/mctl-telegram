@@ -36,8 +36,14 @@ import (
 
 const (
 	// Window is how long after a grant a successful call still counts as
-	// the grant's first call.
-	Window = 5 * time.Minute
+	// the grant's first call. It is an hour, not minutes: ChatGPT does not
+	// list tools when a connector is added, so its users' first call is
+	// whenever they next use the connector. On 2026-12-05 two working
+	// ChatGPT connectors made their first call 17 and 51 minutes after the
+	// grant, and a five-minute window counted both as broken. A connector
+	// that is really broken never calls, so the longer window still catches
+	// it, only later.
+	Window = time.Hour
 	// Grace is how much longer than Window the reconciler waits before it
 	// judges a row. It keeps a close that is still in flight at the edge of
 	// the window, and the failure it may record, ahead of the judgement.

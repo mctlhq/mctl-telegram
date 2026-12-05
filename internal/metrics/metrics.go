@@ -185,7 +185,7 @@ type Registry struct {
 	// user's Active Sessions.
 	LoginLogOutTotal *prometheus.CounterVec
 	// ConnectFirstCallTotal counts authorization_code grants by whether the
-	// same user and client made a successful MCP call within five minutes
+	// same user and client made a successful MCP call within an hour
 	// (issue #960): outcome "ok", "none_within_window" or "unknown", the last
 	// with a reason saying what could not be observed (insert_error, restart,
 	// close_error); reason is empty otherwise. client is the bounded label
@@ -875,7 +875,7 @@ func New() *Registry {
 
 	r.ConnectFirstCallTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "mctl_connect_first_call_total",
-		Help: "Total authorization_code grants by whether the same user and client made a successful MCP call within five minutes: outcome ok, none_within_window or unknown (reason insert_error, restart, close_error). client is claude, chatgpt, claude_code, codex, portal, local_agent or other.",
+		Help: "Total authorization_code grants by whether the same user and client made a successful MCP call within an hour: outcome ok, none_within_window or unknown (reason insert_error, restart, close_error). client is claude, chatgpt, claude_code, codex, portal, local_agent or other.",
 	}, []string{"client", "outcome", "reason"})
 
 	r.ConnectFirstCallErrorsTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
