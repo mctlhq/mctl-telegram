@@ -188,8 +188,7 @@ func BuildPAWithConnections(ctx context.Context, cfg *config.Config, store *db.S
 	if err != nil {
 		return nil, err
 	}
-	pool, err := localjwt.NewPoolProvider(localjwt.PoolProviderConfig{Secret: secret, ExpectedIssuer: issuer, RevocationCache: rc,
-		Names: cfg.PAPoolNames})
+	pool, err := localjwt.NewPoolProvider(localjwt.PoolProviderConfig{Secret: secret, ExpectedIssuer: issuer, RevocationCache: rc, Names: cfg.PAPoolNames})
 	if err != nil {
 		return nil, err
 	}
