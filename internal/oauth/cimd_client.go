@@ -39,6 +39,36 @@ var errCIMDRefused = errors.New("client metadata document could not be used for 
 // as a retryable server error (mctl-api#694 reached the same rule).
 var errCIMDUnavailable = errors.New("client metadata document is temporarily unavailable; retry later")
 
+// Causes of a retryable CIMD refusal, the closed values of the reason
+// label of mctl_oauth_cimd_unavailable_total. The two *_fetch causes are the client's
+// own host failing to serve its document or key set: they are dependency
+// failures, which docs/slo.md excludes from the OAuth availability SLI.
+// rate_limited (our per-host fetch budget) and jti_store (our replay store)
+// are this service's own components and stay inside the SLI.
+const (
+	cimdCauseDocumentFetch = "document_fetch"
+	cimdCauseJWKSFetch     = "jwks_fetch"
+	cimdCauseRateLimited   = "rate_limited"
+	cimdCauseJTIStore      = "jti_store"
+	cimdCauseOther         = "other"
+)
+
+// cimdUnavailableError is errCIMDUnavailable with the cause it is counted
+// under. Its message is errCIMDUnavailable's, so the caller-facing answer
+// does not change.
+type cimdUnavailableError struct{ cause string }
+
+func (e cimdUnavailableError) Error() string        { return errCIMDUnavailable.Error() }
+func (e cimdUnavailableError) Is(target error) bool { return target == errCIMDUnavailable }
+
+// What a failed CIMD step was reading, so a fetch failure is counted against
+// the right dependency.
+const (
+	cimdStepDocument = "document"
+	cimdStepJWKS     = "jwks"
+	cimdStepOther    = ""
+)
+
 // errCIMDAuthFailed is a token request whose client authentication does not
 // match what the client's document declares, including a replayed jti.
 var errCIMDAuthFailed = errors.New("client authentication failed")
@@ -75,18 +105,37 @@ func (s *Server) resolveCIMDClient(ctx context.Context, clientID, where string) 
 		err = fmt.Errorf("%w: unsupported token_endpoint_auth_method %q", cimd.ErrInvalidDocument, doc.AuthMethod)
 	}
 	if err != nil {
-		return cimd.Document{}, true, s.cimdFailure(where, clientID, err)
+		return cimd.Document{}, true, s.cimdFailure(where, clientID, cimdStepDocument, err)
+	}
+	if doc.StaleErr != nil {
+		// Served from the last copy that validated because the refetch failed
+		// transiently (stale-if-error, see cimd.Resolver.Resolve). Logged and
+		// counted on every use so a client host outage stays visible while
+		// it is masked.
+		s.logger().Warn("oauth: cimd document served stale", "where", where, "client_id", clientID, "err", doc.StaleErr)
+		if s.metrics != nil {
+			s.metrics.CountOAuthCIMDStaleServed(where)
+		}
 	}
 	return doc, true, nil
 }
 
 // cimdFailure logs err with its reason and maps it to the caller-facing
-// error, which never carries the reason.
-func (s *Server) cimdFailure(where, clientID string, err error) error {
+// error, which never carries the reason. step says what was being read, so a
+// fetch failure carries the dependency it is counted against.
+func (s *Server) cimdFailure(where, clientID, step string, err error) error {
 	s.logger().Warn("oauth: cimd client refused", "where", where, "client_id", clientID, "err", err)
 	switch {
-	case errors.Is(err, cimd.ErrFetch), errors.Is(err, cimd.ErrRateLimited):
-		return errCIMDUnavailable
+	case errors.Is(err, cimd.ErrRateLimited):
+		return cimdUnavailableError{cause: cimdCauseRateLimited}
+	case errors.Is(err, cimd.ErrFetch):
+		switch step {
+		case cimdStepDocument:
+			return cimdUnavailableError{cause: cimdCauseDocumentFetch}
+		case cimdStepJWKS:
+			return cimdUnavailableError{cause: cimdCauseJWKSFetch}
+		}
+		return cimdUnavailableError{cause: cimdCauseOther}
 	case errors.Is(err, errJTIStore):
 		return errJTIStore
 	case errors.Is(err, cimd.ErrAssertion), errors.Is(err, errCIMDAuthFailed):
@@ -110,25 +159,25 @@ func (s *Server) authenticateCIMDClient(r *http.Request, clientID, where string)
 	switch doc.AuthMethod {
 	case cimd.AuthMethodNone:
 		if assertionType != "" || assertion != "" {
-			return doc, true, s.cimdFailure(where, clientID,
+			return doc, true, s.cimdFailure(where, clientID, cimdStepOther,
 				fmt.Errorf("%w: client declares none and must not send a client assertion", errCIMDAuthFailed))
 		}
 		return doc, true, nil
 	case cimd.AuthMethodPrivateKeyJWT:
 		if assertionType != ClientAssertionTypeJWT || assertion == "" {
-			return doc, true, s.cimdFailure(where, clientID,
+			return doc, true, s.cimdFailure(where, clientID, cimdStepOther,
 				fmt.Errorf("%w: private_key_jwt client must send client_assertion_type %s and client_assertion", errCIMDAuthFailed, ClientAssertionTypeJWT))
 		}
 		a, err := s.cfg.CIMD.VerifyAssertion(r.Context(), doc, assertion, s.assertionAudiences())
 		if err != nil {
-			return doc, true, s.cimdFailure(where, clientID, err)
+			return doc, true, s.cimdFailure(where, clientID, cimdStepJWKS, err)
 		}
 		if err := s.consumeJTI(r.Context(), clientID, a); err != nil {
-			return doc, true, s.cimdFailure(where, clientID, err)
+			return doc, true, s.cimdFailure(where, clientID, cimdStepOther, err)
 		}
 		return doc, true, nil
 	}
-	return doc, true, s.cimdFailure(where, clientID,
+	return doc, true, s.cimdFailure(where, clientID, cimdStepOther,
 		fmt.Errorf("%w: unsupported token_endpoint_auth_method %q", errCIMDAuthFailed, doc.AuthMethod))
 }
 
@@ -208,12 +257,48 @@ func (s *Server) validateCIMDRedirect(doc cimd.Document, redirectURI string) err
 
 // writeCIMDTokenError answers a token request whose CIMD client could not be
 // used: a retryable 503 server_error when nothing about the client could be
-// observed or recorded, invalid_client otherwise.
-func writeCIMDTokenError(w http.ResponseWriter, err error) {
+// observed or recorded, invalid_client otherwise. Every 503 is counted with
+// its cause (see the cimdCause* constants).
+func (s *Server) writeCIMDTokenError(w http.ResponseWriter, err error) {
 	if errors.Is(err, errCIMDUnavailable) || errors.Is(err, errJTIStore) {
+		s.countCIMDUnavailable(tokenRoute, err)
 		w.Header().Set("Retry-After", "30")
 		writeTokenError(w, "server_error", err.Error(), http.StatusServiceUnavailable)
 		return
 	}
 	writeTokenError(w, "invalid_client", err.Error(), http.StatusBadRequest)
+}
+
+// Routes mctl_oauth_cimd_unavailable_total is labelled with.
+const (
+	tokenRoute     = "/oauth/token"
+	authorizeRoute = "/oauth/authorize"
+)
+
+// The closed label values of the two CIMD counters, exported at zero by
+// WithMetrics.
+var (
+	cimdCounterRoutes = []string{tokenRoute, authorizeRoute}
+	cimdCauses        = []string{cimdCauseDocumentFetch, cimdCauseJWKSFetch, cimdCauseRateLimited, cimdCauseJTIStore, cimdCauseOther}
+	cimdStages        = []string{"authorize", "display_name", "token_code", "token_refresh"}
+)
+
+// cimdUnavailableCause is the counter cause for a retryable CIMD refusal.
+func cimdUnavailableCause(err error) string {
+	var u cimdUnavailableError
+	switch {
+	case errors.As(err, &u):
+		return u.cause
+	case errors.Is(err, errJTIStore):
+		return cimdCauseJTIStore
+	}
+	return cimdCauseOther
+}
+
+// countCIMDUnavailable increments mctl_oauth_cimd_unavailable_total for one
+// retryable refusal on route.
+func (s *Server) countCIMDUnavailable(route string, err error) {
+	if s.metrics != nil {
+		s.metrics.CountOAuthCIMDUnavailable(route, cimdUnavailableCause(err))
+	}
 }

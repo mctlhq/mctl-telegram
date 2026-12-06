@@ -366,6 +366,38 @@ to the Communication Agent: see
 [`docs/reports/mcp-apps-spike.md`](reports/mcp-apps-spike.md) for the
 flag-gated MCP Apps prototype's own technical report.)
 
+**Old updates after switching on or after an outage.** Telegram delivers
+everything past the listener's stored watermark. An incoming message or a
+Saved Messages command sent before the listener was last switched on
+(`agent_profiles.listener_enabled_at`), or older than 24 hours, creates no
+job and runs no command. `/mctl pause`, `/mctl takeover` and `/mctl reject`
+still run when only the 24-hour limit applies, because they can only restrict
+the agent. A profile already listening when the column was added has no
+stamp until its listener is switched off and on; the 24-hour limit covers it.
+
+**New or existing chat.** When the audience setting excludes `new_chats` or
+`existing_chats`, a non-contact conversation first seen after the install is
+checked against Telegram's history before the install time
+(`conversations.prior_message_at`, `history_clear_before`). If the history
+cannot be read, the message is not answered, a Warn line `agent listener:
+chat history unknown` names the conversation id and the cause, and the
+peer's next message tries again. Conversations that predate this check read
+as unknown until their next incoming message: a draft or approval pending
+across the upgrade can be denied with `audience: chat history unknown`.
+
+**A chat that got no reply.** When a job ends with its draft denied, or fails
+for good (`failed`, `dead_letter`), the owner gets a Saved Messages notice
+naming the chat, the conversation id and, for a denial, the policy reason
+(`owner_notifications.kind=unanswered`). It carries no message or draft text
+and repeats for one chat at most once in 6 hours. It stays quiet when a reply
+is sent, approved or waiting for approval, when the job ended without a
+draft, when the conversation is not active or the account is paused or off,
+and for denials the owner caused (blocked sender, an audience exclusion,
+install change, kill switch) or that newer work replaces (edited or deleted
+source). Any audience reason other than an exclusion (`audience: ... are
+excluded`) does raise the notice: a class that could not be told
+(`... unknown`) or an install with no install time.
+
 ### Safe bootstrap and test-window procedure
 
 1. Start dark: server deployed by exact commit SHA with
@@ -427,6 +459,8 @@ New `agent_jobs` status label values: `coalesced` (member of a coalesced turn, t
 | profile `mode` | `observe` | `observe` always requires owner approval; `guarded` is production-gated. |
 | worker `AGENT_API_TOKEN` | required | Tenant-scoped bearer capability. Current JWTs are stateless and cannot be revoked individually before expiry. |
 | `MANAGED_RUNTIME_ENABLED` | `false` | Managed runtime (ADR 0008). Mounts `POST /api/agent/pool-token` and accepts the claim-only `aud=agent-pool` credential on `POST /api/agent/v1/jobs/claim`. Off: that route refuses a pool token with 401 and the mint route is 404 unless `PA_ENABLED` is on; jobs of accounts on `runtime: managed` are not claimed by anyone (own workers never claim them), so they wait, or are routed to the operator after `AGENT_UNCLAIMED_ROUTE_AFTER` when operator routing is on, until the account is switched back to `runtime: own`. The server logs `managed runtime disabled: jobs of managed accounts are paused` with the account count at start. |
+| `MANAGED_POOL_NAMES` | `agent-worker-managed,agent-worker-managed-preview` | Pool token names (comma separated) the managed claim route accepts. A set but empty value, an invalid name, or a name that is also in `PA_POOL_NAMES` refuses to start. |
+| `PA_POOL_NAMES` | `agent-worker-pa,agent-worker-pa-preview` | Pool token names the Personal Assistant claim route accepts. Same rules as `MANAGED_POOL_NAMES`. |
 | `MANAGED_RUNTIME_MAX_ACCOUNTS` | `1` | Most accounts that may be on `runtime: managed` at once (>= 0); further switches are refused with `managed_quota`. `MANAGED_RUNTIME_ENABLED=true` requires `AUTH_MODE=local-jwt` with the dedicated `OAUTH_JWT_SIGNING_KEY`; the server refuses to start otherwise (#1351). The pool and managed job tokens are signed and verified with that key only: `OAUTH_JWT_SECRET` (api.mctl.ai's shared secret in `shared-hmac`, the legacy fallback in `local-jwt`) is never accepted for them, because anyone holding it could mint a pool token and claim managed jobs. An `OAUTH_JWT_SIGNING_KEY` equal to `OAUTH_JWT_SECRET` is refused too. Deliberately, `AUTH_MODE=local-dev` (and `cmd/login`, which calls `config.Load`) also refuses to start with the managed runtime on, even with `OAUTH_JWT_SIGNING_KEY` set. |
 | `MANAGED_MAX_INFLIGHT_PER_ACCOUNT` | `1` | Processing jobs a managed account may have at once (>= 1). Enforced inside the claim transaction (a per-account advisory lock on Postgres), so concurrent pool workers cannot exceed it. |
 | `MANAGED_MAX_JOB_COST_USD` | `0.50` | Managed spend: the amount reserved against the budgets for every claimed managed job, and the `max_job_cost_usd` the claim envelope hands the worker (> 0, not above any cap below). ADR 0008 section 5. |
@@ -575,10 +609,11 @@ it goes straight to Vault and is never pasted into a chat, a ticket or a log.
 **Mint.** With an `admin:users` bearer (`$ADMIN_BEARER`). The route exists
 with `MANAGED_RUNTIME_ENABLED` on (together with `AGENT_ENABLED`), or with
 `PA_ENABLED` on for the Personal Assistant worker; otherwise it is 404. Both
-need the dedicated `OAUTH_JWT_SIGNING_KEY`. A pool name does not scope the
-credential: the PA claim route accepts any pool token, and so does the managed
-claim route while the managed runtime is on. Keep one token per worker so that
-each can be revoked alone.
+need the dedicated `OAUTH_JWT_SIGNING_KEY`. The pool name scopes the
+credential to one claim route: the managed route answers only the names in
+`MANAGED_POOL_NAMES`, the PA route only those in `PA_POOL_NAMES`, and a token
+with any other name gets 401 there (the Warn line of the refusal names the
+pool). Keep one token per worker so that each can be revoked alone.
 
 ```sh
 resp=$(curl -fsS -X POST "$TG_BASE/api/agent/pool-token" \
@@ -595,7 +630,9 @@ echoed. Each step runs only if the previous one succeeded, so a failed mint
 (404 with the flag off, 401, a body without `pool_token`) never reaches
 `vault kv put`: during a rotation the working token in Vault is left as it
 was. `pool_name` must match `^[a-z0-9][a-z0-9-]{0,62}$`, and the TTL is
-clamped to the agent-token TTL bounds. The ExternalSecret
+clamped to the agent-token TTL bounds. Mint accepts any valid name; a claim
+route answers only the names on its list, so use one that is on it. The
+ExternalSecret
 `labs-agent-worker-managed-preview-api` maps the Vault property `token` to
 `AGENT_API_TOKEN` of the pool worker.
 
@@ -1823,9 +1860,11 @@ ChatGPT got a token and then posted to `/` instead of `/mcp`.
   only separates loopback clients. Rows and series from before this split carry
   `other` for all of these, so compare only `claude` and `chatgpt` across it.
   No client id or user id is ever a label.
-- `outcome="ok"`: a successful call within 5 minutes of the grant.
-- `outcome="none_within_window"`: none within 5 minutes. A call that
-  comes later does not change it.
+- `outcome="ok"`: a successful call within 1 hour of the grant.
+- `outcome="none_within_window"`: none within 1 hour. A call that
+  comes later does not change it. The window was 5 minutes before
+  mctl-telegram#1657: a working client need not call right after it
+  connects, so a short window reported healthy connects.
 - `outcome="unknown"`: the process could not observe the answer, and
   `reason` says why. `insert_error` means the grant's row could not be
   written. `restart` means it was granted before the current process
@@ -1833,26 +1872,35 @@ ChatGPT got a token and then posted to `/` instead of `/mcp`.
   `close_error` means a close failed while the row's window was open.
   `unknown` is never folded into `none_within_window`.
 
-Each grant is a row in `connect_first_call`, so the correlation survives a
+The unit counted is a connection attempt. A re-authorization by the same
+user and client while their earlier grant is still open joins it and adds
+nothing to the counter. The window stays anchored at the first grant, so a
+client that re-authorizes in a loop is still judged once an hour; a call that
+comes more than an hour after that first grant does not close it, however
+recent the last re-authorization was. A grant is never joined to a row from
+before the current process started.
+
+Each attempt is a row in `connect_first_call`, so the correlation survives a
 restart. The first successful call closes it with
 `UPDATE ... WHERE outcome IS NULL RETURNING`, so a concurrent call or a retry
 cannot count twice. A reconciler inside the server runs every minute. It
 classifies rows whose window ended more than a minute ago (the grace for a
 close still in flight) and deletes classified rows after 7 days. The counter
-is incremented once per row, when its outcome is decided. Rows left open
-while the pod was down are classified on the next start, as
-`unknown/restart`. Self-connect (`/telegram/connect`) is not recorded: it is
-the browser's own sign-in, not a connector.
+is incremented once per row, when its outcome is decided. A row left open
+across a restart can still be closed by a call inside its window; otherwise
+it is classified `unknown/restart` once that window has ended. Self-connect
+(`/telegram/connect`) is not recorded: it is the browser's own sign-in, not a
+connector.
 
 `mctl_connect_first_call_errors_total{op}` (`insert`, `close`, `classify`,
 `sweep`) counts store errors. A non-zero `classify` rate means outcomes are
 waiting, not lost: open rows stay open until a pass succeeds.
 
 ```promql
-# Share of grants with no successful call within 5 minutes, per client
-sum by (client) (increase(mctl_connect_first_call_total{outcome="none_within_window"}[1h]))
+# Share of grants with no successful call within 1 hour, per client
+sum by (client) (increase(mctl_connect_first_call_total{outcome="none_within_window"}[6h]))
 /
-sum by (client) (increase(mctl_connect_first_call_total{outcome=~"ok|none_within_window"}[1h]))
+sum by (client) (increase(mctl_connect_first_call_total{outcome=~"ok|none_within_window"}[6h]))
 ```
 
 Unknown outcomes stay out of both sides of that ratio. Watch them separately:
@@ -1862,7 +1910,7 @@ healthy. To find the grants behind a spike, read the table, not the logs:
 ```sql
 SELECT client, outcome, reason, granted_at, classified_at
 FROM connect_first_call
-WHERE granted_at > now() - interval '1 hour'
+WHERE granted_at > now() - interval '6 hours'
 ORDER BY granted_at DESC;
 ```
 
@@ -4167,6 +4215,12 @@ mctl-gitops vm-rules is part of enabling the PA (#1318).
   15s. On shutdown the server stops serving first and then waits, at most
   20s, for deliveries already started; one still running is abandoned and
   its row becomes `unknown`, never resent.
+- **Fragment format and rollback (#1664).** New conversation fragments are
+  sealed in format v2, which also binds `pa_fragments.after_seq`. v1 rows
+  written before the upgrade stay readable. A release older than this change
+  cannot open v2 rows: after a rollback, a job whose conversation holds one is
+  cancelled as unreadable until that conversation expires
+  (`PA_CONVERSATION_TTL`, at most 24h).
 - **Consent prompt and command answers (#1348).** The conversation's own
   answers -- the consent prompt with its "I agree" button, and the answers
   to `/new`, `/forget`, `/consent`, a pressed button and a refused message

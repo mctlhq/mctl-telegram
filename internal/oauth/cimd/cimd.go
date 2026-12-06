@@ -57,6 +57,26 @@ var (
 	ErrRateLimited     = errors.New("cimd: fetch refused by rate limit")
 )
 
+// fetchError is an ErrFetch that records whether the failure is transient:
+// a transport error or timeout, or a 5xx or 429 answer. Those say nothing
+// about the document, so Resolve may answer them from the last copy that
+// validated. Every other fetch failure (a 404, 410 or other 4xx, a redirect,
+// a non-public address, a wrong content type, an over-large body) is the
+// client's current answer and refuses at once.
+type fetchError struct {
+	detail    string
+	transient bool
+}
+
+func (e *fetchError) Error() string        { return ErrFetch.Error() + ": " + e.detail }
+func (e *fetchError) Is(target error) bool { return target == ErrFetch }
+
+// isTransientFetch reports whether err is a transient document fetch failure.
+func isTransientFetch(err error) bool {
+	var fe *fetchError
+	return errors.As(err, &fe) && fe.transient
+}
+
 const (
 	maxURLBytes      = 512
 	maxBodyBytes     = 64 << 10
@@ -74,8 +94,16 @@ const (
 	// mctl-api#694 every token request resolves the document, so a fetch
 	// failure refuses the client's refreshes too, not only new sign-ins; it
 	// is kept as short as the fetch floor (mctl-api#702).
-	fetchErrTTL  = minTTL
-	cacheEntries = 1024
+	fetchErrTTL = minTTL
+	// maxStaleGrace caps how long past its expiry a document that validated
+	// is still served when every refetch fails transiently (stale-if-error,
+	// RFC 5861 section 4). The grace is the document's own cache lifetime,
+	// capped here: a client that asks for short caching (or none, minTTL)
+	// gets a short grace, and no document outlives its expiry by more than
+	// an hour. A withdrawn document (404, 410, any other 4xx) or one that no
+	// longer validates is never covered: those refuse at once.
+	maxStaleGrace = time.Hour
+	cacheEntries  = 1024
 	// hostPerMinute budgets fetches per host, shared by every document on
 	// it. It assumes the production policy of one known client per exact
 	// allowlisted host: a host serving 6 or more no-store documents under
@@ -120,6 +148,11 @@ type Document struct {
 	// AllowEntry is the OAUTH_CIMD_ALLOWED_HOSTS entry that admitted the
 	// client_id. It is set by Resolve and is not part of the document.
 	AllowEntry string
+	// StaleErr is set by Resolve when the document is the last copy that
+	// validated, served because its refetch failed transiently
+	// (stale-if-error): it is that refetch failure, for the caller to log.
+	// nil on a document fetched within its cache lifetime.
+	StaleErr error
 }
 
 // Token endpoint authentication methods a document may declare.
@@ -354,6 +387,10 @@ type cacheEntry struct {
 	// refetchErr is why the last refetch failed while keys were kept. It
 	// answers a kid the kept keys lack until the next refetch is allowed.
 	refetchErr error
+	// staleUntil is set on a document entry that validated: until then the
+	// entry outlives expires so a transient refetch failure can be answered
+	// from it (see Resolve). Zero on every other entry.
+	staleUntil time.Time
 }
 
 // NewResolver builds a Resolver.
@@ -473,6 +510,16 @@ func (r *Resolver) Resolve(ctx context.Context, clientID string) (Document, erro
 			// The caller went away: that says nothing about the document.
 			return Document{}, err
 		}
+		if isTransientFetch(err) {
+			if old, until, ok := r.staleDoc(clientID); ok {
+				// stale-if-error: answer from the last copy that validated,
+				// and floor the next attempt like any fetch failure, never
+				// past the grace the copy was given when it validated.
+				old.StaleErr = err
+				r.storeEntry(&cacheEntry{key: clientID, doc: old, expires: minTime(r.now().Add(fetchErrTTL), until), staleUntil: until})
+				return old, nil
+			}
+		}
 		r.store(clientID, doc, err, ttl)
 		return doc, err
 	})
@@ -502,8 +549,12 @@ func (r *Resolver) cachedEntry(key string) (cacheEntry, bool) {
 	}
 	e := el.Value.(*cacheEntry)
 	if !r.now().Before(e.expires) {
-		r.lru.Remove(el)
-		delete(r.cache, key)
+		// An expired document that validated is kept until staleUntil, for
+		// staleDoc; it is no longer a hit.
+		if !r.now().Before(e.staleUntil) {
+			r.lru.Remove(el)
+			delete(r.cache, key)
+		}
 		return cacheEntry{}, false
 	}
 	r.lru.MoveToFront(el)
@@ -520,7 +571,35 @@ func (r *Resolver) store(key string, doc Document, err error, ttl time.Duration)
 	case err != nil:
 		ttl = negativeTTL
 	}
-	r.storeEntry(&cacheEntry{key: key, doc: doc, err: err, expires: r.now().Add(ttl)})
+	e := &cacheEntry{key: key, doc: doc, err: err, expires: r.now().Add(ttl)}
+	if err == nil {
+		e.staleUntil = e.expires.Add(min(ttl, maxStaleGrace))
+	}
+	r.storeEntry(e)
+}
+
+// staleDoc returns the document entry for key that validated and is within
+// its stale-if-error grace, with the end of that grace. It ignores whether
+// the entry has expired: Resolve calls it only after a refetch failed.
+func (r *Resolver) staleDoc(key string) (Document, time.Time, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	el, ok := r.cache[key]
+	if !ok {
+		return Document{}, time.Time{}, false
+	}
+	e := el.Value.(*cacheEntry)
+	if e.err != nil || !r.now().Before(e.staleUntil) {
+		return Document{}, time.Time{}, false
+	}
+	return e.doc, e.staleUntil, true
+}
+
+func minTime(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
 }
 
 func (r *Resolver) storeEntry(e *cacheEntry) {
@@ -632,19 +711,25 @@ func (r *Resolver) fetch(ctx context.Context, u *url.URL, clientID string) (Docu
 	req.Header.Set("Accept", "application/json")
 	resp, err := r.client.Do(req)
 	if err != nil {
-		return Document{}, 0, fmt.Errorf("%w: %v", ErrFetch, err)
+		// A refused redirect or a non-public destination is the host's
+		// current answer, not an outage.
+		transient := !errors.Is(err, netsafe.ErrRedirect) && !errors.Is(err, netsafe.ErrNonPublic)
+		return Document{}, 0, &fetchError{detail: err.Error(), transient: transient}
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return Document{}, 0, fmt.Errorf("%w: status %d", ErrFetch, resp.StatusCode)
+		transient := resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests
+		return Document{}, 0, &fetchError{detail: fmt.Sprintf("status %d", resp.StatusCode), transient: transient}
 	}
 	mt, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	if err != nil || mt != "application/json" {
-		return Document{}, 0, fmt.Errorf("%w: content type %q", ErrFetch, resp.Header.Get("Content-Type"))
+		return Document{}, 0, &fetchError{detail: fmt.Sprintf("content type %q", resp.Header.Get("Content-Type"))}
 	}
 	body, err := netsafe.ReadLimited(resp, maxBodyBytes)
 	if err != nil {
-		return Document{}, 0, fmt.Errorf("%w: %v", ErrFetch, err)
+		// A body cut off mid-read is an outage; one over the size limit is
+		// the document itself.
+		return Document{}, 0, &fetchError{detail: err.Error(), transient: !errors.Is(err, netsafe.ErrTooLarge)}
 	}
 	doc, err := parseDocument(body, clientID)
 	if err != nil {

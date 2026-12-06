@@ -92,7 +92,8 @@ func (r *lockedRecordingRouter) callCount() int {
 
 func savedHistoryMessage(id int, text string) *tg.Message {
 	return &tg.Message{
-		ID: id, Out: true,
+		Date: recent(),
+		ID:   id, Out: true,
 		PeerID:  &tg.PeerUser{UserID: selfTG},
 		Message: text,
 	}
@@ -356,7 +357,7 @@ func TestPollSavedHistory_RPCFailureDoesNotBreakInboundDM(t *testing.T) {
 		t.Fatal("history RPC error was swallowed by one-shot poll")
 	}
 
-	dm := &tg.Message{ID: 101, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Hello"}
+	dm := &tg.Message{Date: recent(), ID: 101, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Hello"}
 	if err := l.onMessage(ctx, acct, ents(&tg.User{ID: recruit}), dm, false); err != nil {
 		t.Fatalf("inbound DM after history failure: %v", err)
 	}
@@ -385,7 +386,8 @@ func TestPollSavedHistory_RoutesCommandWithOutFalse(t *testing.T) {
 		t.Fatalf("seed cursor: %v", err)
 	}
 	msg := &tg.Message{
-		ID: 101, Out: false,
+		Date: recent(),
+		ID:   101, Out: false,
 		PeerID:  &tg.PeerUser{UserID: selfTG},
 		Message: "/mctl approve OUTFALSE",
 	}

@@ -709,6 +709,9 @@ func (s *Store) CompleteAgentJob(ctx context.Context, jobID int64, attempt int, 
 	if err := finishOpenAttempt(ctx, tx, jobID, status, note, now); err != nil {
 		return err
 	}
+	if err := s.queueUnansweredAlertTx(ctx, tx, jobID, status, now); err != nil {
+		return err
+	}
 	routed, err := s.routeCompletedJobTx(ctx, tx, jobID, status)
 	if err != nil {
 		return err
@@ -803,6 +806,9 @@ func (s *Store) CompleteAgentJobWithResult(
 		return ErrAgentJobNotFound
 	}
 	if err := finishOpenAttempt(ctx, tx, jobID, status, note, now); err != nil {
+		return err
+	}
+	if err := s.queueUnansweredAlertTx(ctx, tx, jobID, status, now); err != nil {
 		return err
 	}
 	routed, err := s.routeCompletedJobTx(ctx, tx, jobID, status)
@@ -955,6 +961,9 @@ func (s *Store) retryAgentJob(ctx context.Context, jobID int64, attempt int, err
 	}
 	var routed bool
 	if status == JobDeadLetter {
+		if err := s.queueUnansweredAlertTx(ctx, tx, jobID, status, now); err != nil {
+			return "", err
+		}
 		if routed, err = s.routeJobEventTx(ctx, tx, jobID, RouteWorkerFailure); err != nil {
 			return "", err
 		}
@@ -1150,6 +1159,9 @@ func (s *Store) RequeueStaleAgentJobs(ctx context.Context, visibility time.Durat
 	}
 	var routed bool
 	for _, id := range deadIDs {
+		if err := s.queueUnansweredAlertTx(ctx, tx, id, JobDeadLetter, now); err != nil {
+			return 0, 0, err
+		}
 		wrote, err := s.routeJobEventTx(ctx, tx, id, RouteWorkerFailure)
 		if err != nil {
 			return 0, 0, err

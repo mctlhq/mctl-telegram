@@ -813,3 +813,27 @@ func TestMetricLabelNamesAreAllowlisted(t *testing.T) {
 		t.Fatal("no collector descriptors observed: cannot verify labels")
 	}
 }
+
+// The CIMD counters are exported at zero for every label combination, so
+// an absent series means an older release, never "no refusals"
+// (mctl-telegram#1675).
+func TestOAuthCIMDSeriesExportedAtZero(t *testing.T) {
+	reg := New()
+	if n := testutil.CollectAndCount(reg.OAuthCIMDUnavailableTotal); n != 0 {
+		t.Fatalf("before init: %d series", n)
+	}
+	reg.InitOAuthCIMDSeries([]string{"/oauth/token", "/oauth/authorize"}, []string{"document_fetch", "jwks_fetch"}, []string{"token_refresh"})
+	if n := testutil.CollectAndCount(reg.OAuthCIMDUnavailableTotal); n != 4 {
+		t.Fatalf("unavailable series = %d, want 4", n)
+	}
+	if n := testutil.CollectAndCount(reg.OAuthCIMDStaleServedTotal); n != 1 {
+		t.Fatalf("stale series = %d, want 1", n)
+	}
+	if got := testutil.ToFloat64(reg.OAuthCIMDUnavailableTotal.WithLabelValues("/oauth/token", "jwks_fetch")); got != 0 {
+		t.Fatalf("initial value %v, want 0", got)
+	}
+	reg.CountOAuthCIMDUnavailable("/oauth/token", "document_fetch")
+	if got := testutil.ToFloat64(reg.OAuthCIMDUnavailableTotal.WithLabelValues("/oauth/token", "document_fetch")); got != 1 {
+		t.Fatalf("after one refusal %v, want 1", got)
+	}
+}
