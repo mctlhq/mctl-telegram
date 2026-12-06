@@ -185,7 +185,10 @@ func (m *flowMetrics) CountLoginFlowStarted(method string) {
 	m.started = append(m.started, method)
 }
 
-func (m *flowMetrics) CountConnectAudienceWriteError() {}
+func (m *flowMetrics) CountConnectAudienceWriteError()          {}
+func (m *flowMetrics) CountOAuthCIMDUnavailable(string, string) {}
+func (m *flowMetrics) CountOAuthCIMDStaleServed(string)         {}
+func (m *flowMetrics) InitOAuthCIMDSeries(_, _, _ []string)     {}
 
 func (m *flowMetrics) CountLoginCallbackRejected(route, reason string) {
 	m.mu.Lock()
