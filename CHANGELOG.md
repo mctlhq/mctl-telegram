@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.162.8](https://github.com/mctlhq/mctl-telegram/compare/0.162.7...0.162.8) (2026-12-06)
+
+
+### Bug Fixes
+
+* **oauth:** stale-if-error for CIMD documents, count client-host refusals ([d22cfc0](https://github.com/mctlhq/mctl-telegram/commit/d22cfc054dfefd7d674bd5101920578f4ee2ed24))
+* **oauth:** stale-if-error for CIMD documents, count client-host refusals ([7cac000](https://github.com/mctlhq/mctl-telegram/commit/7cac0005e476d4e5b82e52e07d7c7415627bf9ee)), closes [#1675](https://github.com/mctlhq/mctl-telegram/issues/1675)
+
 ## [0.162.7](https://github.com/mctlhq/mctl-telegram/compare/0.162.6...0.162.7) (2026-12-05)
 
 
