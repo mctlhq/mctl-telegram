@@ -162,6 +162,52 @@ func TestExtractMessage_RejectsIndirectSavedCommands(t *testing.T) {
 	}
 }
 
+// An edited Saved Messages message is never a command, on either path: the
+// text under an already-seen message id is not what the owner sent.
+func TestSavedCommand_EditedMessageIsNeverACommand(t *testing.T) {
+	saved := func(text string) *tg.Message {
+		return &tg.Message{ID: 7, PeerID: &tg.PeerUser{UserID: selfTG}, Message: text, Date: 1000}
+	}
+	// The control: the same text, as sent, is a command on both paths.
+	if got, ok := ExtractMessage(ownerUID, selfTG, saved("/mctl approve 5"), ents(), false); !ok || got.Event.Kind != db.EventKindSavedCommand {
+		t.Fatalf("sent command, live: %#v ok=%v", got.Event, ok)
+	}
+	if got, ok := ExtractSavedHistoryMessage(ownerUID, selfTG, saved("/mctl approve 5")); !ok || got.Event.Kind != db.EventKindSavedCommand {
+		t.Fatalf("sent command, history: %#v ok=%v", got.Event, ok)
+	}
+
+	edited := saved("/mctl approve 5")
+	edited.SetEditDate(2000)
+	if got, ok := ExtractMessage(ownerUID, selfTG, edited, ents(), true); ok {
+		t.Fatalf("live edit became %q", got.Event.Kind)
+	}
+	// An edit update that carries no edit date is still an edit.
+	if got, ok := ExtractMessage(ownerUID, selfTG, saved("/mctl approve 5"), ents(), true); ok {
+		t.Fatalf("live edit without an edit date became %q", got.Event.Kind)
+	}
+	// The poller reads the message after its text was edited.
+	if got, ok := ExtractSavedHistoryMessage(ownerUID, selfTG, edited); ok {
+		t.Fatalf("edited message in history became %q", got.Event.Kind)
+	}
+	// The same message arriving as new (a redelivery) is edited all the same.
+	if got, ok := ExtractMessage(ownerUID, selfTG, edited, ents(), false); ok {
+		t.Fatalf("edited message delivered as new became %q", got.Event.Kind)
+	}
+
+	// Telegram's own edit (edit_hide) leaves the sent text: history still
+	// reads it as the command it was sent as, a live edit update does not
+	// run it a second time.
+	hidden := saved("/mctl approve 5")
+	hidden.SetEditDate(2000)
+	hidden.EditHide = true
+	if got, ok := ExtractSavedHistoryMessage(ownerUID, selfTG, hidden); !ok || got.Event.Kind != db.EventKindSavedCommand {
+		t.Fatalf("edit_hide message in history: %#v ok=%v", got.Event, ok)
+	}
+	if got, ok := ExtractMessage(ownerUID, selfTG, hidden, ents(), true); ok {
+		t.Fatalf("edit_hide live update became %q", got.Event.Kind)
+	}
+}
+
 func TestExtractSavedHistoryMessage_IgnoresOutAppliesSameRules(t *testing.T) {
 	// Out: false on purpose -- messages.getHistory against Peer: InputPeerSelf
 	// does not reliably set it the way live push does (see

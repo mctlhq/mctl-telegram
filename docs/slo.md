@@ -108,6 +108,33 @@ The numerator counts the non-5xx responses directly. The equivalent-looking
 selector that matches no series gives an empty result rather than zero: the
 SLI would disappear exactly when OAuth is perfect.
 
+**Client-host failures are excluded (mctl-telegram#1675).** A CIMD client's
+token request is refused with a retryable `503` when the client's own host
+does not serve its metadata document or key set. That 503 measures the
+client's infrastructure, not this service, and the client's retry policy
+multiplies it: on 2026-11-29 chatgpt.com answered 503 for its `client.json`
+for 30 seconds, ChatGPT retried every ~2 s, and 15 of the 28-day window's 27
+OAuth 5xx came from that one blip (4 more on 2026-12-03). Like a 4xx, such a
+refusal is not a valid event for this SLI: it is subtracted from both the
+5xx and the total. Only the two client-host causes are excluded; `rate_limited`
+(our per-host fetch budget) and `jti_store` (our replay store) stay in.
+
+```promql
+# client-host refusals on /oauth/token, excluded from both sides
+sum(rate(mctl_oauth_cimd_unavailable_total{route="/oauth/token",reason=~"document_fetch|jwks_fetch"}[28d]))
+```
+
+The exclusion does not hide the outage: `mctl_oauth_cimd_unavailable_total`
+counts every retryable CIMD refusal by `route` and `reason`
+(`document_fetch`, `jwks_fetch`, `rate_limited`, `jti_store`, `other`), and
+`mctl_oauth_cimd_stale_served_total{stage}` counts the requests answered from
+the last validated document while its host was failing (see SECURITY.md).
+Every `route` x `reason` and `stage` series is exported at zero from startup,
+so a missing series means the running release predates the counters (or the
+scrape failed), never "no refusals". The recording rule must then fall back
+to the unadjusted ratio above rather than read the missing series as zero
+exclusions.
+
 Counter: `mctl_http_requests_total{method,route,status_code}`. It has no
 `traffic` label, so this SLI includes the canary's requests (see
 [Canary traffic](#canary-traffic)).

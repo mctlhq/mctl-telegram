@@ -89,10 +89,10 @@ func verifyMessagesBelongToPeer(ctx context.Context, c *gotdtelegram.Client, inp
 	for _, id := range ids {
 		msg, ok := found[id]
 		if !ok {
-			return fmt.Errorf("message %d not found", id)
+			return newCallerFault(ErrMessageNotFound, "message %d not found", id)
 		}
 		if !messageBelongsToPeer(msg, inputPeer) {
-			return fmt.Errorf("message %d does not belong to peer %q", id, peerSpec)
+			return newCallerFault(ErrMessageNotInPeer, "message %d does not belong to peer %q", id, peerSpec)
 		}
 	}
 	return nil

@@ -1,10 +1,12 @@
 name: pa-ci
 
-# Fast, path-filtered CI for the Personal Assistant (cmd/pa-server,
-# internal/paserver, internal/pa). The full `build.yml` still runs on every PR
-# and stays the merge gate: this workflow is additive and NOT a required check
-# (changing required checks needs the owner). Its job is feedback in minutes
-# instead of waiting for `go test -race ./...` over the whole module.
+# Path-filtered checks for the pa-server image (cmd/pa-server, Dockerfile.pa-server).
+# The Personal Assistant's Go tests are not here: they run as the `test-pa` shard
+# of the required `test` check in build.yml, on every PR. A path filter cannot
+# stand in for them, because the PA packages import about sixty of the module's
+# packages, so a change outside the PA paths can break them. This workflow is
+# additive and NOT a required check: it only builds the image and runs its
+# smoke checks when something that goes into it changed.
 #
 # A path filter can only hide a run, never fail one, so it is safe to be
 # narrow here: a PR that touches none of these paths simply gets no pa-ci run.
@@ -33,80 +35,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  pa-test:
-    runs-on: ubuntu-latest
-    # Same Postgres pin as build.yml `test` (production is CNPG 17.2).
-    services:
-      postgres:
-        image: postgres@sha256:3267c505060a0052e5aa6e5175a7b41ab6b04da2f8c4540fc6e98a37210aa2d3 # 17.2
-        env:
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: mctl_test
-        ports:
-          - 5432:5432
-        # TCP healthcheck on purpose, see the long comment in build.yml.
-        options: >-
-          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-    env:
-      TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/mctl_test?sslmode=disable
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: "1.26.11"
-          cache: false
-      # Read-only restore of the cache go-cache.yml saves on main, as build.yml.
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: go-race-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
-          restore-keys: |
-            go-race-${{ runner.os }}-${{ hashFiles('go.sum') }}-
-            go-race-${{ runner.os }}-
-      - run: go vet ./internal/pa/... ./internal/paserver/... ./cmd/pa-server/... ./internal/agentworker/...
-      - run: go build ./cmd/pa-server ./cmd/server
-      # Same 20m per-package bound as build.yml: internal/pa runs close to the
-      # 10m default under -race on a hosted runner.
-      - name: PA packages under the race detector
-        run: go test -race -timeout 20m ./internal/pa/... ./internal/paserver/... ./cmd/pa-server/... ./internal/agentworker/...
-      # The PA-side tests that live in internal/db (stores for jobs, outbox,
-      # approvals, linking...). Picked by file name so a new pa_*_test.go is
-      # covered without a CI edit. They need Postgres: a skip must fail.
-      - name: PA tests in internal/db (Postgres, no skips)
-        run: |
-          set -euo pipefail
-          names=$(grep -h '^func Test' internal/db/pa_*_test.go | sed -E 's/^func (Test[A-Za-z0-9_]+).*/\1/' | sort -u | paste -sd'|' -)
-          test -n "$names" || { echo "::error::no PA tests found in internal/db"; exit 1; }
-          go test -race -timeout 20m -count=1 -v -run "^(${names})\$" ./internal/db/ > pa-db.log 2>&1 || { tail -n 200 pa-db.log; exit 1; }
-          # Dual-backend tests skip their sqlite subtest by design
-          # (TestPAPrincipalLock_SerialisesWithdraw/*/sqlite: no row locks), so
-          # a skip is only a failure when it is NOT a sqlite subtest. A skipped
-          # Postgres subtest or top-level test, or the "not set" warning, means
-          # the service container never reached the tests.
-          if grep -q "TEST_DATABASE_URL not set" pa-db.log; then
-            echo "::error::TEST_DATABASE_URL not set: the Postgres service did not reach the tests"
-            exit 1
-          fi
-          if grep -E "^[[:space:]]*--- SKIP" pa-db.log | grep -Ev "/sqlite \("; then
-            echo "::error::a PA test in internal/db skipped on a non-sqlite path; is the Postgres service reachable?"
-            exit 1
-          fi
-          if grep -q "no tests to run" pa-db.log; then
-            echo "::error::the -run filter matched no tests"
-            exit 1
-          fi
-          echo "passed: $(grep -c '^--- PASS' pa-db.log)"
-      # The PA S1 gate in closing mode, same as build.yml.
-      - name: PA S1 gate (closing)
-        env:
-          PA_S1_GATE_CLOSING: "1"
-        run: go test -count=1 ./docs -run S1Manifest
-
   pa-server-image:
     runs-on: ubuntu-latest
     steps:

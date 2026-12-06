@@ -542,6 +542,11 @@ type Config struct {
 	// once; 0 means none may become managed. Set via
 	// MANAGED_RUNTIME_MAX_ACCOUNTS.
 	ManagedRuntimeMaxAccounts int
+	// ManagedPoolNames and PAPoolNames are the pool token names each claim
+	// route accepts: MANAGED_POOL_NAMES and PA_POOL_NAMES. The lists never
+	// share a name (#1644).
+	ManagedPoolNames []string
+	PAPoolNames      []string
 	// ManagedMaxInflightPerAccount is parsed only in this slice. Set via
 	// MANAGED_MAX_INFLIGHT_PER_ACCOUNT.
 	ManagedMaxInflightPerAccount int
@@ -1191,6 +1196,9 @@ func Load() (*Config, error) {
 		c.EncryptionKey = decoded
 	}
 	if err := validatePAWiring(c); err != nil {
+		return nil, err
+	}
+	if err := loadPoolNames(c); err != nil {
 		return nil, err
 	}
 	if err := validateManagedRuntimeKey(c); err != nil {

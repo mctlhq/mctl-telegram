@@ -61,6 +61,17 @@ func newSpanRig(t *testing.T, ratio float64, m agentworker.PAModel) *spanRig {
 	return rig
 }
 
+// drain ends a test that stopped a worker loop: it closes the server, which
+// waits for the handlers still running, and then waits for deliveries. A
+// cancelled loop abandons its requests, so a handler may still be on its way
+// to starting a delivery, and a WaitGroup may not be waited on while the
+// first Add to it can still happen (#1638). The race report for that names
+// misleading frames; the address is the WaitGroup's.
+func (r *spanRig) drain() {
+	r.srv.Close()
+	r.e.h.Loop().WaitDeliveries()
+}
+
 // inspect records what a worker request to the server carries (AC20): no
 // trace header, and no body naming a trace.
 func (r *spanRig) inspect(req *http.Request) {
@@ -280,7 +291,7 @@ func TestSpans_FailedRun(t *testing.T) {
 	}
 	cancel()
 	wg.Wait()
-	r.e.h.Loop().WaitDeliveries()
+	r.drain()
 	names := byName(r.exp.GetSpans())
 	if len(names["pa.job"]) != 1 || len(names["pa.attempt"]) != 1 {
 		t.Fatalf("spans = %v", spanNames(r.exp.GetSpans()))
@@ -328,7 +339,7 @@ func TestSpans_ConcurrentWorkerIsolation(t *testing.T) {
 	}
 	cancel()
 	wg.Wait()
-	r.e.h.Loop().WaitDeliveries()
+	r.drain()
 	spans := r.exp.GetSpans()
 	jobs := byName(spans)["pa.job"]
 	if len(jobs) != 2 || jobs[0].SpanContext.TraceID() == jobs[1].SpanContext.TraceID() {
