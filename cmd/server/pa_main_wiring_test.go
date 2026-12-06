@@ -63,7 +63,9 @@ func TestMainStartsPALockSweepUnconditionally(t *testing.T) {
 	}
 }
 
-// main.go wires the revokers once, after BuildPA and before the server
+// main.go builds the connection manager unconditionally (not behind
+// PA_ENABLED: the server runs PA_ENABLED=false once the PA moves to
+// cmd/pa-server) and wires the revokers once, after it and before the server
 // serves: a revoker set later would let a deletion through without it.
 func TestMainWiresPARevokersBeforeServing(t *testing.T) {
 	src, err := os.ReadFile("main.go")
@@ -71,12 +73,29 @@ func TestMainWiresPARevokersBeforeServing(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(src)
-	call := "\tpaserver.WirePARevokers(paRT, accountHandlers, mcpSrv)\n"
+	call := "\tpaserver.WirePARevokers(paConns, accountHandlers, mcpSrv)\n"
 	if strings.Count(s, "WirePARevokers(") != 1 || !strings.Contains(s, call) {
 		t.Fatalf("main.go must call %q exactly once", strings.TrimSpace(call))
 	}
-	at, build, serve := strings.Index(s, call), strings.Index(s, "paRT, err := paserver.BuildPA("), strings.Index(s, "srv.ListenAndServe()")
+	at, build, serve := strings.Index(s, call), strings.Index(s, "\tpaConns, err := paserver.BuildConnections(cfg, store)\n"), strings.Index(s, "srv.ListenAndServe()")
 	if build < 0 || serve < 0 || !(build < at && at < serve) {
-		t.Fatalf("WirePARevokers at %d, want between BuildPA (%d) and ListenAndServe (%d)", at, build, serve)
+		t.Fatalf("WirePARevokers at %d, want between BuildConnections (%d, top level of main) and ListenAndServe (%d)", at, build, serve)
+	}
+	if strings.Count(s, "paserver.BuildConnections(") != 1 {
+		t.Fatal("main.go must call BuildConnections exactly once")
+	}
+}
+
+// cmd/pa-server builds the connection manager through BuildPA (which calls
+// BuildConnections) and never wires the account-deletion revokers: it has no
+// account or MCP handlers.
+func TestPAServerBuildsPAWithConnections(t *testing.T) {
+	src, err := os.ReadFile("../pa-server/main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(src)
+	if !strings.Contains(s, "paserver.BuildPA(") || strings.Contains(s, "WirePARevokers(") {
+		t.Fatal("pa-server must call BuildPA and must not wire the revokers")
 	}
 }

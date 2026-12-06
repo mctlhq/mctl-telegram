@@ -46,7 +46,7 @@ var phase2Idents = map[string]map[string]bool{
 	// field's declaration, the loop reading it, the constructor that
 	// builds the set, and buildPA handing that set to the loop.
 	"ApproveTools": {
-		phase2Constructor: true, "internal/paserver/pa_wiring.go:BuildPA": true,
+		phase2Constructor: true, "internal/paserver/pa_wiring.go:BuildPAWithConnections": true,
 		"internal/pa/runloop.go:": true, "internal/pa/runloop.go:NewRunLoop": true,
 	},
 }

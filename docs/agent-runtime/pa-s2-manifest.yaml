@@ -453,7 +453,7 @@ S2-C9:
         ok  	github.com/mctlhq/mctl-telegram/internal/db	3.629s
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	1.694s
     - id: P2S12-C9g
-      guard: internal/db/pa_convo.go:371
+      guard: internal/db/pa_convo.go:377
       guard_text: "if err := revokePAPermissionsOfPrincipalTx(ctx, tx, principal, nowMS, auditevent.ReasonDataForgotten); err != nil {"
       mutation: "/forget and consent withdrawal no longer revoke the standing permissions"
       killed_by:
@@ -630,7 +630,7 @@ S2-C9:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/db	4.636s
     - id: P2S14c-C9a
-      guard: internal/db/pa_convo.go:245
+      guard: internal/db/pa_convo.go:251
       guard_text: "`UPDATE pa_action_consents SET state = $1, updated_at_ms = $2 WHERE principal = $3`,"
       mutation: "/consent withdraw leaves the consent to actions accepted"
       killed_by:
@@ -718,7 +718,7 @@ S2-C9:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/db	3.578s
     - id: P2S15A-C9e
-      guard: internal/db/pa_convo.go:329
+      guard: internal/db/pa_convo.go:335
       guard_text: "cancelPAApprovals(ctx, tx, principal, now.UnixMilli(), \"\", auditevent.ReasonConversationClosed)"
       mutation: "a cancellation by /new is recorded under the reason of /forget"
       killed_by:
@@ -1209,7 +1209,7 @@ S2-X5:
     - internal/paserver.TestPAEval_A5_ReplayedExpiredForeignChanged
   mutations:
     - id: P2S5-X5a
-      guard: internal/db/pa_convo.go:563
+      guard: internal/db/pa_convo.go:571
       guard_text: "DELETE FROM pa_callbacks WHERE principal = $1 AND id = $2 AND expires_at_ms > $3 RETURNING action"
       mutation: "the callback is consumed by id only: `principal = $1` -> `$1 = $1` in ConsumePACallback, so another principal's press deletes the owner's button"
       killed_by:
@@ -1343,7 +1343,7 @@ S2-I6:
     - internal/paserver.TestPAEval_A4_InjectionMakesNoUnapprovedCall
   mutations:
     - id: P2S7-I6a
-      guard: internal/pa/runloop.go:1221
+      guard: internal/pa/runloop.go:1228
       guard_text: 'return tainted, nil'
       mutation: "ConversationTainted returns the durable flag as clean: `return tainted, nil` -> `return tainted && false, nil`"
       killed_by:
@@ -1360,7 +1360,7 @@ S2-I6:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.682s
     - id: P2S7-I6b
-      guard: internal/db/pa_convo.go:458
+      guard: internal/db/pa_convo.go:464
       guard_text: 'UPDATE pa_conversations SET tainted = 1 WHERE id = $1'
       mutation: "AppendPAFragment taint UPDATE made a no-op: `SET tainted = 1` -> `SET tainted = tainted`"
       killed_by:
@@ -1390,7 +1390,7 @@ S2-I6:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.478s
     - id: P2S7-I6d
-      guard: internal/db/pa_jobs.go:1192
+      guard: internal/db/pa_jobs.go:1199
       guard_text: "runGate(ctx, tx, req.Gate, j, req.Now); err != nil {\n\t\treturn jobs.Job{}, err\n\t}\n\tif err := req.Record(ctx, tx, j); err != nil {"
       mutation: "RecordPAToolResult skips the job gate: `runGate(ctx, tx, req.Gate, j, req.Now)` -> `error(nil)`"
       killed_by:
@@ -1416,7 +1416,7 @@ S2-I6:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.443s
     - id: P2S7-I6f
-      guard: internal/pa/runloop.go:1237
+      guard: internal/pa/runloop.go:1244
       guard_text: "convo.ProvenanceExternal, string(output)))\n\t\t\treturn err"
       mutation: "RecordToolResult swallows a failed fragment append: `return err` -> `_ = err; return nil`"
       killed_by:
@@ -1452,7 +1452,7 @@ S2-I7:
     - internal/db.TestS2I7_MigrationTaintsExistingRows
   mutations:
     - id: P2S7-I7a
-      guard: internal/db/pa_convo.go:276
+      guard: internal/db/pa_convo.go:282
       guard_text: 'VALUES($1, $2, $3, $4, 0, 0)'
       mutation: "a new conversation row starts tainted, so no reset path ever yields a clean row: `VALUES($1, $2, $3, $4, 0, 0)` -> `VALUES($1, $2, $3, $4, 0, 1)`"
       killed_by:
@@ -1510,7 +1510,7 @@ S2-I8:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.447s
     - id: P2S7-I8b
-      guard: internal/db/pa_convo.go:458
+      guard: internal/db/pa_convo.go:464
       guard_text: 'UPDATE pa_conversations SET tainted = 1 WHERE id = $1'
       mutation: "a statement that lowers the flag: `SET tainted = 1` -> `SET tainted = 0`"
       killed_by:
@@ -1545,7 +1545,7 @@ S2-I9:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/gate	0.279s
     - id: P2S15A-I9a
-      guard: internal/db/pa_convo.go:339
+      guard: internal/db/pa_convo.go:345
       guard_text: "`UPDATE pa_conversations SET closed_at_ms = $1 WHERE principal = $2 AND closed_at_ms = 0`,"
       mutation: "/new no longer closes the open conversation, so the next run stays in the row the read tainted"
       killed_by:
@@ -1575,7 +1575,7 @@ S2-I10:
     - internal/pa.TestS2I10_DispatchTaintFromConversation
   mutations:
     - id: P2S7-I10a
-      guard: internal/db/pa_convo.go:488
+      guard: internal/db/pa_convo.go:494
       guard_text: 'return true, rowRead("conversation taint", err)'
       mutation: "ReadPAConversationTaint read error returns clean: `return true, rowRead(...)` -> `return false, rowRead(...)`"
       killed_by:
@@ -1590,7 +1590,7 @@ S2-I10:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/db	0.404s
     - id: P2S7-I10b
-      guard: internal/pa/runloop.go:1219
+      guard: internal/pa/runloop.go:1226
       guard_text: 'return true, err'
       mutation: "ConversationTainted store error returns clean: `return true, err` -> `return false, err`"
       killed_by:
@@ -1706,7 +1706,7 @@ S2-D1:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.051s
     - id: P2S14D-A7a
-      guard: internal/pa/runloop.go:1339
+      guard: internal/pa/runloop.go:1346
       guard_text: "!slices.Contains(job.tools, name) || (!l.readTools[name] && !l.approveTools[name]) {"
       mutation: "a tool call is no longer checked against the run's signed tool set, neither by RunLoop.AdmitToolCall nor by the job ledger (AdmitPAToolCall): the two checks are redundant, so the mutation removes both"
       killed_by:
@@ -3263,7 +3263,7 @@ S2-D6:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.550s
     - id: P2S14D-A7a
-      guard: internal/pa/runloop.go:1339
+      guard: internal/pa/runloop.go:1346
       guard_text: "!slices.Contains(job.tools, name) || (!l.readTools[name] && !l.approveTools[name]) {"
       mutation: "a tool call is no longer checked against the run's signed tool set, neither by RunLoop.AdmitToolCall nor by the job ledger (AdmitPAToolCall): the two checks are redundant, so the mutation removes both"
       killed_by:
@@ -3361,7 +3361,7 @@ S2-D7:
     - internal/paserver.TestPAWrites_EveryOfferedToolRunsEndToEnd
   mutations:
     - id: P2S3-D7a
-      guard: internal/pa/connector/mcpclient.go:249
+      guard: internal/pa/connector/mcpclient.go:364
       guard_text: "body.Write(args)"
       mutation: "CallToolExact re-marshals the arguments instead of writing the bytes"
       killed_by:
@@ -4110,7 +4110,7 @@ S2-A7:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.086s
     - id: P2S14-SETf
-      guard: internal/paserver/pa_tools.go:338
+      guard: internal/paserver/pa_tools.go:387
       guard_text: "tools = append(tools, wt...)"
       mutation: "the tool resolver never offers a write tool"
       killed_by:
@@ -4203,7 +4203,7 @@ S2-A7:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/agentworker	0.412s
     - id: P2S14-PROMPTc
-      guard: internal/pa/runloop.go:774
+      guard: internal/pa/runloop.go:775
       guard_text: "InputSchema: mt.InputSchema, Approval: l.approveTools[name]})"
       mutation: "the claim no longer marks an approve-tier tool"
       killed_by:
@@ -4293,7 +4293,7 @@ S2-A8:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/connector	0.390s
     - id: P2S16-A8d
-      guard: internal/paserver/pa_wiring.go:331
+      guard: internal/paserver/pa_wiring.go:350
       guard_text: "rt.auditEvents.Metrics = m"
       mutation: "the service builds the audit event sweeper without the registry"
       killed_by:
@@ -4415,7 +4415,7 @@ S2-A8:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.794s
     - id: P2S14-PERMa
-      guard: internal/paserver/pa_wiring.go:264
+      guard: internal/paserver/pa_wiring.go:283
       guard_text: "convCfg.Approvals, convCfg.Permissions = pw.approvals, pw.permissions"
       mutation: "the conversations are built without the /permissions command"
       killed_by:
@@ -4553,7 +4553,7 @@ S2-A8:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/connector	0.378s
     - id: P2S15A-A8i
-      guard: internal/paserver/pa_wiring.go:442
+      guard: internal/paserver/pa_wiring.go:460
       guard_text: "r.auditEvents.Run(ctx, connector.AuditEventSweepInterval)"
       mutation: "the runtime does not run the audit event sweep"
       killed_by:
@@ -4821,7 +4821,7 @@ S2-A9:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.524s
     - id: P2S14-PERMa
-      guard: internal/paserver/pa_wiring.go:264
+      guard: internal/paserver/pa_wiring.go:283
       guard_text: "convCfg.Approvals, convCfg.Permissions = pw.approvals, pw.permissions"
       mutation: "the conversations are built without the /permissions command"
       killed_by:
@@ -4967,7 +4967,7 @@ S2-A9:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/db	0.517s
     - id: P2S15A-A9i
-      guard: internal/db/pa_convo.go:711
+      guard: internal/db/pa_convo.go:719
       guard_text: "sweepEndedPAPermissions, []any{now.Add(-permissions.Retention).UnixMilli()}"
       mutation: "the retention sweep deletes a permission the moment it ends"
       killed_by:
@@ -5048,7 +5048,7 @@ S2-A10:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.086s
     - id: P2S14-PERMa
-      guard: internal/paserver/pa_wiring.go:264
+      guard: internal/paserver/pa_wiring.go:283
       guard_text: "convCfg.Approvals, convCfg.Permissions = pw.approvals, pw.permissions"
       mutation: "the conversations are built without the /permissions command"
       killed_by:
@@ -5587,7 +5587,7 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	0.975s
     - id: P2S14c-NTCd
-      guard: internal/paserver/pa_wiring.go:252
+      guard: internal/paserver/pa_wiring.go:271
       guard_text: "if pw != nil {"
       mutation: "the conversation layer gets the live writes switch whenever a PA server is enabled, also in a service started with writes off, so /consent offers the consent to actions with no write path once the flag turns on"
       killed_by:
@@ -5599,7 +5599,7 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	0.975s
     - id: P2S14c-NTCe
-      guard: internal/paserver/pa_tools.go:208
+      guard: internal/paserver/pa_tools.go:257
       guard_text: "if t.writes == nil {"
       mutation: "a process with no write path asks a new link for the write scopes once the flag reads on"
       killed_by:
@@ -5611,7 +5611,7 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	0.975s
     - id: P2S14c-NTCf
-      guard: internal/paserver/pa_tools.go:211
+      guard: internal/paserver/pa_tools.go:260
       guard_text: "return paWritesEnabled(t.flags)"
       mutation: "a process with a write path asks a new link for the write scopes whatever the flag reads now"
       killed_by:
@@ -5756,7 +5756,7 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.448s
     - id: P2S14-SETf
-      guard: internal/paserver/pa_tools.go:338
+      guard: internal/paserver/pa_tools.go:387
       guard_text: "tools = append(tools, wt...)"
       mutation: "the tool resolver never offers a write tool"
       killed_by:
@@ -5794,7 +5794,7 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	0.740s
     - id: P2S14-HINTa
-      guard: internal/pa/runloop.go:391
+      guard: internal/pa/runloop.go:392
       guard_text: "case ActionsHintConsent, ActionsHintScope:"
       mutation: "a claim passes any reason the gate gave to the worker, not only the two known ones"
       killed_by:
@@ -5811,7 +5811,7 @@ S2-F3:
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.767s
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.042s
     - id: P2S14-HINTb
-      guard: internal/pa/runloop.go:387
+      guard: internal/pa/runloop.go:388
       guard_text: "if slices.ContainsFunc(tools, func(t wireTool) bool { return t.Approval }) {"
       mutation: "a claim that offers an approve-tier tool still carries a reason for offering none"
       killed_by:
@@ -5835,7 +5835,7 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/agentworker	0.405s
     - id: P2S14-HINTd
-      guard: internal/paserver/pa_wiring.go:263
+      guard: internal/paserver/pa_wiring.go:282
       guard_text: "loopCfg.Cards, loopCfg.ApproveTools, loopCfg.ActionsHint = pw.cards, pw.approveTools, pw.hint"
       mutation: "the run loop is built without the reason a claim was offered no write tool"
       killed_by:

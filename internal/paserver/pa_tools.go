@@ -125,10 +125,33 @@ type paTools struct {
 	writes *paWrites
 }
 
-// buildPATools builds the tools runtime for tools, or nil when no server is
-// enabled. Any error refuses startup. The metadata fetch runs under ctx,
-// bounded by paMetadataTimeout.
-func buildPATools(ctx context.Context, cfg *config.Config, tools *config.PATools, store *db.Store, sender paBotSender) (*paTools, error) {
+// Connections is the connection manager and the per-server network clients
+// behind it. The server builds it whether or not it runs the PA loop
+// (BuildConnections): account deletion revokes provider tokens through the
+// manager, and after the PA moves to cmd/pa-server the main server runs with
+// PA_ENABLED=false.
+type Connections struct {
+	// Manager is the connection manager.
+	Manager *connection.Manager
+	tools   *config.PATools
+	nets    map[connection.Server]paServerNet
+	servers []connection.Server
+	sink    connector.StoreSink
+}
+
+// BuildConnections builds the connection manager from the connection
+// settings (config.LoadPAConnections), independent of cfg.PAEnabled. It
+// returns nil, nil when no server is enabled: nothing could have been
+// connected. A partial or invalid configuration is an error and refuses
+// startup, never a nil manager.
+func BuildConnections(cfg *config.Config, store *db.Store) (*Connections, error) {
+	if store == nil {
+		return nil, errors.New("pa connections: store is required")
+	}
+	tools, err := config.LoadPAConnections(cfg, os.Getenv)
+	if err != nil {
+		return nil, err
+	}
 	if !tools.AnyEnabled() {
 		return nil, nil
 	}
@@ -142,14 +165,49 @@ func buildPATools(ctx context.Context, cfg *config.Config, tools *config.PATools
 	if err != nil {
 		return nil, fmt.Errorf("pa tools: KEK: %w", err)
 	}
+	c := &Connections{tools: tools, nets: map[connection.Server]paServerNet{}}
+	revokers := paRevokers{}
+	refreshers := paRefreshers{}
+	for name, s := range tools.Servers {
+		if !s.Enabled {
+			continue
+		}
+		n, err := newPAServerNet(s)
+		if err != nil {
+			return nil, err
+		}
+		c.nets[name] = n
+		revokers[name], refreshers[name] = n.Revoker, n.Refresh
+		c.servers = append(c.servers, name)
+	}
+	slices.Sort(c.servers)
+	c.sink = connector.StoreSink{Store: store}
+	c.Manager, err = connection.NewManager(connection.Config{
+		Store: store, KEK: kek, Revoker: revokers, Auditor: connector.FenceAudit{Sink: c.sink},
+		Refresh: refreshers.Refresh,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("pa tools: connection manager: %w", err)
+	}
+	return c, nil
+}
+
+// buildPATools builds the tools runtime on conns, or nil when no server is
+// enabled. Any error refuses startup. The metadata fetch runs under ctx,
+// bounded by paMetadataTimeout.
+func buildPATools(ctx context.Context, cfg *config.Config, tools *config.PATools, conns *Connections, store *db.Store, sender paBotSender) (*paTools, error) {
+	if !tools.AnyEnabled() {
+		return nil, nil
+	}
+	if conns == nil {
+		return nil, errors.New("pa tools: a server is enabled but there is no connection manager")
+	}
 	pin, err := catalog.LoadPin()
 	if err != nil {
 		return nil, fmt.Errorf("pa tools: pin: %w", err)
 	}
-	t := &paTools{pin: pin, endpoints: map[string]connector.MCPEndpoint{}, flags: connector.EnvFlags(os.Getenv)}
-	revokers := paRevokers{}
+	t := &paTools{pin: pin, endpoints: map[string]connector.MCPEndpoint{}, flags: connector.EnvFlags(os.Getenv), manager: conns.Manager}
 	tokens := paTokenClients{}
-	refreshers := paRefreshers{}
 	identity := map[connection.Server]connector.MCPEndpoint{}
 	servers := map[connection.Server]linking.ServerConfig{}
 	ctx, cancel := context.WithTimeout(ctx, paMetadataTimeout)
@@ -162,16 +220,15 @@ func buildPATools(ctx context.Context, cfg *config.Config, tools *config.PATools
 		if _, ok := pin.Servers[string(name)]; !ok {
 			return nil, fmt.Errorf("pa tools: %s is enabled but not in the pin", name)
 		}
-		n, err := newPAServerNet(s)
-		if err != nil {
-			return nil, err
+		n, ok := conns.nets[name]
+		if !ok {
+			return nil, fmt.Errorf("pa tools: %s is enabled but has no connection clients", name)
 		}
 		md, err := paServerMetadata(ctx, n.Metadata, s, paSelfIssuer(cfg))
 		if err != nil {
 			return nil, err
 		}
-		revokers[name], tokens[name], identity[name] = n.Revoker, n.Tokens, n.Endpoint
-		refreshers[name] = n.Refresh
+		tokens[name], identity[name] = n.Tokens, n.Endpoint
 		t.endpoints[string(name)] = n.Endpoint
 		t.servers = append(t.servers, name)
 		servers[name] = linking.ServerConfig{
@@ -181,15 +238,7 @@ func buildPATools(ctx context.Context, cfg *config.Config, tools *config.PATools
 		}
 	}
 	slices.Sort(t.servers)
-	sink := connector.StoreSink{Store: store}
-	t.executor = &connector.Executor{Sink: sink}
-	t.manager, err = connection.NewManager(connection.Config{
-		Store: store, KEK: kek, Revoker: revokers, Auditor: connector.FenceAudit{Sink: sink},
-		Refresh: refreshers.Refresh,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("pa tools: connection manager: %w", err)
-	}
+	t.executor = &connector.Executor{Sink: conns.sink}
 	t.links, err = linking.New(linking.Config{
 		BotToken: cfg.PABotToken, LoginBotToken: cfg.TelegramLoginBotToken,
 		BotUsername: tools.BotUsername, MiniAppName: tools.MiniAppName, AppURL: tools.AppURL,

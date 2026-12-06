@@ -249,6 +249,19 @@ type metricsIface interface {
 	// CountConnectAudienceWriteError records one completed sign-in that the
 	// audience counters missed.
 	CountConnectAudienceWriteError()
+	// CountOAuthCIMDUnavailable counts one retryable (503) refusal of a CIMD
+	// client: route is tokenRoute or authorizeRoute, cause (the reason
+	// label) one of the cimdCause* constants.
+	CountOAuthCIMDUnavailable(route, cause string)
+	// CountOAuthCIMDStaleServed counts one request served from a stale CIMD
+	// document after a transient refetch failure; where (the stage label) is
+	// the resolve site: authorize, display_name, token_code or token_refresh.
+	CountOAuthCIMDStaleServed(where string)
+	// InitOAuthCIMDSeries exports every route x cause and stage series of
+	// the two CIMD counters at zero, so a release that has them is told
+	// apart from one that does not: an absent series then means "not
+	// observed", never "observed zero".
+	InitOAuthCIMDSeries(routes, causes, stages []string)
 }
 
 // WithMetrics wires a metrics registry so oauth.Server can update the
@@ -256,6 +269,9 @@ type metricsIface interface {
 // Returns the receiver for chaining.
 func (s *Server) WithMetrics(m metricsIface) *Server {
 	s.metrics = m
+	if m != nil {
+		m.InitOAuthCIMDSeries(cimdCounterRoutes, cimdCauses, cimdStages)
+	}
 	return s
 }
 
@@ -1670,6 +1686,7 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, errCIMDUnavailable) {
 			// Retryable, like the token endpoint's answer to the same
 			// condition: nothing about the client was observed.
+			s.countCIMDUnavailable(authorizeRoute, err)
 			w.Header().Set("Retry-After", "30")
 			s.writeAuthorizeErrorStatus(w, "temporarily_unavailable", err.Error(), http.StatusServiceUnavailable)
 			return
@@ -2606,7 +2623,7 @@ func (s *Server) handleTokenAuthCode(w http.ResponseWriter, r *http.Request) {
 			err = s.validateCIMDRedirect(doc, redirectURI)
 		}
 		if err != nil {
-			writeCIMDTokenError(w, err)
+			s.writeCIMDTokenError(w, err)
 			return
 		}
 	}
@@ -2913,7 +2930,7 @@ func (s *Server) handleTokenRefresh(w http.ResponseWriter, r *http.Request) {
 	// RFC 7523 requires a fresh jti per assertion, and a conformant client
 	// that mints one per attempt still reaches the grace path.
 	if _, isCIMD, err := s.authenticateCIMDClient(r, clientID, "token_refresh"); isCIMD && err != nil {
-		writeCIMDTokenError(w, err)
+		s.writeCIMDTokenError(w, err)
 		return
 	}
 	rt, err := s.store.LookupRefreshToken(r.Context(), refreshTok)

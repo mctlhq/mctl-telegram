@@ -132,7 +132,10 @@ Recorded 2026-11-04. Production budget and production rollout are not approved.
 
 - D2. Open: is the Nebius key for the managed runtime in its own Nebius project,
   and if not, will one be created. Reading this needs the owner's console.
-- D3. Open: production budget numbers (day, month, global).
+- D3. Decided: production budget numbers are 5.00 USD per account per day,
+  30.00 USD per account per month and 25.00 USD global per day, as set in
+  mctl-gitops (`MANAGED_BUDGET_USD_*` of `labs/mctl-telegram`). The owner
+  confirmed the monthly figure of 30 on 2026-12-05, over an earlier 10.
 - D4. Granted: lowering a preview cap temporarily through GitOps for the alert
   test, restored before the #889 window. The four alerts also route to the operator
   Telegram channel, and firing and resolving must both be observed.
