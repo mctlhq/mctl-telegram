@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.163.0](https://github.com/mctlhq/mctl-telegram/compare/0.162.8...0.163.0) (2026-12-06)
+
+
+### Features
+
+* **agents:** issue-1621-spike-mcp-telegram-news-feed-mtproto-api ([25c6fc7](https://github.com/mctlhq/mctl-telegram/commit/25c6fc714fd0f4f2625cd366f0f4bc737f823ba1))
+* **agents:** issue-1622-spike-pa-telegram-dictator-personal-assi ([cbfcd35](https://github.com/mctlhq/mctl-telegram/commit/cbfcd357a818c3d7b5ac13b4ea06d5b773c31cb1))
+
 ## [0.162.8](https://github.com/mctlhq/mctl-telegram/compare/0.162.7...0.162.8) (2026-12-06)
 
 
