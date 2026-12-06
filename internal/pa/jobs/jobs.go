@@ -63,12 +63,14 @@ const (
 	ScopePrincipalMonth = "principal_month"
 )
 
-// Defaults (owner decisions, 2026-11-18). Config may override them.
+// Defaults (owner decisions, 2026-11-18; the context ceiling raised from
+// 32000 on 2026-11-30, #1585). Config may override them; the worker never
+// goes above DefaultMaxContextTokens, whatever the server's config says.
 const (
 	DefaultRateMessages     = 20
 	DefaultRateWindow       = time.Hour
 	DefaultMaxToolCalls     = 8
-	DefaultMaxContextTokens = 32000
+	DefaultMaxContextTokens = 64000
 	DefaultBudgetJobUSD     = 0.25
 	DefaultBudgetDayUSD     = 2
 	DefaultBudgetMonthUSD   = 20
@@ -88,6 +90,9 @@ const (
 	// MaxToolOutputBytes caps one tool output (T10); the executor (#1315)
 	// truncates with TruncateToolOutput.
 	MaxToolOutputBytes = 64 << 10
+	// PhotoContextTokens is the fixed token budget charged per attached photo
+	// in conversation context estimation (#1501).
+	PhotoContextTokens = 1200
 )
 
 // Limits are the per-principal and per-run caps (threat model T10).
@@ -160,6 +165,81 @@ func Settle(reported, reserved float64, turns int, minTurn float64) float64 {
 	return max(cost, float64(max(turns, 1))*minTurn)
 }
 
+// Settle bases: which branch of Settle decided the settled amount. They
+// are observational labels (mctl_pa_run_settled_usd_total{basis}) and
+// change nothing about the settlement.
+const (
+	SettleBasisReported    = "reported"
+	SettleBasisCapped      = "capped"
+	SettleBasisFloor       = "floor"
+	SettleBasisReservation = "reservation"
+)
+
+// SettleBases are the closed settle-basis labels.
+func SettleBases() []string {
+	return []string{SettleBasisReported, SettleBasisCapped, SettleBasisFloor, SettleBasisReservation}
+}
+
+// SettleBasis names the branch Settle takes for the same arguments: floor
+// when the per-turn floor decides, otherwise reservation (unreported),
+// capped (the report was cut to SettleFactor x the reservation) or
+// reported. It is pure and mirrors Settle; a test keeps them in step.
+func SettleBasis(reported, reserved float64, turns int, minTurn float64) string {
+	cost := reserved
+	basis := SettleBasisReservation
+	if reported >= 0 {
+		if reported > SettleFactor*reserved {
+			cost, basis = SettleFactor*reserved, SettleBasisCapped
+		} else {
+			cost, basis = reported, SettleBasisReported
+		}
+	}
+	if float64(max(turns, 1))*minTurn > cost {
+		return SettleBasisFloor
+	}
+	return basis
+}
+
+// Usage telemetry vocabularies (the worker's usage report, validated by
+// internal/pa and stored beside the settled pa_usage row).
+const (
+	UsageCoverageComplete = "complete"
+	UsageCoveragePartial  = "partial"
+	UsageCoverageMissing  = "missing"
+	// UsageCoverageNone is the metric label of a settle whose reply carried
+	// no usable usage report; it is never stored.
+	UsageCoverageNone = "none"
+
+	CostBasisEstimated    = "estimated"
+	CostBasisSubscription = "subscription"
+	CostBasisUnknown      = "unknown"
+	// CostBasisActual is reserved: no measured billed amount exists yet, so
+	// nothing emits it and nothing accepts it.
+	CostBasisActual = "actual"
+)
+
+// UsageReport is the worker's optional usage telemetry for a finished run.
+// It is observational: nothing in the budget reads it. A nil token pointer
+// means the provider did not report it (NULL in storage, never zero).
+type UsageReport struct {
+	Model              string
+	ReturnedModelClass string
+	Attempts           int
+	ReportedCalls      int
+	InputTokens        *int64
+	OutputTokens       *int64
+	Coverage           string
+	CostBasis          string
+	PriceSource        string
+}
+
+// FinishResult is filled by FinishPAJob when FinishRequest.Result is set:
+// what the settlement was, for metrics after the commit.
+type FinishResult struct {
+	Basis      string
+	SettledUSD float64
+}
+
 // Job is one pa_jobs row.
 type Job struct {
 	ID             int64
@@ -187,6 +267,14 @@ type Job struct {
 	// RetryAt is when a backed-off job is due again. It is separate from
 	// HeldUntil, so a backoff never moves a budget hold either way.
 	RetryAt time.Time
+	// TraceContext is the job's server-generated W3C traceparent (the
+	// root context; it never leaves the server). Empty for a job queued
+	// before the column existed.
+	TraceContext string
+	// ContextSeq is the last fragment seq of the conversation when the
+	// current attempt was claimed: the run sees nothing later. 0 for a job
+	// claimed before the column existed.
+	ContextSeq int64
 }
 
 // Ref names one attempt of one job, as a verified pa-job token does. Every
@@ -268,6 +356,9 @@ type RateDecision struct {
 	// refused outright (#1318) is answered only then, so a stream of
 	// updates cannot turn into a stream of replies.
 	First bool
+	// Muted: the window is at more than twice its limit. Nothing more is
+	// answered, though an update that withdraws authority still runs.
+	Muted bool
 }
 
 // EnqueueRequest is what the conversation layer hands the store.
@@ -277,6 +368,8 @@ type EnqueueRequest struct {
 	UpdateID       int64
 	ConsentVersion string
 	Now            time.Time
+	// TraceContext is stored with the job, in the same transaction.
+	TraceContext string
 }
 
 // EnqueueOutcome says what EnqueuePAJob did.
@@ -432,6 +525,9 @@ type Notice struct {
 	Principal int64
 	JobID     int64
 	Kind      NoticeKind
+	// TraceContext is the job's stored traceparent, set by ExpirePAJobs and
+	// by the claim-failure cancellation (log correlation); empty otherwise.
+	TraceContext string
 }
 
 // ReleaseMode says what ReleasePAClaim does with the job.
@@ -496,6 +592,11 @@ type FinishRequest struct {
 	// Record runs in the finish transaction after the gate, to store the
 	// reply as conversation state.
 	Record func(ctx context.Context, tx *sql.Tx, j Job) error
+	// Usage is the worker's optional, already validated usage telemetry.
+	// It is stored in the settling UPDATE and never read by the budget.
+	Usage *UsageReport
+	// Result, when non-nil, is filled on a successful finish.
+	Result *FinishResult
 }
 
 // FailRequest cancels an abandoned run, holds its reservation, and queues

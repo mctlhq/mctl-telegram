@@ -87,6 +87,7 @@ var toolDialogScope = map[string]dialogScope{
 	"disconnect_telegram_account":     scopeExempt,
 	"fork_assistant":                  scopeExempt,
 	"get_acquisition_report":          scopeExempt,
+	"get_connect_audience_report":     scopeExempt,
 	"get_pa_principal_status":         scopeExempt,
 	"get_broadcast":                   scopeExempt,
 	"get_my_audit_log":                scopeExempt,

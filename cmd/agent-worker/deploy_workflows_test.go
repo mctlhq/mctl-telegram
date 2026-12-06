@@ -161,10 +161,12 @@ func checkDeployWorkflows(preview, release, build string) []string {
 	}
 
 	r := dispatchSteps(release)
-	rs, ok := r["agent-worker-managed"]
-	if !ok {
-		bad = append(bad, "release: no agent-worker-managed dispatch")
-	} else {
+	for _, c := range []string{"agent-worker-managed", "agent-worker-pa"} {
+		rs, ok := r[c]
+		if !ok {
+			bad = append(bad, "release: no "+c+" dispatch")
+			continue
+		}
 		bad = append(bad, checkInputs(rs, map[string]string{
 			"image_name":      "ghcr.io/mctlhq/agent-worker",
 			"image_tag":       "$TAG",
@@ -173,12 +175,12 @@ func checkDeployWorkflows(preview, release, build string) []string {
 			"dockerfile_path": "Dockerfile.agent-worker",
 			"team_name":       "labs",
 		})...)
-		bad = append(bad, checkGuardedStep(rs, "agent-worker-managed")...)
-		// Its own job: a failed guard must fail visibly (no continue-on-error)
+		bad = append(bad, checkGuardedStep(rs, c)...)
+		// Their own job: a failed guard must fail visibly (no continue-on-error)
 		// without skipping the Local Bridge steps of the release-please job.
 		job := jobBlock(release, "agent-worker-release")
 		if job == "" || !strings.Contains(job, rs.text) {
-			bad = append(bad, "release: dispatch must live in its own agent-worker-release job")
+			bad = append(bad, "release: "+c+" dispatch must live in its own agent-worker-release job")
 		} else {
 			if !strings.Contains(job, "    needs: release-please\n") ||
 				!strings.Contains(job, "    if: ${{ !cancelled() && needs.release-please.outputs.release_created == 'true' }}\n") {
@@ -187,13 +189,18 @@ func checkDeployWorkflows(preview, release, build string) []string {
 			if !strings.Contains(job, "ref: ${{ needs.release-please.outputs.tag_name }}") {
 				bad = append(bad, "release: agent-worker-release must check out the released tag")
 			}
+			if strings.Contains(job, "continue-on-error") {
+				bad = append(bad, "release: a failed guard must fail the job, not continue")
+			}
 		}
 		if strings.Contains(jobBlock(release, "release-please"), rs.text) {
-			bad = append(bad, "release: dispatch must not run inside the release-please job")
+			bad = append(bad, "release: "+c+" dispatch must not run inside the release-please job")
 		}
-		if strings.Contains(job, "continue-on-error") {
-			bad = append(bad, "release: a failed guard must fail the job, not continue")
-		}
+	}
+	// A failed managed dispatch must not skip the PA one.
+	if s, ok := r["agent-worker-pa"]; ok &&
+		!strings.Contains(s.text, "\n        if: ${{ !cancelled() && steps.app.outcome == 'success' }}\n") {
+		bad = append(bad, "release: agent-worker-pa dispatch must run after a failed managed dispatch")
 	}
 	if s, ok := r["mctl-telegram"]; !ok {
 		bad = append(bad, "release: missing existing server dispatch")
@@ -235,7 +242,8 @@ func TestDeployWorkflowsGuardCatchesMutations(t *testing.T) {
 	preview, release, build := loadDeployWorkflows(t)
 	mp := dispatchSteps(preview)["agent-worker-managed-preview"].text
 	rs := dispatchSteps(release)["agent-worker-managed"].text
-	if mp == "" || rs == "" {
+	pa := dispatchSteps(release)["agent-worker-pa"].text
+	if mp == "" || rs == "" || pa == "" {
 		t.Fatal("new dispatch steps not found")
 	}
 	cases := []struct {
@@ -254,6 +262,34 @@ func TestDeployWorkflowsGuardCatchesMutations(t *testing.T) {
 		{"drop dockerfile_path from release", func(p, r, b string) (string, string, string) {
 			return p, strings.Replace(r, "                -f dockerfile_path=Dockerfile.agent-worker \\\n", "", 1), b
 		}},
+		{"remove PA release step", func(p, r, b string) (string, string, string) {
+			return p, strings.Replace(r, pa, "", 1), b
+		}},
+		{"rename PA component", func(p, r, b string) (string, string, string) {
+			return p, strings.Replace(r, "-f component_name=agent-worker-pa", "-f component_name=agent-worker-pax", 1), b
+		}},
+		{"PA release image to preview image", func(p, r, b string) (string, string, string) {
+			mutated := strings.Replace(pa, "image_name=ghcr.io/mctlhq/agent-worker \\", "image_name=ghcr.io/mctlhq/agent-worker-preview \\", 1)
+			return p, strings.Replace(r, pa, mutated, 1), b
+		}},
+		{"PA step skipped after a failed managed step", func(p, r, b string) (string, string, string) {
+			mutated := strings.Replace(pa, "        if: ${{ !cancelled() && steps.app.outcome == 'success' }}\n", "", 1)
+			return p, strings.Replace(r, pa, mutated, 1), b
+		}},
+		{"remove guard from PA step", func(p, r, b string) (string, string, string) {
+			return p, strings.Replace(r, pa, strings.ReplaceAll(pa, guardScript, "true"), 1), b
+		}},
+		{"PA guard points at other component", func(p, r, b string) (string, string, string) {
+			return p, strings.Replace(r, "labs/agent-worker-pa/values.yaml", "labs/agent-worker-pa-preview/values.yaml", 1), b
+		}},
+		{"continue-on-error on the PA dispatch", func(p, r, b string) (string, string, string) {
+			return p, strings.Replace(r, pa, strings.Replace(pa, "        env:\n", "        continue-on-error: true\n        env:\n", 1), 1), b
+		}},
+		{"PA star arm skips instead of failing", func(p, r, b string) (string, string, string) {
+			i := strings.Index(pa, "*)")
+			mutated := pa[:i] + strings.Replace(pa[i:], "exit 1", "true", 1)
+			return p, strings.Replace(r, pa, mutated, 1), b
+		}},
 		{"drop release_created guard", func(p, r, b string) (string, string, string) {
 			return p, strings.Replace(r, "    if: ${{ !cancelled() && needs.release-please.outputs.release_created == 'true' }}\n", "", 1), b
 		}},
@@ -266,7 +302,7 @@ func TestDeployWorkflowsGuardCatchesMutations(t *testing.T) {
 			return p, moved[:i] + rs + "\n" + moved[i:], b
 		}},
 		{"continue-on-error on the release dispatch", func(p, r, b string) (string, string, string) {
-			return p, strings.Replace(r, "      - name: Dispatch agent-worker release-deploy\n", "      - name: Dispatch agent-worker release-deploy\n        continue-on-error: true\n", 1), b
+			return p, strings.Replace(r, "      - name: Dispatch agent-worker-managed release-deploy\n", "      - name: Dispatch agent-worker-managed release-deploy\n        continue-on-error: true\n", 1), b
 		}},
 		{"release job checks out main instead of the tag", func(p, r, b string) (string, string, string) {
 			return p, strings.Replace(r, "ref: ${{ needs.release-please.outputs.tag_name }}", "ref: main", 1), b

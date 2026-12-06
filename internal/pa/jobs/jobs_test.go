@@ -135,3 +135,14 @@ func TestOutboxItemValid_CardLevel(t *testing.T) {
 		}
 	}
 }
+
+func TestValidPriceSource(t *testing.T) {
+	for s, want := range map[string]bool{
+		"env": true, "list:2026-12_a.b": true, strings.Repeat("a", 64): true,
+		"": false, "has space": false, "a/b": false, "env\n": false, strings.Repeat("a", 65): false,
+	} {
+		if got := ValidPriceSource(s); got != want {
+			t.Errorf("ValidPriceSource(%q) = %v, want %v", s, got, want)
+		}
+	}
+}

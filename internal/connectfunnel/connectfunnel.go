@@ -4,7 +4,8 @@
 // the shape of the 2026-10-30 "action discovery failed" connector failure,
 // which until now only showed up by reading logs by hand.
 //
-// The correlation is durable: every grant is a connect_first_call row, the
+// The correlation is durable: every connection attempt is a
+// connect_first_call row (a re-authorization while one is open joins it), the
 // first successful tools/list or tools/call closes it, and a reconciler
 // classifies the rest once their window is over. The counter
 // mctl_connect_first_call_total is incremented once per row, at the moment
@@ -36,8 +37,10 @@ import (
 
 const (
 	// Window is how long after a grant a successful call still counts as
-	// the grant's first call.
-	Window = 5 * time.Minute
+	// the grant's first call. It is long because a working client need not
+	// call right after it connects: it may wait for the user to ask for
+	// something (issue #1657).
+	Window = time.Hour
 	// Grace is how much longer than Window the reconciler waits before it
 	// judges a row. It keeps a close that is still in flight at the edge of
 	// the window, and the failure it may record, ahead of the judgement.
@@ -110,7 +113,7 @@ var Ops = []string{OpInsert, OpClose, OpClassify, OpSweep}
 
 // Store is the subset of *db.Store the tracker uses.
 type Store interface {
-	InsertConnectGrant(ctx context.Context, userID int64, clientID, client string, grantedAt time.Time) error
+	InsertConnectGrant(ctx context.Context, userID int64, clientID, client string, grantedAt, joinSince time.Time) error
 	CloseConnectGrants(ctx context.Context, userID int64, clientID string, callAt time.Time, window time.Duration, now time.Time) ([]string, error)
 	ClassifyOpenConnectGrants(ctx context.Context, from, to time.Time, outcome, reason string, now time.Time) ([]string, error)
 	SweepConnectGrants(ctx context.Context, cutoff time.Time) (int64, error)
@@ -236,7 +239,12 @@ func hostMatches(host string, domains ...string) bool {
 	return false
 }
 
-// Granted records one authorization_code grant. It never fails the grant: a
+// Granted records one authorization_code grant. A re-authorization while the
+// pair's earlier grant is still waiting for its first call joins that one.
+// Only a grant of this process can be joined: an older row may be judged
+// unknown/restart, which would hide a grant made after the start.
+//
+// It never fails the grant: a
 // row that cannot be written is counted at once as unknown/insert_error,
 // because nothing later could classify it.
 func (t *Tracker) Granted(ctx context.Context, userID int64, clientID, clientName, redirectURI string) {
@@ -246,7 +254,12 @@ func (t *Tracker) Granted(ctx context.Context, userID int64, clientID, clientNam
 	client := GrantClientLabel(redirectURI, clientName)
 	ctx, cancel := context.WithTimeout(ctx, t.insertTimeout)
 	defer cancel()
-	if err := t.store.InsertConnectGrant(ctx, userID, clientID, client, t.now().UTC()); err != nil {
+	grantedAt := t.now().UTC()
+	joinSince := grantedAt.Add(-Window)
+	if joinSince.Before(t.started) {
+		joinSince = t.started
+	}
+	if err := t.store.InsertConnectGrant(ctx, userID, clientID, client, grantedAt, joinSince); err != nil {
 		slog.Warn("connect funnel: could not record grant", "client", client, "err", err)
 		t.countError(OpInsert)
 		t.count(client, db.ConnectOutcomeUnknown, ReasonInsertError)

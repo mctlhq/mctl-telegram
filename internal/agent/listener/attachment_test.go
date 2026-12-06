@@ -14,7 +14,7 @@ import (
 func alice() *tg.User { return &tg.User{ID: recruit, Username: "alice", FirstName: "Alice"} }
 
 func inboundMedia(id int, caption string, media tg.MessageMediaClass) *tg.Message {
-	m := &tg.Message{ID: id, PeerID: &tg.PeerUser{UserID: recruit}, Message: caption, Date: 1000}
+	m := &tg.Message{ID: id, PeerID: &tg.PeerUser{UserID: recruit}, Message: caption, Date: recent()}
 	if media != nil {
 		m.SetMedia(media)
 	}
@@ -173,9 +173,10 @@ func TestExtractMessage_AttachmentTextIsSanitized(t *testing.T) {
 // file while keeping the caption is a real edit; a redelivery of it is not.
 // Text-only edits keep the id scheme they had before attachments existed.
 func TestExtractMessage_EditThatSwapsFileIsDistinct(t *testing.T) {
+	editAt := recent() + 1
 	edit := func(media tg.MessageMediaClass) string {
 		m := inboundMedia(42, "JD attached", media)
-		m.SetEditDate(2000)
+		m.SetEditDate(editAt)
 		got, ok := ExtractMessage(ownerUID, selfTG, m, ents(alice()), true)
 		if !ok || got.Event.Kind != db.EventKindMessageEdit {
 			t.Fatalf("edit = %#v ok=%v", got.Event, ok)
@@ -192,7 +193,7 @@ func TestExtractMessage_EditThatSwapsFileIsDistinct(t *testing.T) {
 	if photoA, photoB := edit(&tg.MessageMediaPhoto{Photo: &tg.Photo{ID: 5}}), edit(&tg.MessageMediaPhoto{Photo: &tg.Photo{ID: 6}}); photoA == photoB {
 		t.Fatalf("photo swap collided: %q", photoA)
 	}
-	if textOnly := edit(nil); textOnly != eventIDForMessage(selfTG, recruit, 42, 2000, "JD attached") {
+	if textOnly := edit(nil); textOnly != eventIDForMessage(selfTG, recruit, 42, editAt, "JD attached") {
 		t.Fatalf("text-only edit id changed: %q", textOnly)
 	}
 }
@@ -234,24 +235,24 @@ func TestExtractMessage_HiddenEditsAreDropped(t *testing.T) {
 		t.Fatal("initial live location share was dropped")
 	}
 	refresh := inboundMedia(42, "", live())
-	refresh.SetEditDate(2000)
+	refresh.SetEditDate(recent() + 1)
 	refresh.SetEditHide(true)
 	if _, ok := ExtractMessage(ownerUID, selfTG, refresh, ents(alice()), true); ok {
 		t.Fatal("hidden live-location refresh became an edit event")
 	}
 	unflagged := inboundMedia(42, "", live())
-	unflagged.SetEditDate(2001)
+	unflagged.SetEditDate(recent() + 2)
 	if _, ok := ExtractMessage(ownerUID, selfTG, unflagged, ents(alice()), true); ok {
 		t.Fatal("live-location edit without edit_hide became an edit event")
 	}
-	hiddenText := &tg.Message{ID: 43, PeerID: &tg.PeerUser{UserID: recruit}, Message: "same text", Date: 1000}
-	hiddenText.SetEditDate(2002)
+	hiddenText := &tg.Message{ID: 43, PeerID: &tg.PeerUser{UserID: recruit}, Message: "same text", Date: recent()}
+	hiddenText.SetEditDate(recent() + 3)
 	hiddenText.SetEditHide(true)
 	if _, ok := ExtractMessage(ownerUID, selfTG, hiddenText, ents(alice()), true); ok {
 		t.Fatal("hidden text edit became an edit event")
 	}
-	visible := &tg.Message{ID: 43, PeerID: &tg.PeerUser{UserID: recruit}, Message: "fixed text", Date: 1000}
-	visible.SetEditDate(2003)
+	visible := &tg.Message{ID: 43, PeerID: &tg.PeerUser{UserID: recruit}, Message: "fixed text", Date: recent()}
+	visible.SetEditDate(recent() + 4)
 	if _, ok := ExtractMessage(ownerUID, selfTG, visible, ents(alice()), true); !ok {
 		t.Fatal("a visible edit must still be recorded")
 	}

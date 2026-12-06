@@ -73,6 +73,8 @@ func Contents(uri string) []mcplib.ResourceContents {
 		text = dashboardHTML
 	case WorkspaceResourceURI, WorkspaceResourceV2URI, PreviousWorkspaceResourceURI:
 		text = workspaceHTML
+	case AudienceResourceURI:
+		text = audienceHTML
 	}
 	return []mcplib.ResourceContents{
 		mcplib.TextResourceContents{

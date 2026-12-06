@@ -35,6 +35,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"os"
 	"slices"
@@ -43,6 +44,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/mctlhq/mctl-telegram/internal/auth"
 	"github.com/mctlhq/mctl-telegram/internal/auth/localjwt"
@@ -144,6 +147,9 @@ type RunLoopConfig struct {
 	CallbackMetrics CallbackCounter
 	// FailureMetrics counts PA jobs that ended without an answer. Optional.
 	FailureMetrics FailureCounter
+	// UsageMetrics records the settled amount and the usage report of a
+	// finished run. Optional.
+	UsageMetrics UsageObserver
 	// Admins receives direct PA bot alerts when a run fails without an answer
 	// (TG_LOGIN_ADMINS). Optional; empty sends no operator alert.
 	Admins []int64
@@ -153,8 +159,18 @@ type RunLoopConfig struct {
 	// Typing shows "typing..." in the principal's chat while a run is in
 	// progress (typing.go). Optional; nil shows nothing.
 	Typing TypingSender
-	// Phases records where a run's time goes (timing.go). Optional.
+	// Phases records where a run's time goes (timing.go). Optional. When it
+	// also implements RunObserver it records unanswered runs and the
+	// completeness of each terminal observation.
 	Phases PhaseObserver
+	// Tracing decides the sampled flag of each new job's correlation
+	// context (trace.go). The zero value samples nothing; the context
+	// itself is always generated.
+	Tracing TracingConfig
+	// Tracer records the PA spans (spans.go). Optional: nil records nothing
+	// and reads nothing extra. It must be a PA-scoped tracer, never the
+	// global one.
+	Tracer trace.Tracer
 	// Cards builds an approval card when its outbox row is sent (card.go).
 	// Optional: without it such a row cannot be built and fails.
 	Cards CardRenderer
@@ -180,6 +196,14 @@ type RunLoopConfig struct {
 	// Getenv reads PA_STREAMING_ENABLED on every claim and draft. Optional;
 	// defaults to os.Getenv.
 	Getenv func(string) string
+	// Photos resolves inbound photo file_ids into bounded data URIs at claim
+	// time (#1501). Optional; nil degrades photo fragments to text placeholders.
+	Photos PhotoFetcher
+}
+
+// PhotoFetcher resolves a Telegram Bot API file_id to a bounded data URI.
+type PhotoFetcher interface {
+	FetchPhoto(ctx context.Context, fileID string) (string, error)
 }
 
 // RunLoop serves the run-loop routes and implements RunEnqueuer and
@@ -187,6 +211,15 @@ type RunLoopConfig struct {
 // FailureCounter counts PA runs that ended without an answer (*metrics.Registry).
 type FailureCounter interface {
 	CountPAJobFailure(reason string)
+}
+
+// UsageObserver records the settled run and its usage report after the
+// finish committed (*metrics.Registry). basis is a jobs.SettleBasis*
+// value, coverage a jobs.UsageCoverage* value or jobs.UsageCoverageNone,
+// model the reported configured model ("" when none). A nil token
+// pointer is a count the provider did not report.
+type UsageObserver interface {
+	ObservePASettled(basis string, settledUSD float64, coverage, model string, inputTokens, outputTokens *int64)
 }
 
 // RunLoop serves the run-loop routes and implements RunEnqueuer and
@@ -206,14 +239,19 @@ type RunLoop struct {
 	metrics     OutboxCounter
 	cbCount     CallbackCounter
 	failMetrics FailureCounter
+	usageObs    UsageObserver
 	admins      []int64
 	allowed     PrincipalAllowlist
 	typing      *typingTracker
 	timer       *runTimer
+	phases      PhaseObserver
+	tracing     TracingConfig
 	cards       CardRenderer
 	drafts      DraftSender
-	getenv   func(string) string
-	limiter  *draftLimiter
+	photos      PhotoFetcher
+	getenv      func(string) string
+	limiter     *draftLimiter
+	spans       *runSpans
 	// pending tracks the deliveries request paths started (deliverAfter).
 	pending sync.WaitGroup
 	// readTools is every tool the pin admits without approval, as
@@ -289,11 +327,11 @@ func NewRunLoop(cfg RunLoopConfig) (*RunLoop, error) {
 	loop := &RunLoop{
 		store: cfg.Store, sealer: cfg.Sealer, pool: cfg.Pool, minter: cfg.Minter, verifier: cfg.Verifier,
 		sender: cfg.Sender, tools: cfg.Tools, limits: cfg.Limits, budget: cfg.Budget, lease: lease, now: now,
-		readTools: read, modelTools: modelTools, metrics: cfg.Metrics, cbCount: cfg.CallbackMetrics, failMetrics: cfg.FailureMetrics,
+		readTools: read, modelTools: modelTools, metrics: cfg.Metrics, cbCount: cfg.CallbackMetrics, failMetrics: cfg.FailureMetrics, usageObs: cfg.UsageMetrics,
 		admins:  uniquePositiveIDs(cfg.Admins),
-		allowed: cfg.Allowed, typing: newTypingTracker(cfg.Typing, now), timer: newRunTimer(cfg.Phases, now),
+		allowed: cfg.Allowed, typing: newTypingTracker(cfg.Typing, now), timer: newRunTimer(cfg.Phases, now), phases: cfg.Phases, tracing: cfg.Tracing,
 		cards: cfg.Cards, approveTools: approve, actionsHint: cfg.ActionsHint,
-		drafts: cfg.Drafts, getenv: getenv, limiter: newDraftLimiter(),
+		drafts: cfg.Drafts, photos: cfg.Photos, getenv: getenv, limiter: newDraftLimiter(), spans: newRunSpans(cfg.Tracer),
 	}
 	if loop.typing != nil && cfg.Drafts != nil {
 		loop.typing.drafts = cfg.Drafts
@@ -370,15 +408,22 @@ func (l *RunLoop) EnqueueRun(ctx context.Context, tx *sql.Tx, req RunRequest) er
 	if req.Principal.IsZero() {
 		return ErrNoPrincipal
 	}
+	stored := newRunContext(l.tracing.sampled())
 	_, err := l.store.EnqueuePAJob(ctx, tx, jobs.EnqueueRequest{
 		Principal:      req.Principal.TelegramID(),
 		ConversationID: req.ConversationID,
 		UpdateID:       req.UpdateID,
 		ConsentVersion: req.ConsentVersion,
 		Now:            l.now(),
+		// Generated here, never read from the request, and stored in the
+		// job's own transaction.
+		TraceContext: stored,
 	})
 	if err == nil {
 		markRunQueued(ctx)
+		if l.spans != nil {
+			setRunTrace(ctx, stored)
+		}
 	}
 	return err
 }
@@ -503,6 +548,7 @@ type (
 		Kind       string `json:"kind"`
 		Provenance string `json:"provenance"`
 		Text       string `json:"text"`
+		ImageURL   string `json:"image_url,omitempty"`
 	}
 	wireLimits struct {
 		MaxJobCostUSD      float64 `json:"max_job_cost_usd"`
@@ -539,6 +585,11 @@ type (
 		ActionsHint string `json:"actions_hint,omitempty"`
 		// Streaming tells the worker it may post drafts (RouteDraft).
 		Streaming bool `json:"streaming,omitempty"`
+		// TraceParent is the attempt-scoped W3C traceparent of this
+		// claim: the job's trace id and flags with a span id derived from
+		// the attempt. Absent for a job with no stored context. The
+		// stored root context is never returned.
+		TraceParent string `json:"trace_parent,omitempty"`
 	}
 	turnRequest struct {
 		ContextTokens int `json:"context_tokens"`
@@ -549,6 +600,10 @@ type (
 		// reservation.
 		CostUSD    *float64 `json:"cost_usd"`
 		FailReason string   `json:"fail_reason,omitempty"`
+		// Usage is the worker's optional usage telemetry (#1446). It is
+		// kept raw so that a malformed object can never turn a valid reply
+		// into a refusal: it is decoded and validated apart (parseUsage).
+		Usage json.RawMessage `json:"usage,omitempty"`
 	}
 	stopResponse struct {
 		Stop string `json:"stop"`
@@ -608,12 +663,8 @@ func (l *RunLoop) serveClaim(w http.ResponseWriter, r *http.Request) {
 	// Committed to the outbox with the state change; owed whether or not
 	// the claim succeeded.
 	principals := make([]int64, 0, len(res.Notices)+1)
-	expired := 0
 	for _, n := range res.Notices {
 		principals = append(principals, n.Principal)
-		if n.Kind == jobs.NoticeRunFailed {
-			expired++
-		}
 	}
 	if err == nil && res.Outcome == jobs.ClaimHeld && res.Notify {
 		principals = append(principals, res.Job.Principal)
@@ -622,8 +673,14 @@ func (l *RunLoop) serveClaim(w http.ResponseWriter, r *http.Request) {
 	// and the token it carries must reach the worker whatever Telegram
 	// does.
 	defer l.deliverAfter(ctx, principals...)
-	for range expired {
-		l.recordFailure(ctx, jobs.FailureLeaseExpired)
+	for _, n := range res.Notices {
+		if n.Kind == jobs.NoticeRunFailed {
+			// Only the call whose conditional update expired the row
+			// records it.
+			l.timer.ended(n.JobID, UnansweredLeaseExpired, &n.TraceContext)
+			l.spanFinish(n.JobID, n.TraceContext, 0, time.Time{}, time.Time{}, true, UnansweredLeaseExpired, jobs.FailureLeaseExpired)
+			l.recordFailure(ctx, jobs.FailureLeaseExpired, n.JobID, n.TraceContext)
+		}
 	}
 	if err != nil {
 		stop(w, err)
@@ -643,7 +700,7 @@ func (l *RunLoop) serveClaim(w http.ResponseWriter, r *http.Request) {
 	}
 	j := res.Job
 	ref := jobs.Ref{Principal: j.Principal, JobID: j.ID, Attempt: j.Attempts, Digest: j.ContextDigest}
-	frags, err := l.loadFragments(ctx, j.Principal, j.ConversationID)
+	frags, err := l.loadFragments(ctx, j.Principal, j.ConversationID, j.ContextSeq)
 	if err != nil {
 		// Unmarked or unreadable state is never loaded (T5). A sealed row
 		// that does not open will not open on the next attempt either, so
@@ -657,16 +714,17 @@ func (l *RunLoop) serveClaim(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, convo.ErrUnmarked) || errors.Is(err, convo.ErrUnreadable) || errors.Is(err, convo.ErrNotFound):
 			mode = jobs.ReleaseCancel
 		}
-		l.release(ctx, ref, mode, now)
+		l.release(ctx, ref, mode, now, j.TraceContext, &unissued{created: j.CreatedAt, at: now})
 		stop(w, err)
 		return
 	}
-	frags = trimContext(frags, l.limits.MaxContextTokens)
+	frags = trimContext(frags, historyBudget(l.limits.MaxContextTokens))
+	frags = l.hydratePhotos(ctx, frags)
 	tools, err := l.claimTools(j.ToolSet)
 	if err != nil {
 		// build admitted only pinned reads, so this is a server bug; it
 		// recurs on every attempt.
-		l.release(ctx, ref, jobs.ReleaseCancel, now)
+		l.release(ctx, ref, jobs.ReleaseCancel, now, j.TraceContext, &unissued{created: j.CreatedAt, at: now})
 		stop(w, err)
 		return
 	}
@@ -677,12 +735,17 @@ func (l *RunLoop) serveClaim(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// A signer outage is the server's fault, not the job's: it counts
 		// no failure (as the managed pool's ReleaseUnissued).
-		l.release(ctx, ref, jobs.ReleaseRetry, now)
+		l.release(ctx, ref, jobs.ReleaseRetry, now, j.TraceContext, &unissued{created: j.CreatedAt, at: now})
 		stop(w, err)
 		return
 	}
 	// Before the response: a fast worker's first turn must find the run.
-	l.timer.claimed(j.ID, j.CreatedAt)
+	l.timer.claimed(j.ID, j.CreatedAt, j.TraceContext)
+	l.spans.claimed(j.ID, j.TraceContext, j.Attempts, j.CreatedAt, now)
+	var traceParent string
+	if tc, ok := parseRunContext(j.TraceContext); ok {
+		traceParent = tc.attemptParent(j.Attempts)
+	}
 	writeJSON(w, http.StatusOK, claimResponse{
 		JobID: j.ID, Attempt: j.Attempts, Token: tok, LeaseUntil: j.LeaseUntil, ToolSet: j.ToolSet, Tools: tools,
 		ActionsHint: l.claimActionsHint(j.Principal, tools),
@@ -690,7 +753,7 @@ func (l *RunLoop) serveClaim(w http.ResponseWriter, r *http.Request) {
 			MaxToolCalls: l.limits.MaxToolCalls, MaxContextTokens: l.limits.MaxContextTokens,
 			MaxToolOutputBytes: jobs.MaxToolOutputBytes, MaxJobCostUSD: l.budget.PerJobUSD,
 		},
-		Fragments: frags, Streaming: l.streaming(),
+		Fragments: frags, Streaming: l.streaming(), TraceParent: traceParent,
 	})
 	l.typing.begin(ref, j.LeaseUntil)
 }
@@ -716,13 +779,18 @@ func (l *RunLoop) claimTools(set []string) ([]wireTool, error) {
 
 // loadFragments opens the conversation's marked fragments for principal.
 // Any fragment that is unmarked or does not open fails the whole load.
-func (l *RunLoop) loadFragments(ctx context.Context, principal int64, conversationID string) ([]wireFragment, error) {
+// Fragments past maxSeq are left out: a claim passes its job's ContextSeq,
+// so a message that arrived after the claim is read by the next job only.
+func (l *RunLoop) loadFragments(ctx context.Context, principal int64, conversationID string, maxSeq int64) ([]wireFragment, error) {
 	rows, err := l.store.LoadPAFragments(ctx, principal, conversationID, l.now())
 	if err != nil {
 		return nil, err
 	}
 	out := make([]wireFragment, 0, len(rows))
 	for _, row := range rows {
+		if row.Seq > maxSeq {
+			continue
+		}
 		f, err := l.sealer.Open(principal, row)
 		if err != nil {
 			return nil, err
@@ -733,9 +801,70 @@ func (l *RunLoop) loadFragments(ctx context.Context, principal int64, conversati
 	return out, nil
 }
 
-// trimContext drops the oldest fragments until the estimate fits max
-// tokens (S1-R1). The newest user fragment is never dropped: it is what
-// the run answers. Fragments keep their order and marks.
+func fragmentTokens(f wireFragment) int {
+	if f.Kind == string(convo.KindPhoto) {
+		return jobs.PhotoContextTokens
+	}
+	return jobs.EstimateTokens(f.Text)
+}
+
+const (
+	maxClaimPhotos     = 2
+	maxClaimPhotoBytes = 3 << 20
+	perPhotoFetchWait  = 10 * time.Second
+)
+
+// hydratePhotos resolves up to the newest maxClaimPhotos photo fragments in a
+// claimed conversation into bounded base64 data URIs. Raw file_ids never leave
+// the server; older or unreadable photos become plain text placeholders.
+func (l *RunLoop) hydratePhotos(ctx context.Context, frags []wireFragment) []wireFragment {
+	var photoIdx []int
+	for i, f := range frags {
+		if f.Kind == string(convo.KindPhoto) {
+			photoIdx = append(photoIdx, i)
+		}
+	}
+	if len(photoIdx) == 0 {
+		return frags
+	}
+	totalBytes := 0
+	// Walk newest-first so recent photos stay visible if there are many.
+	for n := len(photoIdx) - 1; n >= 0; n-- {
+		idx := photoIdx[n]
+		fileID := frags[idx].Text
+		frags[idx].Text = "[photo unavailable]"
+		if l.photos == nil || len(photoIdx)-n > maxClaimPhotos {
+			continue
+		}
+		fctx, cancel := context.WithTimeout(ctx, perPhotoFetchWait)
+		dataURI, err := l.photos.FetchPhoto(fctx, fileID)
+		cancel()
+		if err != nil {
+			slog.Warn("pa claim: photo fetch failed", "err", err)
+			continue
+		}
+		if totalBytes+len(dataURI) > maxClaimPhotoBytes {
+			continue
+		}
+		totalBytes += len(dataURI)
+		frags[idx].Text = "[photo]"
+		frags[idx].ImageURL = dataURI
+	}
+	return frags
+}
+
+// historyBudget is the part of a run's context ceiling the stored
+// conversation may use. The rest is left to the system prompt, the offered
+// tools and what the run's own tool calls return: a history trimmed to the
+// whole ceiling left no room for any of them (#1585).
+func historyBudget(max int) int { return max / 2 }
+
+// trimContext drops fragments until the estimate fits max tokens (S1-R1):
+// first the tool results of earlier turns, oldest first, since they are the
+// largest and the answers that used them stay; then the oldest of whatever
+// is left. The newest user fragment is never dropped: it is what the run
+// answers. Nor does the first pass drop what follows it. Fragments keep
+// their order and marks.
 func trimContext(frags []wireFragment, max int) []wireFragment {
 	lastUser := -1
 	for i, f := range frags {
@@ -745,18 +874,25 @@ func trimContext(frags []wireFragment, max int) []wireFragment {
 	}
 	total := 0
 	for _, f := range frags {
-		total += jobs.EstimateTokens(f.Text)
+		total += fragmentTokens(f)
 	}
 	keep := make([]bool, len(frags))
 	for i := range keep {
 		keep[i] = true
 	}
-	for i := 0; i < len(frags) && total > max; i++ {
-		if i == lastUser {
-			continue
-		}
+	drop := func(i int) {
 		keep[i] = false
-		total -= jobs.EstimateTokens(frags[i].Text)
+		total -= fragmentTokens(frags[i])
+	}
+	for i := 0; i < lastUser && total > max; i++ {
+		if frags[i].Kind == string(convo.KindTool) {
+			drop(i)
+		}
+	}
+	for i := 0; i < len(frags) && total > max; i++ {
+		if keep[i] && i != lastUser {
+			drop(i)
+		}
 	}
 	out := make([]wireFragment, 0, len(frags))
 	for i, f := range frags {
@@ -791,14 +927,17 @@ func (l *RunLoop) serveTurn(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, stopResponse{Stop: "invalid"})
 		return
 	}
+	began := l.now()
 	j, err := l.store.AdmitPATurn(r.Context(), ref, jobs.TurnRequest{
 		Now: l.now(), ContextTokens: req.ContextTokens, MaxContextTokens: l.limits.MaxContextTokens,
 		MaxTurns: l.limits.MaxToolCalls + 1, Gate: l.gate,
 	})
 	if err != nil {
+		l.spans.step(ref.JobID, "", ref.Attempt, SpanTurn, began, l.now(), new(runAttrs).result(stepResult(err)), false)
 		l.stopRun(r.Context(), w, ref, err)
 		return
 	}
+	l.spans.step(ref.JobID, j.TraceContext, ref.Attempt, SpanTurn, began, l.now(), new(runAttrs).result(ResultAdmitted), false)
 	l.typing.touch(ref.JobID)
 	l.timer.turn(ref.JobID)
 	writeJSON(w, http.StatusOK, map[string]int{"turns": j.Turns, "tool_calls": j.ToolCalls})
@@ -849,9 +988,10 @@ func (l *RunLoop) serveReply(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]bool{"abandoned": true})
 		l.typing.stop(ref.JobID)
-		l.timer.drop(ref.JobID)
+		l.timer.ended(ref.JobID, UnansweredFailed, &j.TraceContext)
+		l.spanFinish(ref.JobID, j.TraceContext, ref.Attempt, j.CreatedAt, time.Time{}, true, UnansweredFailed, reason)
 		l.deliverAfter(r.Context(), j.Principal)
-		l.recordFailure(r.Context(), reason)
+		l.recordFailure(r.Context(), reason, ref.JobID, j.TraceContext)
 		return
 	}
 	if !overflow && (strings.TrimSpace(req.Text) == "" || (req.CostUSD != nil && !(*req.CostUSD >= 0))) {
@@ -863,8 +1003,10 @@ func (l *RunLoop) serveReply(w http.ResponseWriter, r *http.Request) {
 	// conversation (safetext.Render, T14). It is read before the finish
 	// transaction (on SQLite the load needs the one connection); a failed
 	// read is a refusal, never an empty allow-list that would still send.
+	replyStart := l.now()
 	cur, err := l.store.RunningPAJob(ctx, ref, l.now(), l.gate)
 	if err != nil {
+		l.spans.step(ref.JobID, "", ref.Attempt, SpanReply, replyStart, l.now(), new(runAttrs).result(stepResult(err)), false)
 		l.stopRun(ctx, w, ref, err)
 		return
 	}
@@ -899,8 +1041,11 @@ func (l *RunLoop) serveReply(w http.ResponseWriter, r *http.Request) {
 			slog.Warn("pa reported cost above the reservation", "job_id", ref.JobID)
 		}
 	}
+	usage := l.parseUsage(ref.JobID, req.Usage)
+	var settled jobs.FinishResult
 	j, err := l.store.FinishPAJob(ctx, ref, jobs.FinishRequest{
 		Now: l.now(), CostUSD: cost, MinTurnUSD: l.budget.MinTurnUSD, Gate: l.gate,
+		Usage: usage, Result: &settled,
 		// The answer is stored as conversation state and queued in the
 		// outbox in the finish transaction; the send happens after the
 		// commit, through the outbox, which renders it again from the
@@ -919,6 +1064,7 @@ func (l *RunLoop) serveReply(w http.ResponseWriter, r *http.Request) {
 		},
 	})
 	if err != nil {
+		l.spans.step(ref.JobID, cur.TraceContext, ref.Attempt, SpanReply, replyStart, l.now(), new(runAttrs).result(stepResult(err)), false)
 		l.stopRun(ctx, w, ref, err)
 		return
 	}
@@ -926,14 +1072,17 @@ func (l *RunLoop) serveReply(w http.ResponseWriter, r *http.Request) {
 	// transaction and never holds up the worker. A failed send leaves the
 	// row due again; the worker's part is done either way.
 	writeJSON(w, http.StatusOK, map[string]bool{"queued": true})
-	l.timer.replied(ref.JobID)
+	l.observeSettled(ref.JobID, settled, usage)
+	l.timer.replied(ref.JobID, j.TraceContext)
+	l.spans.step(ref.JobID, j.TraceContext, ref.Attempt, SpanReply, replyStart, l.now(), new(runAttrs).result(ResultAccepted), false)
+	l.spanFinish(ref.JobID, j.TraceContext, ref.Attempt, j.CreatedAt, time.Time{}, true, "replied", "")
 	l.deliverAfter(ctx, j.Principal)
 }
 
 // typedAllowList is the allow-list of URLs the principal typed in this
 // conversation: user-provenance fragments only.
 func (l *RunLoop) typedAllowList(ctx context.Context, principal int64, conversationID string) (safetext.UserText, error) {
-	frags, err := l.loadFragments(ctx, principal, conversationID)
+	frags, err := l.loadFragments(ctx, principal, conversationID, math.MaxInt64)
 	if err != nil {
 		return safetext.UserText{}, err
 	}
@@ -999,21 +1148,41 @@ func (l *RunLoop) serveDraft(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"shown": shown})
 }
 
+// unissued holds the boundaries of a claim this request committed and then
+// released before its token was handed out: the job's creation and this
+// request's claim time.
+type unissued struct{ created, at time.Time }
+
 // release undoes a claim whose token was never handed out and sends the
-// notice it may owe.
-func (l *RunLoop) release(ctx context.Context, ref jobs.Ref, mode jobs.ReleaseMode, now time.Time) {
+// notice it may owe. claim, when set, is the claim this request committed:
+// a terminal release is then observed from those boundaries (AC28).
+func (l *RunLoop) release(ctx context.Context, ref jobs.Ref, mode jobs.ReleaseMode, now time.Time, trace string, claim *unissued) {
 	l.typing.stop(ref.JobID)
-	l.timer.drop(ref.JobID)
 	n, err := l.store.ReleasePAClaim(ctx, ref, mode, now)
 	if err != nil {
+		l.timer.fenced(ref.JobID)
 		slog.Warn("pa claim not released", "job_id", ref.JobID, "err", err)
 		return
 	}
-	if n != nil {
-		l.deliverAfter(ctx, n.Principal)
-		if n.Kind == jobs.NoticeRunFailed {
-			l.recordFailure(ctx, jobs.FailureClaimFailed)
-		}
+	if n == nil {
+		// Back to the queue (or superseded): not a terminal outcome.
+		l.timer.fenced(ref.JobID)
+		l.spanRelease(ref, trace, claim, false, "", "")
+		return
+	}
+	outcome := UnansweredFailed
+	if mode == jobs.ReleaseCancel {
+		outcome = UnansweredCancelled
+	}
+	if claim != nil {
+		l.timer.endedUnissued(ref.JobID, outcome, trace, claim.created, claim.at)
+	} else {
+		l.timer.ended(ref.JobID, outcome, &trace)
+	}
+	l.spanRelease(ref, trace, claim, true, outcome, jobs.FailureClaimFailed)
+	l.deliverAfter(ctx, n.Principal)
+	if n.Kind == jobs.NoticeRunFailed {
+		l.recordFailure(ctx, jobs.FailureClaimFailed, ref.JobID, trace)
 	}
 }
 
@@ -1033,7 +1202,8 @@ func (l *RunLoop) appendFragment(ctx context.Context, tx *sql.Tx, j jobs.Job, f 
 	if err != nil {
 		return 0, err
 	}
-	sf, err := l.sealer.Seal(j.Principal, j.ConversationID, seq, f)
+	// The run's context seq is sealed into the blob with the text.
+	sf, err := l.sealer.SealAfter(j.Principal, j.ConversationID, seq, j.ContextSeq, f)
 	if err != nil {
 		return 0, err
 	}
@@ -1176,15 +1346,24 @@ func (l *RunLoop) AdmitToolCall(ctx context.Context, job PAJob, server, tool str
 	if server == "" || tool == "" || !slices.Contains(job.tools, name) || (!l.readTools[name] && !l.approveTools[name]) {
 		return Policy{}, jobs.ErrToolNotInSet
 	}
+	began := l.now()
 	j, err := l.store.AdmitPAToolCall(ctx, job.ref, jobs.ToolCallRequest{
 		Now: l.now(), Tool: name, MaxToolCalls: l.limits.MaxToolCalls, Gate: l.gate,
 	})
 	l.droppedNotice(ctx, job.ref, err)
 	if err != nil {
+		if l.spans != nil {
+			res := ResultDenied
+			if isStale(err) {
+				res = ResultFenced
+			}
+			l.spans.step(job.ref.JobID, "", job.ref.Attempt, SpanTool, began, l.now(), new(runAttrs).result(res).tool(name, l.toolKnown(name)), false)
+		}
 		l.typing.stop(job.ref.JobID)
-		l.timer.drop(job.ref.JobID)
+		l.endRun(job.ref, err)
 		return Policy{}, err
 	}
+	l.spans.toolAdmitted(job.ref.JobID, name, l.toolKnown(name), began)
 	l.typing.touch(job.ref.JobID)
 	if l.streaming() {
 		l.typing.showStatus(job.ref, safetext.ServerText(toolStatus(name)))
@@ -1206,9 +1385,13 @@ func (l *RunLoop) StillRunning(ctx context.Context, job PAJob) error {
 	_, err := l.store.RunningPAJob(ctx, job.ref, l.now(), l.gate)
 	l.droppedNotice(ctx, job.ref, err)
 	if err != nil {
+		l.spans.toolDone(job.ref.JobID, "", job.ref.Attempt, ResultFenced, l.now())
 		l.typing.stop(job.ref.JobID)
-		l.timer.drop(job.ref.JobID)
+		l.endRun(job.ref, err)
 	} else {
+		// The dispatch span stays open: the dispatcher closes it with the
+		// call's own result (RecordToolOutcome), not with this liveness
+		// check's.
 		l.typing.touch(job.ref.JobID)
 		l.timer.toolEnd(job.ref.JobID)
 	}
@@ -1244,13 +1427,28 @@ func policyFromJob(j jobs.Job, ref jobs.Ref) (Policy, error) {
 	return ec.Policy(), nil
 }
 
+// endRun settles the local timing of a run a step could not continue. Only
+// the call whose gate cancelled the job (jobs.ErrGone: the store returns it
+// to that call alone) records a terminal observation; any other refusal
+// (stale attempt, cap, unreadable) is a request that lost, or a run that is
+// still going, and records none.
+func (l *RunLoop) endRun(ref jobs.Ref, err error) {
+	if errors.Is(err, jobs.ErrGone) {
+		l.timer.ended(ref.JobID, UnansweredCancelled, nil)
+		l.spanFinish(ref.JobID, "", ref.Attempt, time.Time{}, time.Time{}, true, UnansweredCancelled, "")
+		return
+	}
+	l.timer.fenced(ref.JobID)
+	l.spans.forget(ref.JobID)
+}
+
 // stopRun is stop for a step that ran the gate: a job cancelled because its
 // conversation expired mid-run, or its principal was disabled or taken off
 // the allowlist, owes the principal a notice.
 func (l *RunLoop) stopRun(ctx context.Context, w http.ResponseWriter, ref jobs.Ref, err error) {
 	l.typing.stop(ref.JobID)
-	l.timer.drop(ref.JobID)
 	l.droppedNotice(ctx, ref, err)
+	l.endRun(ref, err)
 	stop(w, err)
 }
 
@@ -1260,6 +1458,11 @@ func (l *RunLoop) stopRun(ctx context.Context, w http.ResponseWriter, ref jobs.R
 // errors only to the call that cancelled, so it is sent once.
 func (l *RunLoop) droppedNotice(ctx context.Context, ref jobs.Ref, err error) {
 	if _, owed := jobs.NoticeFor(err); owed {
+		attrs := []any{"job_id", ref.JobID}
+		if id := l.timer.traceID(ref.JobID); id != "" {
+			attrs = append(attrs, "trace_id", id)
+		}
+		slog.Info("pa run dropped", attrs...)
 		// The store wrote the notice with the cancellation.
 		l.deliverAfter(ctx, ref.Principal)
 	}
@@ -1277,10 +1480,15 @@ func uniquePositiveIDs(ids []int64) []int64 {
 
 // recordFailure counts reason and notifies configured TG_LOGIN_ADMINS directly
 // through the PA bot using fixed server templates (never prompt/body text).
-func (l *RunLoop) recordFailure(ctx context.Context, reason jobs.FailureReason) {
+func (l *RunLoop) recordFailure(ctx context.Context, reason jobs.FailureReason, jobID int64, trace string) {
 	if !reason.Valid() {
 		reason = jobs.FailureAbandoned
 	}
+	attrs := []any{"reason", string(reason), "job_id", jobID}
+	if id := traceIDOf(trace); id != "" {
+		attrs = append(attrs, "trace_id", id)
+	}
+	slog.Info("pa run failed", attrs...)
 	if l.failMetrics != nil {
 		l.failMetrics.CountPAJobFailure(string(reason))
 	}
@@ -1295,7 +1503,7 @@ func (l *RunLoop) recordFailure(ctx context.Context, reason jobs.FailureReason) 
 		defer cancel()
 		for _, adminID := range l.admins {
 			if err := l.sender.SendFrom(actx, adminID, msg, nil, 0, nil); err != nil {
-				slog.Warn("pa operator alert failed", "admin", adminID, "reason", string(reason), "err", err)
+				slog.Warn("pa operator alert failed", "admin", adminID, "reason", string(reason), "job_id", jobID, "err", err)
 			}
 		}
 	}()

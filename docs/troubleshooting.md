@@ -83,6 +83,12 @@ which Telegram rejects with `PEER_ID_INVALID` / `CHANNEL_INVALID` /
 `CHAT_ID_INVALID`. This is the single most common non-`ok` row in
 `audit_logs` (~70% of all error rows, per issue #669).
 
+On a cache miss the server first looks such a spec up in the account's recent
+dialog list (the 200 most recent dialogs of the main list) and takes the hash
+from there, so an id returned by `list_dialogs` keeps working after the cache
+entry expires or the pod restarts (issue #1536). The error remains for a peer
+that is not in that list.
+
 ### What the client or agent should do
 
 Call `list_dialogs` first and pass the `id` field **exactly as returned

@@ -145,3 +145,34 @@ func TestPARunPhase_ClosedLabelSet(t *testing.T) {
 		t.Fatalf("phase series = %d, want 1", n)
 	}
 }
+
+// TestPARunObservation_ClosedLabelSets: the unanswered, observation and
+// worker-stage families are pre-registered where bounded, and a value
+// outside a closed set creates no series.
+func TestPARunObservation_ClosedLabelSets(t *testing.T) {
+	r := New()
+	if n := testutil.CollectAndCount(r.pa.observed); n != len(PARunObservations) {
+		t.Fatalf("observation series = %d, want %d", n, len(PARunObservations))
+	}
+	r.CountPARunObservation("complete", "none")
+	r.CountPARunObservation("complete", "timer_missing") // not a valid pair
+	r.CountPARunObservation("bogus", "none")
+	if n := testutil.CollectAndCount(r.pa.observed); n != len(PARunObservations) {
+		t.Fatalf("observation series after bad pairs = %d, want %d", n, len(PARunObservations))
+	}
+	r.ObservePARunUnanswered("failed", time.Second)
+	r.ObservePARunUnanswered("nonsense", time.Second)
+	if n := testutil.CollectAndCount(r.pa.unanswered); n != 1 {
+		t.Fatalf("unanswered series = %d, want 1", n)
+	}
+	r.ObservePAWorkerStage("model_call", "ok", time.Second)
+	r.ObservePAWorkerStage("model_call", "nonsense", time.Second)
+	r.ObservePAWorkerStage("nonsense", "ok", time.Second)
+	if n := testutil.CollectAndCount(r.pa.workerStage); n != 1 {
+		t.Fatalf("worker stage series = %d, want 1", n)
+	}
+	r.ObservePARunPhase("delivery", time.Second)
+	if n := testutil.CollectAndCount(r.pa.phases); n != 1 {
+		t.Fatalf("phase series = %d, want 1", n)
+	}
+}

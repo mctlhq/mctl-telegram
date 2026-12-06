@@ -188,7 +188,7 @@ func toolCall(in, out int) *ChatResult {
 func paClaimFor(now time.Time) *PAClaim {
 	return &PAClaim{
 		JobID: 7, Attempt: 1, Token: "job-token", LeaseUntil: now.Add(5 * time.Minute),
-		Limits:    paLimits{MaxJobCostUSD: 0.25, MaxToolCalls: 8, MaxContextTokens: 32000, MaxToolOutputBytes: 16 << 10},
+		Limits:    paLimits{MaxJobCostUSD: 0.25, MaxToolCalls: 8, MaxContextTokens: PAMaxContextTokens, MaxToolOutputBytes: 16 << 10},
 		Fragments: []paFragment{{Kind: "text", Provenance: "user", Text: "hello"}},
 	}
 }
@@ -600,6 +600,53 @@ func TestPAWorker_LoopRunsClaimedJob(t *testing.T) {
 	}
 }
 
+func TestPAWorker_PhotoFragmentMultimodalAndTokens(t *testing.T) {
+	bigURI := "data:image/jpeg;base64," + strings.Repeat("QUJD", 50000)
+	frags := []paFragment{
+		{Kind: "photo", Provenance: "external", Text: "[photo]", ImageURL: bigURI},
+		{Kind: "caption", Provenance: "external", Text: "What is in this photo?"},
+	}
+	msgs := paMessages(frags)
+	if len(msgs) != 3 {
+		t.Fatalf("msgs = %d, want 3", len(msgs))
+	}
+	if len(msgs[1].ContentParts) != 2 || msgs[1].ContentParts[1].ImageURL == nil || msgs[1].ContentParts[1].ImageURL.URL != bigURI {
+		t.Fatalf("photo message parts = %+v", msgs[1].ContentParts)
+	}
+	if !strings.Contains(msgs[1].ContentParts[0].Text, `<external_data kind="photo">`) {
+		t.Fatalf("missing external_data wrapper on photo notice: %q", msgs[1].ContentParts[0].Text)
+	}
+	toks := paContextTokens(msgs, nil)
+	if toks > jobs.PhotoContextTokens+500 {
+		t.Fatalf("photo tokens %d exceeded bounded photo budget", toks)
+	}
+
+	var sentBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&sentBody)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"A cat."}}],"usage":{"prompt_tokens":10,"completion_tokens":2}}`))
+	}))
+	defer srv.Close()
+	c := &OpenAIClient{BaseURL: srv.URL, APIKey: "k", Model: "m", HTTP: srv.Client()}
+	res, err := c.ChatPA(context.Background(), msgs, nil)
+	if err != nil {
+		t.Fatalf("ChatPA: %v", err)
+	}
+	if res.Message.Content != "A cat." {
+		t.Fatalf("content = %q", res.Message.Content)
+	}
+	wireMsgs, ok := sentBody["messages"].([]any)
+	if !ok || len(wireMsgs) != 3 {
+		t.Fatalf("wire messages = %+v", sentBody["messages"])
+	}
+	photoMsg := wireMsgs[1].(map[string]any)
+	parts, ok := photoMsg["content"].([]any)
+	if !ok || len(parts) != 2 {
+		t.Fatalf("wire photo content = %#v, want 2-part array", photoMsg["content"])
+	}
+}
+
 func TestPAWorker_LoopLogsAndReportsAbandonedReason(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -666,5 +713,19 @@ func TestPAWorker_LoopLogsAndReportsAbandonedReason(t *testing.T) {
 				t.Fatalf("logs missing reason or err: %s", logs)
 			}
 		})
+	}
+}
+
+// TestPAMessages_NeverEndsWithAssistant (#1661).
+func TestPAMessages_NeverEndsWithAssistant(t *testing.T) {
+	user := paFragment{Kind: "text", Provenance: "user", Text: "q"}
+	answer := paFragment{Kind: "assistant", Provenance: "external", Text: "a"}
+	msgs := paMessages([]paFragment{user, user, answer})
+	if last := msgs[len(msgs)-1]; last.Role != "user" || last.Content != paUnansweredNote {
+		t.Fatalf("last message = %+v", last)
+	}
+	msgs = paMessages([]paFragment{user, answer, user})
+	if last := msgs[len(msgs)-1]; last.Role != "user" || last.Content != "q" || len(msgs) != 4 {
+		t.Fatalf("messages = %+v", msgs)
 	}
 }

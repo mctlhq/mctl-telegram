@@ -134,6 +134,10 @@ func writesOn(w WritesSwitch) bool {
 // run after the commit. Args are the words after the command, as typed.
 type PermissionAction struct {
 	Args []string
+	// Muted sends nothing but a screen that carries a button: a muted
+	// update is a withdrawal (muteReplies), and its Revoke screen is the
+	// way to carry it out. A usage or "gone" answer is dropped.
+	Muted bool
 }
 
 // maxPermissionArgs bounds what of a command is carried past the commit:
@@ -283,6 +287,7 @@ func setPostCommitPermission(ctx context.Context, a PermissionAction) error {
 	if !ok || s == nil {
 		return ErrNoPostCommit
 	}
+	a.Muted = repliesMuted(ctx)
 	s.permission = &a
 	return nil
 }
@@ -417,6 +422,9 @@ func (c *PermissionCommands) Run(ctx context.Context, u VerifiedUpdate, a Permis
 		text = c.list(ctx, p.TelegramID())
 	default:
 		text = safetext.ServerText(safetext.TextPermissionsUsage)
+	}
+	if a.Muted && len(kb) == 0 {
+		return
 	}
 	if err := c.Sender.Send(ctx, p.TelegramID(), text, kb); err != nil {
 		slog.Warn("pa permissions: screen not sent", "update_id", u.UpdateID(), "err", err)

@@ -85,6 +85,7 @@ func reconcile(ctx context.Context, l *Listener, pool Pool, res AccountResolver)
 	for _, p := range profiles {
 		enabled[p.UserID] = struct{}{}
 	}
+	l.pruneSkipped(enabled)
 	// Reconcile removals as well as additions. Otherwise disabling a profile
 	// leaves its pool entry pinned forever and exempt from idle collection.
 	for _, userID := range l.ActiveUserIDs() {
@@ -108,14 +109,22 @@ func reconcile(ctx context.Context, l *Listener, pool Pool, res AccountResolver)
 			// session is revoked (for example AUTH_KEY_DUPLICATED). Remove its
 			// handler and pin until OAuth creates a fresh active session; the
 			// next reconciliation automatically installs it again.
+			// Say so once: an enabled profile that never listens is a state
+			// the operator must be able to see, not an absence.
+			l.noteSkipped(p.UserID, "no active hosted Telegram account")
 			if _, active := l.get(p.UserID); active {
 				pool.Unpin(p.UserID)
 				l.RemoveAccount(p.UserID)
 			}
 			continue
 		}
+		_, wasTracked := l.get(p.UserID)
 		if !l.SetAccountProfile(p.UserID, tgID, p.SenderAllowlist) {
 			continue
+		}
+		l.clearSkipped(p.UserID)
+		if !wasTracked {
+			slog.Info("agent supervisor: tracking account", "user_id", p.UserID, "sender_filter", p.SenderAllowlist != "")
 		}
 		pool.Pin(p.UserID)
 		// A broken Telegram connection must not block reconciliation for every

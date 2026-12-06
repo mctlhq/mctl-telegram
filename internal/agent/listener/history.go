@@ -13,7 +13,7 @@ import (
 	"github.com/mctlhq/mctl-telegram/internal/telegram"
 )
 
-type savedHistoryAPI interface {
+type historyAPI interface {
 	MessagesGetHistory(context.Context, *tg.MessagesGetHistoryRequest) (tg.MessagesMessagesClass, error)
 }
 
@@ -21,7 +21,7 @@ type savedHistoryAPI interface {
 // returns early only with an error meaning Telegram rejected the session's
 // auth key: every later poll would fail the same way, and gotd does not end
 // the client on that error by itself, so the caller must.
-func (l *Listener) runSavedHistoryPoller(ctx context.Context, acct *account, api savedHistoryAPI) error {
+func (l *Listener) runSavedHistoryPoller(ctx context.Context, acct *account, api historyAPI) error {
 	poll := func() error {
 		err := l.pollSavedHistory(ctx, acct, api)
 		if err == nil || ctx.Err() != nil {
@@ -55,7 +55,7 @@ func (l *Listener) runSavedHistoryPoller(ctx context.Context, acct *account, api
 	}
 }
 
-func (l *Listener) pollSavedHistory(ctx context.Context, acct *account, api savedHistoryAPI) error {
+func (l *Listener) pollSavedHistory(ctx context.Context, acct *account, api historyAPI) error {
 	cursor, found, err := l.Store.GetSavedCommandCursor(ctx, acct.userID)
 	if err != nil {
 		return err
@@ -120,7 +120,7 @@ func (l *Listener) pollSavedHistory(ctx context.Context, acct *account, api save
 	return nil
 }
 
-func (l *Listener) initializeSavedHistoryCursor(ctx context.Context, acct *account, api savedHistoryAPI) error {
+func (l *Listener) initializeSavedHistoryCursor(ctx context.Context, acct *account, api historyAPI) error {
 	history, err := api.MessagesGetHistory(ctx, &tg.MessagesGetHistoryRequest{
 		Peer:  &tg.InputPeerSelf{},
 		Limit: 1,

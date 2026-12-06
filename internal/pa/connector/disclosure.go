@@ -90,6 +90,9 @@ type SpeakerRequest struct {
 	AuthorityRevision int64
 	Server            string
 	Token             connection.Secret
+	// ApprovalID is the approval a read at dispatch is made for, for the
+	// audit entry of the read; "" for a read made for a card or a grant.
+	ApprovalID string
 }
 
 // ErrSpeakersUnreadable is any device read that did not yield a complete,
@@ -263,6 +266,11 @@ func listedSpeaker(ctx context.Context, reader SpeakerReader, req CardRequest, d
 	})
 	if errors.Is(err, ErrNoSuchDevices) {
 		return nil, &refusal{ReasonDeviceNotListed, http.StatusUnprocessableEntity}
+	}
+	// A read whose audit entry could not be written is an audit failure,
+	// not an unreadable list: it ends the run (cardRefusalOutputs).
+	if errors.Is(err, ErrAuditUnavailable) {
+		return nil, &refusal{ReasonAuditUnavailable, http.StatusServiceUnavailable}
 	}
 	if err != nil || len(speakers) == 0 {
 		return nil, &refusal{ReasonDevicesUnreadable, http.StatusServiceUnavailable}

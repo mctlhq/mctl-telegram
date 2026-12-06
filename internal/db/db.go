@@ -129,6 +129,12 @@ func migrate(ctx context.Context, dbConn migrateDB, pg bool, ttlExemptTelegramID
 	); err != nil {
 		return fmt.Errorf("migrate: stamp acquisition epoch: %w", err)
 	}
+	if _, err := dbConn.ExecContext(ctx,
+		`INSERT INTO connect_audience_epoch(id, enabled_at) VALUES(1, $1) ON CONFLICT DO NOTHING`,
+		time.Now().UTC(),
+	); err != nil {
+		return fmt.Errorf("migrate: stamp connect audience epoch: %w", err)
+	}
 	// oauth_pending_auth is only present at this point of the migration on
 	// Postgres (UseDBForOAuth is Postgres-only; on SQLite pending state is
 	// kept in memory and the table does not exist when this ALTER runs, as
@@ -585,6 +591,11 @@ func migrate(ctx context.Context, dbConn migrateDB, pg bool, ttlExemptTelegramID
 	// Personal Assistant standing permissions (issue #1320 slice P2-S10);
 	// DDL in pa_permissions.go.
 	if err := migratePAPermissions(ctx, dbConn, pg); err != nil {
+		return err
+	}
+	// Queue of Personal Assistant audit events that are not tool calls
+	// (issue #1320 slice P2-S15a); DDL in pa_audit_events.go.
+	if err := migratePAAuditEvents(ctx, dbConn, pg); err != nil {
 		return err
 	}
 	return dropLegacyColumns(ctx, dbConn, pg)
@@ -1178,6 +1189,22 @@ func sqliteSchema() []string {
 			id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
 			enabled_at DATETIME NOT NULL
 		)`,
+		// Connect audience counters: monthly counts of completed sign-ins by
+		// country and, separately, by language. Deliberately no account,
+		// client, or timestamp; see connect_audience.go.
+		`CREATE TABLE IF NOT EXISTS connect_audience_monthly (
+			month TEXT NOT NULL,
+			dimension TEXT NOT NULL CHECK (dimension IN ('country','language')),
+			value TEXT NOT NULL,
+			count BIGINT NOT NULL,
+			PRIMARY KEY (month, dimension, value)
+		)`,
+		// When counting began, so an earlier month reads as not collected
+		// and never as zero.
+		`CREATE TABLE IF NOT EXISTS connect_audience_epoch (
+			id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+			enabled_at DATETIME NOT NULL
+		)`,
 		// Dialogs hidden from every connected client (mctl-telegram#1152);
 		// see hidden_dialogs.go.
 		`CREATE TABLE IF NOT EXISTS hidden_dialogs (
@@ -1516,6 +1543,22 @@ func pgSchema() []string {
 			recorded_at TIMESTAMPTZ NOT NULL
 		)`,
 		`CREATE TABLE IF NOT EXISTS acquisition_capture_epoch (
+			id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+			enabled_at TIMESTAMPTZ NOT NULL
+		)`,
+		// Connect audience counters: monthly counts of completed sign-ins by
+		// country and, separately, by language. Deliberately no account,
+		// client, or timestamp; see connect_audience.go.
+		`CREATE TABLE IF NOT EXISTS connect_audience_monthly (
+			month TEXT NOT NULL,
+			dimension TEXT NOT NULL CHECK (dimension IN ('country','language')),
+			value TEXT NOT NULL,
+			count BIGINT NOT NULL,
+			PRIMARY KEY (month, dimension, value)
+		)`,
+		// When counting began, so an earlier month reads as not collected
+		// and never as zero.
+		`CREATE TABLE IF NOT EXISTS connect_audience_epoch (
 			id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
 			enabled_at TIMESTAMPTZ NOT NULL
 		)`,

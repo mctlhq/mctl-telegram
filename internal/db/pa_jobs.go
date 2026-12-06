@@ -111,7 +111,32 @@ func migratePAJobs(ctx context.Context, dbConn migrateDB, pg bool) error {
 	}
 	// The recorded handler error of an update acknowledged after too many
 	// failed attempts. Empty for every update that ran.
-	return addColumnIfMissing(ctx, dbConn, pg, "pa_updates", "handler_error", "TEXT NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''")
+	if err := addColumnIfMissing(ctx, dbConn, pg, "pa_updates", "handler_error", "TEXT NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	// The server-generated W3C traceparent of the job (internal/pa/trace.go).
+	// Empty for every job queued before this column existed.
+	if err := addColumnIfMissing(ctx, dbConn, pg, "pa_jobs", "trace_context", "TEXT NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	// Usage telemetry of the worker's report (#1446), written in the
+	// settling UPDATE. Observational: no budget query reads these. NULL or
+	// empty means the worker did not report it, never zero. Appended last:
+	// later PA migrations are ordered after it.
+	for _, c := range []struct{ name, pgType, liteType string }{
+		{"model", "TEXT NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''"},
+		{"input_tokens", "BIGINT", "INTEGER"},
+		{"output_tokens", "BIGINT", "INTEGER"},
+		{"usage_coverage", "TEXT NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''"},
+		{"cost_basis", "TEXT NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''"},
+		{"price_source", "TEXT NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''"},
+	} {
+		if err := addColumnIfMissing(ctx, dbConn, pg, "pa_usage", c.name, c.pgType, c.liteType); err != nil {
+			return err
+		}
+	}
+	// context_seq: see jobs.Job.ContextSeq (#1661).
+	return addColumnIfMissing(ctx, dbConn, pg, "pa_jobs", "context_seq", "BIGINT NOT NULL DEFAULT 0", "INTEGER NOT NULL DEFAULT 0")
 }
 
 func jobsUnreadable(op string, err error) error {
@@ -171,7 +196,8 @@ func (s *Store) AdmitPAMessage(ctx context.Context, tx *sql.Tx, principal int64,
 			return jobs.RateDecision{}, fmt.Errorf("pa rate: count: %w", err)
 		}
 	}
-	return jobs.RateDecision{Allowed: count <= int64(limit), Notify: count == int64(limit)+1, First: count == 1}, nil
+	return jobs.RateDecision{Allowed: count <= int64(limit), Notify: count == int64(limit)+1, First: count == 1,
+		Muted: count > 2*int64(limit)}, nil
 }
 
 // EnqueuePAJob implements jobs.Store. A queued job of the same conversation
@@ -199,9 +225,9 @@ func (s *Store) EnqueuePAJob(ctx context.Context, tx *sql.Tx, req jobs.EnqueueRe
 		}
 	}
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO pa_jobs(principal, conversation_id, update_id, consent_version, status, created_at_ms, updated_at_ms)
-		 VALUES($1, $2, $3, $4, $5, $6, $6)`,
-		req.Principal, req.ConversationID, req.UpdateID, req.ConsentVersion, string(jobs.StatusPending), nowMS); err != nil {
+		`INSERT INTO pa_jobs(principal, conversation_id, update_id, consent_version, status, created_at_ms, updated_at_ms, trace_context)
+		 VALUES($1, $2, $3, $4, $5, $6, $6, $7)`,
+		req.Principal, req.ConversationID, req.UpdateID, req.ConsentVersion, string(jobs.StatusPending), nowMS, req.TraceContext); err != nil {
 		return 0, fmt.Errorf("enqueue pa job: %w", err)
 	}
 	return jobs.Enqueued, nil
@@ -249,7 +275,7 @@ func (s *Store) ExpirePAJobs(ctx context.Context, now time.Time) ([]jobs.Notice,
 	nowMS := now.UnixMilli()
 	rows, err := tx.QueryContext(ctx,
 		`UPDATE pa_jobs SET status = $1, updated_at_ms = $2 WHERE status = $3 AND lease_until_ms <= $2
-		 RETURNING id, principal`,
+		 RETURNING id, principal, trace_context`,
 		string(jobs.StatusExpired), nowMS, string(jobs.StatusClaimed))
 	if err != nil {
 		return nil, fmt.Errorf("expire pa jobs: %w", err)
@@ -257,7 +283,7 @@ func (s *Store) ExpirePAJobs(ctx context.Context, now time.Time) ([]jobs.Notice,
 	var notices []jobs.Notice
 	for rows.Next() {
 		n := jobs.Notice{Kind: jobs.NoticeRunFailed}
-		if err := rows.Scan(&n.JobID, &n.Principal); err != nil {
+		if err := rows.Scan(&n.JobID, &n.Principal, &n.TraceContext); err != nil {
 			_ = rows.Close()
 			return nil, fmt.Errorf("expire pa jobs: scan: %w", err)
 		}
@@ -288,7 +314,7 @@ func (s *Store) ExpirePAJobs(ctx context.Context, now time.Time) ([]jobs.Notice,
 
 const paJobColumns = `id, principal, conversation_id, update_id, consent_version, status, attempts, turns,
 	tool_calls, execution_context, context_digest, tool_set, lease_until_ms, held_until_ms, created_at_ms,
-	hold_notified, claim_failures, retry_at_ms`
+	hold_notified, claim_failures, retry_at_ms, trace_context, context_seq`
 
 func scanPAJob(row interface{ Scan(...any) error }) (jobs.Job, error) {
 	var (
@@ -300,7 +326,7 @@ func scanPAJob(row interface{ Scan(...any) error }) (jobs.Job, error) {
 	)
 	if err := row.Scan(&j.ID, &j.Principal, &j.ConversationID, &j.UpdateID, &j.ConsentVersion, &status,
 		&j.Attempts, &j.Turns, &j.ToolCalls, &ec, &j.ContextDigest, &tools, &leaseMS, &heldMS, &createMS,
-		&holdNotified, &j.ClaimFailures, &retryMS); err != nil {
+		&holdNotified, &j.ClaimFailures, &retryMS, &j.TraceContext, &j.ContextSeq); err != nil {
 		return jobs.Job{}, err
 	}
 	if retryMS > 0 {
@@ -465,7 +491,7 @@ func (s *Store) backoffPAJob(ctx context.Context, j jobs.Job, now time.Time, det
 	var notice *jobs.Notice
 	if deterministic || failures >= jobs.MaxClaimFailures {
 		_, err = tx.ExecContext(ctx, `UPDATE pa_jobs SET status = $1 WHERE id = $2`, string(jobs.StatusCancelled), j.ID)
-		notice = &jobs.Notice{Principal: j.Principal, JobID: j.ID, Kind: jobs.NoticeRunFailed}
+		notice = &jobs.Notice{Principal: j.Principal, JobID: j.ID, Kind: jobs.NoticeRunFailed, TraceContext: j.TraceContext}
 		if err == nil {
 			err = enqueuePANotice(ctx, tx, *notice, now.UnixMilli())
 		}
@@ -662,13 +688,19 @@ func (s *Store) claimPicked(ctx context.Context, req jobs.ClaimRequest, pg bool,
 		if err != nil {
 			return jobs.ClaimResult{}, fmt.Errorf("claim pa job: tool set: %w", err)
 		}
-		if _, err := tx.ExecContext(ctx,
+		// context_seq is read under the principal lock, which every webhook
+		// append takes: a message is either at or below it, or queued as
+		// the next job.
+		if err := tx.QueryRowContext(ctx,
 			`UPDATE pa_jobs SET status = $1, attempts = $2, turns = 0, tool_calls = 0, execution_context = $3,
 			        context_digest = $4, tool_set = $5, lease_until_ms = $6, held_until_ms = 0, retry_at_ms = 0,
-			        updated_at_ms = $7
-			  WHERE id = $8`,
+			        updated_at_ms = $7,
+			        context_seq = (SELECT COALESCE(MAX(f.seq), 0) FROM pa_fragments f
+			                        WHERE f.conversation_id = pa_jobs.conversation_id AND f.principal = pa_jobs.principal)
+			  WHERE id = $8
+			 RETURNING context_seq`,
 			string(jobs.StatusClaimed), attempt, string(ecJSON), digest, string(toolsJSON),
-			j.LeaseUntil.UnixMilli(), nowMS, j.ID); err != nil {
+			j.LeaseUntil.UnixMilli(), nowMS, j.ID).Scan(&j.ContextSeq); err != nil {
 			return jobs.ClaimResult{}, fmt.Errorf("claim pa job: claim: %w", err)
 		}
 		j.ExecutionContext, j.ContextDigest, j.ToolSet = ecJSON, digest, slices.Clone(tools)
@@ -886,7 +918,7 @@ func (s *Store) ReleasePAClaim(ctx context.Context, ref jobs.Ref, mode jobs.Rele
 	}
 	switch {
 	case mode == jobs.ReleaseCancel || failures >= jobs.MaxClaimFailures:
-		notice = &jobs.Notice{Principal: j.Principal, JobID: j.ID, Kind: jobs.NoticeRunFailed}
+		notice = &jobs.Notice{Principal: j.Principal, JobID: j.ID, Kind: jobs.NoticeRunFailed, TraceContext: j.TraceContext}
 	default:
 		var queued int
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM pa_jobs WHERE principal = $1 AND status IN ($2, $3)`,
@@ -1070,10 +1102,25 @@ func (s *Store) FinishPAJob(ctx context.Context, ref jobs.Ref, req jobs.FinishRe
 	// answer, since every tool call follows a model turn. A worker that
 	// skips /turn cannot shrink the floor.
 	cost := jobs.Settle(req.CostUSD, reserved, max(j.Turns, j.ToolCalls+1), req.MinTurnUSD)
+	// Usage telemetry rides in the same UPDATE: a duplicate finish matches
+	// no reserved row, so it writes nothing.
+	var uModel, uCoverage, uBasis, uSource string
+	var uIn, uOut sql.NullInt64
+	if u := req.Usage; u != nil {
+		uModel, uCoverage, uBasis, uSource = u.Model, u.Coverage, u.CostBasis, u.PriceSource
+		if u.InputTokens != nil {
+			uIn = sql.NullInt64{Int64: *u.InputTokens, Valid: true}
+		}
+		if u.OutputTokens != nil {
+			uOut = sql.NullInt64{Int64: *u.OutputTokens, Valid: true}
+		}
+	}
 	res, err := tx.ExecContext(ctx,
-		`UPDATE pa_usage SET status = $1, cost_usd = $2, reported_cost_usd = $3, updated_at_ms = $4
+		`UPDATE pa_usage SET status = $1, cost_usd = $2, reported_cost_usd = $3, updated_at_ms = $4,
+		        model = $8, input_tokens = $9, output_tokens = $10, usage_coverage = $11, cost_basis = $12, price_source = $13
 		  WHERE job_id = $5 AND attempt = $6 AND status = $7`,
-		jobs.UsageSettled, cost, reported, nowMS, j.ID, j.Attempts, jobs.UsageReserved)
+		jobs.UsageSettled, cost, reported, nowMS, j.ID, j.Attempts, jobs.UsageReserved,
+		uModel, uIn, uOut, uCoverage, uBasis, uSource)
 	if err != nil {
 		return jobs.Job{}, fmt.Errorf("finish pa job: settle: %w", err)
 	}
@@ -1092,6 +1139,10 @@ func (s *Store) FinishPAJob(ctx context.Context, ref jobs.Ref, req jobs.FinishRe
 		return jobs.Job{}, fmt.Errorf("finish pa job: commit: %w", err)
 	}
 	j.Status = jobs.StatusDone
+	if req.Result != nil {
+		turns := max(j.Turns, j.ToolCalls+1)
+		*req.Result = jobs.FinishResult{Basis: jobs.SettleBasis(req.CostUSD, reserved, turns, req.MinTurnUSD), SettledUSD: cost}
+	}
 	return j, nil
 }
 
@@ -1206,4 +1257,54 @@ func (s *Store) PAUsageFor(ctx context.Context, principal int64) ([]PAUsageRow, 
 		return nil, jobsUnreadable("usage: rows", err)
 	}
 	return out, nil
+}
+
+// PAUsageTelemetry is the usage telemetry stored beside one settled
+// pa_usage row (#1446), for tests and reconciliation. A NULL token count
+// reads as Valid == false: not reported, never zero.
+type PAUsageTelemetry struct {
+	JobID                   int64
+	Attempt                 int
+	Model                   string
+	InputTokens             sql.NullInt64
+	OutputTokens            sql.NullInt64
+	Coverage, Basis, Source string
+}
+
+// PAUsageTelemetryFor returns the principal's telemetry columns in id order.
+func (s *Store) PAUsageTelemetryFor(ctx context.Context, principal int64) ([]PAUsageTelemetry, error) {
+	rows, err := s.DB.QueryContext(ctx,
+		`SELECT job_id, attempt, model, input_tokens, output_tokens, usage_coverage, cost_basis, price_source
+		   FROM pa_usage WHERE principal = $1 ORDER BY id`, principal)
+	if err != nil {
+		return nil, jobsUnreadable("usage telemetry", err)
+	}
+	defer rows.Close()
+	var out []PAUsageTelemetry
+	for rows.Next() {
+		var r PAUsageTelemetry
+		if err := rows.Scan(&r.JobID, &r.Attempt, &r.Model, &r.InputTokens, &r.OutputTokens, &r.Coverage, &r.Basis, &r.Source); err != nil {
+			return nil, jobsUnreadable("usage telemetry: scan", err)
+		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, jobsUnreadable("usage telemetry: rows", err)
+	}
+	return out, nil
+}
+
+// PAJobTraceContext returns the stored trace context of job id: "" for a job
+// queued before the column existed, jobs.ErrNotFound for no such job. It is
+// read only when tracing is enabled, by the delivery span.
+func (s *Store) PAJobTraceContext(ctx context.Context, id int64) (string, error) {
+	var tc string
+	err := s.DB.QueryRowContext(ctx, `SELECT trace_context FROM pa_jobs WHERE id = $1`, id).Scan(&tc)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", jobs.ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("pa job trace context: %w", err)
+	}
+	return tc, nil
 }

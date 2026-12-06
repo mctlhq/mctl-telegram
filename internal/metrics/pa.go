@@ -4,6 +4,7 @@ package metrics
 // the outbox, and the getWebhookInfo monitor (threat model T4).
 
 import (
+	"slices"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -35,7 +36,52 @@ var PAUpdateOutcomes = []string{
 
 // PARunPhases is the closed phase label set of mctl_pa_run_phase_seconds
 // (pa.RunPhases(); TestPARunPhaseLabels in internal/pa keeps them equal).
-var PARunPhases = []string{"queue", "model", "tool", "run", "total"}
+var PARunPhases = []string{"queue", "model", "tool", "run", "total", "delivery"}
+
+// PARunUnansweredOutcomes is the closed outcome label set of
+// mctl_pa_run_unanswered_seconds (the pa.Unanswered* constants).
+var PARunUnansweredOutcomes = []string{"failed", "cancelled", "lease_expired"}
+
+// PARunObservations are the valid (completeness, reason) pairs of
+// mctl_pa_run_observations_total (the pa.Obs* constants).
+var PARunObservations = [][2]string{
+	{"complete", "none"},
+	{"partial", "timer_missing"},
+	{"partial", "unknown_created_at"},
+	{"missing", "no_trace_context"},
+}
+
+// PAWorkerStages and PAWorkerResults are the closed label sets of
+// mctl_pa_worker_stage_seconds (the agentworker.PAStage* and PAResult*
+// constants).
+var (
+	PAWorkerStages  = []string{"model_call", "tool_call", "reply_post"}
+	PAWorkerResults = []string{"ok", "error", "timeout", "cancelled", "denied", "approval_pending"}
+)
+
+// Closed label sets of the PA usage telemetry (#1446): the worker's
+// attempt, token, cost and run-usage series and the server's settlement
+// series. A test keeps the worker ones equal to the agentworker
+// constants and PASettleBases equal to jobs.SettleBases.
+var (
+	PAWorkerAttemptOutcomes = []string{"ok", "error", "timeout", "cancelled", "rate_limited", "server_error"}
+	PAWorkerReturnedClasses = []string{"same", "different", "absent"}
+	PAWorkerUsagePresence   = []string{"reported", "unreported"}
+	PAWorkerTokenKinds      = []string{"input", "output", "cached", "reasoning"}
+	// PAWorkerCostBases excludes "actual": it is reserved and never emitted.
+	PAWorkerCostBases    = []string{"estimated", "subscription", "unknown"}
+	PAUsageCoverages     = []string{"complete", "partial", "missing"}
+	PAWorkerRunOutcomes  = []string{"replied", "stopped", "abandoned"}
+	PASettleBases        = []string{"reported", "capped", "floor", "reservation"}
+	PASettleCoverages    = []string{"complete", "partial", "missing", "none"}
+	PASettleTokenDirects = []string{"input", "output"}
+)
+
+// paSettleBuckets are the buckets of mctl_pa_run_settled_usd.
+var paSettleBuckets = []float64{0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1}
+
+// paRunBuckets are the buckets of every PA duration histogram.
+var paRunBuckets = []float64{0.25, 0.5, 1, 2, 4, 8, 15, 30, 60, 120, 300}
 
 // PAFailureReasons is the closed reason label set of mctl_pa_job_failures_total
 // (jobs.FailureReasons(); TestPAFailureReasonLabels in internal/pa keeps them equal).
@@ -63,8 +109,23 @@ var PAFailureReasons = []string{
 type paCollectors struct {
 	// phases is where a run's time went, per phase (internal/pa/timing.go).
 	phases      *prometheus.HistogramVec
+	unanswered  *prometheus.HistogramVec
+	traceDrops  prometheus.Counter
+	observed    *prometheus.CounterVec
+	workerStage *prometheus.HistogramVec
 	jobFailures *prometheus.CounterVec
-	updates     *prometheus.CounterVec
+
+	// Usage telemetry (#1446). Observational only.
+	workerAttempts *prometheus.CounterVec
+	workerTokens   *prometheus.CounterVec
+	workerCost     *prometheus.CounterVec
+	workerRunUsage *prometheus.CounterVec
+	settledTotal   *prometheus.CounterVec
+	settledHist    *prometheus.HistogramVec
+	usageReports   *prometheus.CounterVec
+	settledTokens  *prometheus.CounterVec
+
+	updates *prometheus.CounterVec
 	outbox  *prometheus.CounterVec
 	answers *prometheus.CounterVec
 	checks  *prometheus.CounterVec
@@ -89,12 +150,63 @@ func newPACollectors() *paCollectors {
 		phases: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    "mctl_pa_run_phase_seconds",
 			Help:    "Time a Personal Assistant run spent per phase: queue (created to claimed), model and tool (summed over the run), run (claimed to reply), total (created to reply). Only runs one replica saw end to end.",
-			Buckets: []float64{0.25, 0.5, 1, 2, 4, 8, 15, 30, 60, 120, 300},
+			Buckets: paRunBuckets,
 		}, []string{"phase"}),
+		traceDrops: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "mctl_pa_trace_spans_dropped_total",
+			Help: "Personal Assistant trace spans not confirmed exported: queue overflow, a span ended after shutdown, a batch whose export failed or timed out (it may still have arrived), or spans left at the shutdown deadline. Always 0 while tracing is disabled.",
+		}),
+		unanswered: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name:    "mctl_pa_run_unanswered_seconds",
+			Help:    "Claim-to-end time of a Personal Assistant run that ended without a reply, by outcome: failed, cancelled or lease_expired. Only runs whose claim this replica saw.",
+			Buckets: paRunBuckets,
+		}, []string{"outcome"}),
+		observed: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "mctl_pa_run_observations_total",
+			Help: "Terminal Personal Assistant runs by how completely they were observed: complete, partial (timer_missing: this replica did not see the claim, a restart or another replica; unknown_created_at) or missing (no_trace_context). Counted once, by the process whose terminal update affected the row. Not cross-replica coverage.",
+		}, []string{"completeness", "reason"}),
+		workerStage: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name:    "mctl_pa_worker_stage_seconds",
+			Help:    "Duration of one PA worker stage: model_call (the model call alone; it differs from the server's model phase), tool_call or reply_post, by result. Lost with a scrape gap: the per-run totals in the worker log are the durable record.",
+			Buckets: paRunBuckets,
+		}, []string{"stage", "result"}),
 		jobFailures: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "mctl_pa_job_failures_total",
 			Help: "Personal Assistant runs that ended without an answer, by closed failure reason.",
 		}, []string{"reason"}),
+		workerAttempts: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "mctl_pa_worker_model_attempts_total",
+			Help: "PA provider attempts by configured model, returned-model class (same, different or absent: the provider's model field against AGENT_MODEL), outcome and whether the provider reported usage.",
+		}, []string{"model", "returned", "outcome", "usage"}),
+		workerTokens: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "mctl_pa_worker_tokens_total",
+			Help: "Tokens the provider reported for PA calls, by configured model and kind (input, output, cached, reasoning). Only fields the provider supplied are added; absent is never counted as zero.",
+		}, []string{"model", "kind"}),
+		workerCost: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "mctl_pa_worker_estimated_cost_usd_total",
+			Help: "List-price estimate in USD of PA calls whose usage was reported, by configured model and cost basis (estimated, subscription or unknown). Not a billed amount.",
+		}, []string{"model", "basis"}),
+		workerRunUsage: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "mctl_pa_worker_run_usage_total",
+			Help: "Finished PA runs on the worker by usage coverage (complete, partial or missing) and outcome.",
+		}, []string{"coverage", "outcome"}),
+		settledTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "mctl_pa_run_settled_usd_total",
+			Help: "USD settled against the PA windows by finished runs, by settle basis: reported, capped (cut to the settle factor), floor (the per-turn floor decided) or reservation (cost unreported).",
+		}, []string{"basis"}),
+		settledHist: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name:    "mctl_pa_run_settled_usd",
+			Help:    "USD settled per finished PA run, by settle basis.",
+			Buckets: paSettleBuckets,
+		}, []string{"basis"}),
+		usageReports: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "mctl_pa_run_usage_reports_total",
+			Help: "Settled PA runs by the coverage of the worker's usage report: complete, partial, missing, or none (no valid report).",
+		}, []string{"coverage"}),
+		settledTokens: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "mctl_pa_run_tokens_total",
+			Help: "Tokens reported by workers for settled PA runs, by direction and bounded model. Only counts the worker reported as known.",
+		}, []string{"direction", "model"}),
 		updates: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "mctl_pa_updates_total",
 			Help: "PA webhook deliveries by outcome. bad_secret counts requests without the PA_WEBHOOK_SECRET token.",
@@ -149,8 +261,17 @@ func newPACollectors() *paCollectors {
 	for _, o := range PACallbackAnswerOutcomes {
 		c.answers.WithLabelValues(o).Add(0)
 	}
+	for _, o := range PARunObservations {
+		c.observed.WithLabelValues(o[0], o[1]).Add(0)
+	}
 	for _, r := range PAFailureReasons {
 		c.jobFailures.WithLabelValues(r).Add(0)
+	}
+	for _, b := range PASettleBases {
+		c.settledTotal.WithLabelValues(b).Add(0)
+	}
+	for _, cv := range PASettleCoverages {
+		c.usageReports.WithLabelValues(cv).Add(0)
 	}
 	for _, r := range []string{"ok", "problem", "unreadable"} {
 		c.checks.WithLabelValues(r).Add(0)
@@ -159,7 +280,7 @@ func newPACollectors() *paCollectors {
 }
 
 func (c *paCollectors) collectors() []prometheus.Collector {
-	return []prometheus.Collector{c.phases, c.jobFailures, c.updates, c.outbox, c.answers, c.checks, c.problemChecks, c.up, c.ok, c.lastOK, c.problem, c.pending, c.lastErr}
+	return []prometheus.Collector{c.phases, c.unanswered, c.traceDrops, c.observed, c.workerStage, c.jobFailures, c.workerAttempts, c.workerTokens, c.workerCost, c.workerRunUsage, c.settledTotal, c.settledHist, c.usageReports, c.settledTokens, c.updates, c.outbox, c.answers, c.checks, c.problemChecks, c.up, c.ok, c.lastOK, c.problem, c.pending, c.lastErr}
 }
 
 // CountPAJobFailure counts one PA run that ended without an answer. Satisfies
@@ -188,6 +309,115 @@ func (r *Registry) ObservePARunPhase(phase string, d time.Duration) {
 			return
 		}
 	}
+}
+
+// AddPATraceSpansDropped counts spans the PA trace exporter dropped. Satisfies
+// telemetry.DropCounter. A non-positive n is ignored.
+func (r *Registry) AddPATraceSpansDropped(n int) {
+	if n > 0 {
+		r.pa.traceDrops.Add(float64(n))
+	}
+}
+
+// ObservePARunUnanswered records the claim-to-end time of a run that ended
+// without a reply. Satisfies pa.RunObserver. An outcome outside the closed
+// set is dropped.
+func (r *Registry) ObservePARunUnanswered(outcome string, d time.Duration) {
+	for _, o := range PARunUnansweredOutcomes {
+		if o == outcome {
+			r.pa.unanswered.WithLabelValues(outcome).Observe(d.Seconds())
+			return
+		}
+	}
+}
+
+// CountPARunObservation counts one terminal run by completeness. Satisfies
+// pa.RunObserver. A pair outside the closed set is dropped.
+func (r *Registry) CountPARunObservation(completeness, reason string) {
+	for _, o := range PARunObservations {
+		if o[0] == completeness && o[1] == reason {
+			r.pa.observed.WithLabelValues(completeness, reason).Inc()
+			return
+		}
+	}
+}
+
+// ObservePAWorkerStage records one PA worker stage duration. A stage or
+// result outside the closed sets is dropped.
+func (r *Registry) ObservePAWorkerStage(stage, result string, d time.Duration) {
+	if !slices.Contains(PAWorkerStages, stage) || !slices.Contains(PAWorkerResults, result) {
+		return
+	}
+	r.pa.workerStage.WithLabelValues(stage, result).Observe(d.Seconds())
+}
+
+// ObservePAWorkerAttempt counts one provider attempt. model is the
+// configured model (bounded by UsageModel). A value outside the closed sets
+// is dropped.
+func (r *Registry) ObservePAWorkerAttempt(model, returned, outcome, usage string) {
+	if !slices.Contains(PAWorkerReturnedClasses, returned) || !slices.Contains(PAWorkerAttemptOutcomes, outcome) ||
+		!slices.Contains(PAWorkerUsagePresence, usage) {
+		return
+	}
+	r.pa.workerAttempts.WithLabelValues(r.UsageModel(model, true), returned, outcome, usage).Inc()
+}
+
+// AddPAWorkerTokens adds tokens the provider reported. A kind outside the
+// closed set or a negative count is dropped.
+func (r *Registry) AddPAWorkerTokens(model, kind string, n int64) {
+	if n < 0 || !slices.Contains(PAWorkerTokenKinds, kind) {
+		return
+	}
+	r.pa.workerTokens.WithLabelValues(r.UsageModel(model, true), kind).Add(float64(n))
+}
+
+// AddPAWorkerEstimatedCost adds a list-price estimate. A basis outside the
+// closed set (including the reserved "actual") or a negative amount is
+// dropped.
+func (r *Registry) AddPAWorkerEstimatedCost(model, basis string, usd float64) {
+	if !(usd >= 0) || !slices.Contains(PAWorkerCostBases, basis) {
+		return
+	}
+	r.pa.workerCost.WithLabelValues(r.UsageModel(model, true), basis).Add(usd)
+}
+
+// CountPAWorkerRunUsage counts one finished run by usage coverage and
+// outcome. A value outside the closed sets is dropped.
+func (r *Registry) CountPAWorkerRunUsage(coverage, outcome string) {
+	if !slices.Contains(PAUsageCoverages, coverage) || !slices.Contains(PAWorkerRunOutcomes, outcome) {
+		return
+	}
+	r.pa.workerRunUsage.WithLabelValues(coverage, outcome).Inc()
+}
+
+// ObservePASettled records one committed PA settlement and its usage report.
+// Satisfies pa.UsageObserver. An unknown basis or coverage drops the
+// matching series; a nil token count adds nothing.
+func (r *Registry) ObservePASettled(basis string, settledUSD float64, coverage, model string, inputTokens, outputTokens *int64) {
+	if slices.Contains(PASettleBases, basis) && settledUSD >= 0 {
+		r.pa.settledTotal.WithLabelValues(basis).Add(settledUSD)
+		r.pa.settledHist.WithLabelValues(basis).Observe(settledUSD)
+	}
+	if slices.Contains(PASettleCoverages, coverage) {
+		r.pa.usageReports.WithLabelValues(coverage).Inc()
+	}
+	for _, t := range []struct {
+		dir string
+		n   *int64
+	}{{"input", inputTokens}, {"output", outputTokens}} {
+		if t.n != nil && *t.n >= 0 {
+			r.pa.settledTokens.WithLabelValues(t.dir, r.paSettledModel(model)).Add(float64(*t.n))
+		}
+	}
+}
+
+// paSettledModel is the model label of a settled PA run: the model the worker
+// reported, bounded by PA's own slots.
+func (r *Registry) paSettledModel(model string) string {
+	if model == "" {
+		return "unknown"
+	}
+	return r.paSettledModels.label(model, true)
 }
 
 // CountPAOutbox counts one outbox outcome. Satisfies pa.OutboxCounter.

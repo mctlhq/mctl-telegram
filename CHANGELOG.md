@@ -1,5 +1,306 @@
 # Changelog
 
+## [0.162.8](https://github.com/mctlhq/mctl-telegram/compare/0.162.7...0.162.8) (2026-12-06)
+
+
+### Bug Fixes
+
+* **oauth:** stale-if-error for CIMD documents, count client-host refusals ([d22cfc0](https://github.com/mctlhq/mctl-telegram/commit/d22cfc054dfefd7d674bd5101920578f4ee2ed24))
+* **oauth:** stale-if-error for CIMD documents, count client-host refusals ([7cac000](https://github.com/mctlhq/mctl-telegram/commit/7cac0005e476d4e5b82e52e07d7c7415627bf9ee)), closes [#1675](https://github.com/mctlhq/mctl-telegram/issues/1675)
+
+## [0.162.7](https://github.com/mctlhq/mctl-telegram/compare/0.162.6...0.162.7) (2026-12-05)
+
+
+### Bug Fixes
+
+* **agent:** never read an edited Saved Messages message as a command ([2ed98f5](https://github.com/mctlhq/mctl-telegram/commit/2ed98f54589250ea896f58e66a7de69d0ba78ecf))
+* **agent:** never read an edited Saved Messages message as a command ([c6c900e](https://github.com/mctlhq/mctl-telegram/commit/c6c900e51ff3ddc12db73f858e49d3555c3723d6))
+
+## [0.162.6](https://github.com/mctlhq/mctl-telegram/compare/0.162.5...0.162.6) (2026-12-05)
+
+
+### Bug Fixes
+
+* **agent:** accept only listed pool names on each claim route ([d370f52](https://github.com/mctlhq/mctl-telegram/commit/d370f52115896ce504b100302f5bf2ebcb3ca8a1))
+* **agent:** accept only listed pool names on each claim route ([91abbd0](https://github.com/mctlhq/mctl-telegram/commit/91abbd09cd46d35f5ace2288a18a7c8e645b77f6)), closes [#1644](https://github.com/mctlhq/mctl-telegram/issues/1644)
+* **agent:** do not act on replayed updates after enabling the listener ([64174da](https://github.com/mctlhq/mctl-telegram/commit/64174da04166423b1dbfd02b6da5964544a474f8))
+* **agent:** do not act on replayed updates after enabling the listener ([e9ffeeb](https://github.com/mctlhq/mctl-telegram/commit/e9ffeebdebc7aaab83fa49d37bd1b61def899c39)), closes [#1647](https://github.com/mctlhq/mctl-telegram/issues/1647)
+* **agent:** fold every white space in the unanswered-chat label ([8c523ec](https://github.com/mctlhq/mctl-telegram/commit/8c523ecb85f2ac7e6cce71e3fac04baae4f52a27)), closes [#1646](https://github.com/mctlhq/mctl-telegram/issues/1646)
+* **agent:** keep the shared-key pool test meaningful ([ed1ab11](https://github.com/mctlhq/mctl-telegram/commit/ed1ab11f2ce850fc7b007d32f0aebfd9bb8f383f))
+* **agent:** notify on unknown audience class, sanitize peer label ([008a022](https://github.com/mctlhq/mctl-telegram/commit/008a022480263223240c1138b4a790a5b7838388))
+* **agent:** tell the owner which chat a job left without a reply ([406cc18](https://github.com/mctlhq/mctl-telegram/commit/406cc18c6a5f18dd87a0a7263832eb44243bfe2d))
+* **agent:** tell the owner which chat a job left without a reply ([1903330](https://github.com/mctlhq/mctl-telegram/commit/1903330edfa1750e876b0308b2874a826dde9c59)), closes [#1646](https://github.com/mctlhq/mctl-telegram/issues/1646)
+* **pa:** bind fragment after_seq into the sealed AAD ([3b4e3c0](https://github.com/mctlhq/mctl-telegram/commit/3b4e3c06d88edeba64dcbcf7b3b29e51964146e9))
+* **pa:** bind fragment after_seq into the sealed AAD ([b3c5131](https://github.com/mctlhq/mctl-telegram/commit/b3c51310364ca9172bfe66747689775a157f8a9e)), closes [#1664](https://github.com/mctlhq/mctl-telegram/issues/1664)
+
+## [0.162.5](https://github.com/mctlhq/mctl-telegram/compare/0.162.4...0.162.5) (2026-12-05)
+
+
+### Bug Fixes
+
+* **pa:** keep a message sent during a run after that run's answer ([ac5e98b](https://github.com/mctlhq/mctl-telegram/commit/ac5e98b051bc4f5b59ea0bb858432071fa1f0102))
+* **pa:** keep a message sent during a run after that run's answer ([cfff514](https://github.com/mctlhq/mctl-telegram/commit/cfff514ba959c529fb01cb11f5b95421678f8286))
+
+## [0.162.4](https://github.com/mctlhq/mctl-telegram/compare/0.162.3...0.162.4) (2026-12-05)
+
+
+### Bug Fixes
+
+* **connectfunnel:** judge connection attempts over one hour ([76182f7](https://github.com/mctlhq/mctl-telegram/commit/76182f78370a78beca2d74882e754af979904546))
+* **connectfunnel:** judge connection attempts over one hour ([0749ee8](https://github.com/mctlhq/mctl-telegram/commit/0749ee80a28c9ef813e0eb058b724f1c48b5ffc9)), closes [#1657](https://github.com/mctlhq/mctl-telegram/issues/1657)
+
+## [0.162.3](https://github.com/mctlhq/mctl-telegram/compare/0.162.2...0.162.3) (2026-12-05)
+
+
+### Bug Fixes
+
+* **deps:** upgrade go-jose to 4.1.6 and chi to 5.4.0 ([905b260](https://github.com/mctlhq/mctl-telegram/commit/905b26066ebe3ff10dc10b1a6f762e914ac03617))
+* **deps:** upgrade go-jose to 4.1.6 and chi to 5.4.0 ([b3e28a5](https://github.com/mctlhq/mctl-telegram/commit/b3e28a5367e69f0d8541a1d193ef9479b918b46b))
+
+## [0.162.2](https://github.com/mctlhq/mctl-telegram/compare/0.162.1...0.162.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **oauth:** accept localhost loopback redirects from CIMD documents ([daf959b](https://github.com/mctlhq/mctl-telegram/commit/daf959ba0bb3f40fa9f7922292f330d6e52756cb))
+* **oauth:** accept localhost loopback redirects from CIMD documents ([dad3ea0](https://github.com/mctlhq/mctl-telegram/commit/dad3ea0d2ac3e63ca36ab569ea48ed3b32d77f59)), closes [#1651](https://github.com/mctlhq/mctl-telegram/issues/1651)
+
+## [0.162.1](https://github.com/mctlhq/mctl-telegram/compare/0.162.0...0.162.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **agent:** let a job redraft a reply denied only for its text ([2a808a9](https://github.com/mctlhq/mctl-telegram/commit/2a808a97f8fdadd72d74e59392abfeaf7288c16a))
+* **agent:** let a job redraft a reply denied only for its text ([8e98158](https://github.com/mctlhq/mctl-telegram/commit/8e981587b99b8cdff47a744b8ae925ddf529dbdf))
+* **mcp:** count a missing peer or message as the caller's error ([a2c3092](https://github.com/mctlhq/mctl-telegram/commit/a2c309283ba010d98fdc5073963ab38398e11b3a))
+* **mcp:** count a missing peer or message as the caller's error ([f54cf32](https://github.com/mctlhq/mctl-telegram/commit/f54cf322b9366cc42c9105aa4c51085262c8063d))
+
+## [0.162.0](https://github.com/mctlhq/mctl-telegram/compare/0.161.0...0.162.0) (2026-12-03)
+
+
+### Features
+
+* **assistants:** hr-recruiter 0.1.2 autonomy pilot (admin visibility) ([c3c51c9](https://github.com/mctlhq/mctl-telegram/commit/c3c51c9c3b939be5fe4d663d58d568fff49b80e9))
+* **assistants:** hr-recruiter 0.1.2 autonomy pilot, admin visibility ([ae09e1a](https://github.com/mctlhq/mctl-telegram/commit/ae09e1ab93f2cbedec688d6ee650860616817bb0))
+* **assistants:** hr-recruiter 0.1.3, no reply intent waits for the owner ([3a5a419](https://github.com/mctlhq/mctl-telegram/commit/3a5a41988a4a321ced8e40e81cb0d8a9ac912952))
+* **assistants:** hr-recruiter 0.1.3, no reply intent waits for the owner ([74209c3](https://github.com/mctlhq/mctl-telegram/commit/74209c398c06edc16013da1b800d452f4956cedc))
+* **assistants:** hr-recruiter 0.1.4, tell the owner what waits for them ([ca919fc](https://github.com/mctlhq/mctl-telegram/commit/ca919fc56a20687fabd656fdd75ee5b4b8aa7ea4))
+* **assistants:** hr-recruiter 0.1.4, tell the owner what waits for them ([d563424](https://github.com/mctlhq/mctl-telegram/commit/d56342452938d35bac614c0e9d6505681fea8982))
+* **assistants:** let admin:users callers install admin-visibility versions ([06ec958](https://github.com/mctlhq/mctl-telegram/commit/06ec958021f75fc065caa9fbec9be8fb18c08e0a))
+* **assistants:** let admin:users callers install admin-visibility versions ([ffa66da](https://github.com/mctlhq/mctl-telegram/commit/ffa66da84146b3370ab7c061a953eea02b2c6462))
+
+
+### Bug Fixes
+
+* **agent:** forget the skip reason of a disabled listener profile ([4e35a94](https://github.com/mctlhq/mctl-telegram/commit/4e35a946b225df496e8bc7941106cb0c98f49163))
+* **agent:** report listener-enabled profiles that never listen ([9ba83bb](https://github.com/mctlhq/mctl-telegram/commit/9ba83bbb26f0329e566aa761c4265188f3ee5943))
+* **agent:** report listener-enabled profiles that never listen ([758b79e](https://github.com/mctlhq/mctl-telegram/commit/758b79e2d75eb1d1801b5ecf1147dcec63f77bb5))
+* **listener:** log what became of an ingested message ([eaa1430](https://github.com/mctlhq/mctl-telegram/commit/eaa1430aaf75d5d231303a014a6a5c20611b8ac0))
+* **listener:** log what became of an ingested message ([2321118](https://github.com/mctlhq/mctl-telegram/commit/232111818522e54b0e490c2eaabf8e3dd4268811))
+* **server:** apply LOG_LEVEL ([835101c](https://github.com/mctlhq/mctl-telegram/commit/835101cb809d59e11402b409dc604b3a1ca40bca))
+* **server:** apply LOG_LEVEL ([862fc07](https://github.com/mctlhq/mctl-telegram/commit/862fc0796fa4118a861cedf0e2043842672f7f47))
+
+## [0.161.0](https://github.com/mctlhq/mctl-telegram/compare/0.160.0...0.161.0) (2026-12-03)
+
+
+### Features
+
+* **pa:** extract the PA server half into internal/paserver and cmd/pa-server ([25ada51](https://github.com/mctlhq/mctl-telegram/commit/25ada51d2b4c568a6ce7bb3d48cff47045c4384a))
+* **pa:** extract the PA server half into internal/paserver and cmd/pa-server ([568cdfc](https://github.com/mctlhq/mctl-telegram/commit/568cdfc6a1b307af715bd9ef2bd7885e327d6242))
+
+
+### Bug Fixes
+
+* **pa:** build the connection manager independent of PA_ENABLED ([3d6f737](https://github.com/mctlhq/mctl-telegram/commit/3d6f7373a94c18b2519db42766163f15c6c2e8bf))
+* **pa:** build the connection manager independent of PA_ENABLED ([c94aaed](https://github.com/mctlhq/mctl-telegram/commit/c94aaed36e50d473cc04e119fb74339689816a1d))
+* **pa:** clamp a huge Retry-After before it overflows Duration ([5258399](https://github.com/mctlhq/mctl-telegram/commit/5258399df5aa54eb92f26d190f1c437a34025907))
+* **pa:** retry tools/list on 429 and 502/503/504 before failing the job ([208ddd8](https://github.com/mctlhq/mctl-telegram/commit/208ddd81c0d5acce9b5a4787fca86f785251e8e0))
+* **pa:** retry tools/list on 429 and 502/503/504 before failing the job ([fe83d79](https://github.com/mctlhq/mctl-telegram/commit/fe83d7919c3e8aa759f960268bc3e830b7ade7f2)), closes [#1620](https://github.com/mctlhq/mctl-telegram/issues/1620)
+
+## [0.160.0](https://github.com/mctlhq/mctl-telegram/compare/0.159.1...0.160.0) (2026-12-02)
+
+
+### Features
+
+* **agent-worker:** AGENT_OPENAI_EXTRA_BODY for the openai runner ([af85394](https://github.com/mctlhq/mctl-telegram/commit/af85394919c2c6ea8daee24f1671b5b0e138e742))
+* **agent-worker:** AGENT_OPENAI_EXTRA_BODY for the openai runner ([a2e5957](https://github.com/mctlhq/mctl-telegram/commit/a2e5957a06725f242ab43d2bc0eebe3563809223))
+* **agent-worker:** keep a response excerpt in provider errors ([7e6f2ca](https://github.com/mctlhq/mctl-telegram/commit/7e6f2ca925bbd218f03315b69123c3673525f541))
+
+
+### Bug Fixes
+
+* **pa:** keep the price-source check out of jobs.go ([c8b08ff](https://github.com/mctlhq/mctl-telegram/commit/c8b08ffff852e6316d3182f3b8aaf9f2d880e90d))
+* **pa:** report an uncompared returned model as absent ([4dad68e](https://github.com/mctlhq/mctl-telegram/commit/4dad68e8e76765b2cc4192255b513c06d0640d53))
+* **pa:** separate PA model metric slots and share the price-source check ([e8dd948](https://github.com/mctlhq/mctl-telegram/commit/e8dd948e35938ba0a44c1bc82818b6d906065e03))
+* **pa:** separate PA model metric slots and share the price-source check ([1cbdf58](https://github.com/mctlhq/mctl-telegram/commit/1cbdf5830be1c790bd982ded93bc1f1035d0fb3f)), closes [#1577](https://github.com/mctlhq/mctl-telegram/issues/1577)
+
+## [0.159.1](https://github.com/mctlhq/mctl-telegram/compare/0.159.0...0.159.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **pa:** let withdrawals through a spent rate window ([df5cbef](https://github.com/mctlhq/mctl-telegram/commit/df5cbef853533c1e2abfe3174d863fbadebb7642))
+* **pa:** let withdrawals through a spent rate window ([9027b49](https://github.com/mctlhq/mctl-telegram/commit/9027b49eee967e7af330ac21e014427609733570)), closes [#1603](https://github.com/mctlhq/mctl-telegram/issues/1603)
+* **pa:** mute /permissions answers past twice the rate limit ([ccf2ec6](https://github.com/mctlhq/mctl-telegram/commit/ccf2ec6740a02759d42c3df9e236ff76a0bcfef1)), closes [#1603](https://github.com/mctlhq/mctl-telegram/issues/1603)
+
+## [0.159.0](https://github.com/mctlhq/mctl-telegram/compare/0.158.0...0.159.0) (2026-11-30)
+
+
+### Features
+
+* **agents:** issue-1582-feat-pa-complete-1566-phase-b-default-of ([be0492f](https://github.com/mctlhq/mctl-telegram/commit/be0492f1f80616648102fd0f1f5c9b5e63e3e5a5))
+
+
+### Bug Fixes
+
+* **pa:** name the conversation size when reading stops ([7c0cb24](https://github.com/mctlhq/mctl-telegram/commit/7c0cb24ddf4b8fa3b89e0a2c922652dd4d4c30df))
+* **pa:** name the conversation size when reading stops ([d2c49d6](https://github.com/mctlhq/mctl-telegram/commit/d2c49d631767ea23b409e6c0325cfca278934802)), closes [#1591](https://github.com/mctlhq/mctl-telegram/issues/1591)
+* **pa:** send a duplicated tool result to the model once ([4967783](https://github.com/mctlhq/mctl-telegram/commit/496778367db58981cb84691657d166da5fe392bd))
+* **pa:** send a duplicated tool result to the model once ([fe4e069](https://github.com/mctlhq/mctl-telegram/commit/fe4e0697103d1f9fc535bb4dc9aa770db3e9b85f)), closes [#1594](https://github.com/mctlhq/mctl-telegram/issues/1594)
+
+## [0.158.0](https://github.com/mctlhq/mctl-telegram/compare/0.157.0...0.158.0) (2026-11-30)
+
+
+### Features
+
+* **pa:** raise the context ceiling to 64000 tokens ([6e39eea](https://github.com/mctlhq/mctl-telegram/commit/6e39eeaf73c5679ce72bbef85f15f59f17cc0e18))
+* **pa:** raise the context ceiling to 64000 tokens ([6b1f92b](https://github.com/mctlhq/mctl-telegram/commit/6b1f92b84bc575296b87a1c69f5d37450042b9ea)), closes [#1585](https://github.com/mctlhq/mctl-telegram/issues/1585)
+
+
+### Bug Fixes
+
+* **pa:** keep runs under the context ceiling instead of abandoning them ([9b8c194](https://github.com/mctlhq/mctl-telegram/commit/9b8c194c9f80e1e523ef04a4152ffb13e978b775))
+* **pa:** keep runs under the context ceiling instead of abandoning them ([cea5062](https://github.com/mctlhq/mctl-telegram/commit/cea5062c140cae54053b717a78afda49fb9579be)), closes [#1585](https://github.com/mctlhq/mctl-telegram/issues/1585)
+* **pa:** tell the model why a tool call got no approval card ([f0293c0](https://github.com/mctlhq/mctl-telegram/commit/f0293c0b0b0c45d19dc99b7369c55ef5b2c0caee))
+* **pa:** tell the model why a tool call got no approval card ([5af720e](https://github.com/mctlhq/mctl-telegram/commit/5af720ed741c7f6bb01384d9f587f36af6219957)), closes [#1521](https://github.com/mctlhq/mctl-telegram/issues/1521)
+
+## [0.157.0](https://github.com/mctlhq/mctl-telegram/compare/0.156.0...0.157.0) (2026-11-30)
+
+
+### Features
+
+* **agents:** issue-1446-feat-pa-provider-model-identity-token-us ([28b3e48](https://github.com/mctlhq/mctl-telegram/commit/28b3e48cd4825e96fdde6f3581131d3e07352008))
+* **agents:** issue-1446-feat-pa-provider-model-identity-token-us ([bb89af1](https://github.com/mctlhq/mctl-telegram/commit/bb89af16a5a0f0997abab2f6471080fcd1caff56))
+* **agents:** issue-1566-feat-pa-end-to-end-tracing-and-stage-lat ([c125d7f](https://github.com/mctlhq/mctl-telegram/commit/c125d7f3cc1cfbf86d03ad1be8c79cecab720c31))
+* **agents:** issue-1566-feat-pa-end-to-end-tracing-and-stage-lat ([678435c](https://github.com/mctlhq/mctl-telegram/commit/678435c176e57dbbb9ff0a9c7313395fd7fc4564))
+* **agents:** issue-1572-perf-test-make-internal-pa-tests-faster ([b8441f4](https://github.com/mctlhq/mctl-telegram/commit/b8441f4bc11332004e088ef8fe30cf5ef8fe6eb2))
+
+
+### Bug Fixes
+
+* **agents:** address P1/P2 codex findings on issue-1566-feat-pa-end-to-end-tracing-and-stage-lat ([6652b0d](https://github.com/mctlhq/mctl-telegram/commit/6652b0dcc89889a823e1aea3ba780d32428fbe33))
+
+## [0.156.0](https://github.com/mctlhq/mctl-telegram/compare/0.155.1...0.156.0) (2026-11-29)
+
+
+### Features
+
+* **messages:** return text-URL links behind message words ([a09ee6b](https://github.com/mctlhq/mctl-telegram/commit/a09ee6bc30cdcc301dd8dee82db7117b259d1e30))
+
+
+### Bug Fixes
+
+* **messages:** refuse a link with a port-only authority ([addbc2d](https://github.com/mctlhq/mctl-telegram/commit/addbc2d90d10692ade2ab6665429224a7682f6ff))
+
+## [0.155.1](https://github.com/mctlhq/mctl-telegram/compare/0.155.0...0.155.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **pa:** mount the pool token mint route when the PA is enabled ([0844d8d](https://github.com/mctlhq/mctl-telegram/commit/0844d8d8965cb6564f91f2a96790da05e83913b0))
+* **pa:** mount the pool token mint route when the PA is enabled ([6696492](https://github.com/mctlhq/mctl-telegram/commit/66964923a24189facd09e793045acdda268f99c0))
+
+## [0.155.0](https://github.com/mctlhq/mctl-telegram/compare/0.154.0...0.155.0) (2026-11-29)
+
+
+### Features
+
+* **mcp:** add the sign-in audience report and its view ([af6e318](https://github.com/mctlhq/mctl-telegram/commit/af6e318b854daeb0e2f91ef07d97317e062a4bef))
+* **mcp:** add the sign-in audience report and its view ([6b2a9f0](https://github.com/mctlhq/mctl-telegram/commit/6b2a9f0923f22daa52dfd82e5bdc3568c933ba78))
+* **pa:** Vault transit KEK with Kubernetes auth for production ([98c347b](https://github.com/mctlhq/mctl-telegram/commit/98c347b373f0ca04b0781a8ac40b4a78664e17b6))
+
+
+### Bug Fixes
+
+* **local:** give the bridge daemon a peer cache ([e1ad339](https://github.com/mctlhq/mctl-telegram/commit/e1ad33929b3fd144d1c45dd79fb86b1766fd287a))
+* **local:** give the bridge daemon a peer cache ([c933fc5](https://github.com/mctlhq/mctl-telegram/commit/c933fc503289b6be3480a35e597d08f040253fc6))
+* **mcp:** name the drawn range in the audience view ([ec3f26d](https://github.com/mctlhq/mctl-telegram/commit/ec3f26d61dff5b614a3d209bd6b172ab1660d3c0))
+* **pa:** address review nits on the transit Kubernetes login ([25209b0](https://github.com/mctlhq/mctl-telegram/commit/25209b051cc8734241444219a99a294b601276b6)), closes [#1539](https://github.com/mctlhq/mctl-telegram/issues/1539)
+
+## [0.154.0](https://github.com/mctlhq/mctl-telegram/compare/0.153.0...0.154.0) (2026-11-29)
+
+
+### Features
+
+* **pa:** tell the model to pass alice device ids, not names ([fea8995](https://github.com/mctlhq/mctl-telegram/commit/fea899566cf74463c76f67c75ea8bc0fda0f7434))
+
+
+### Bug Fixes
+
+* **telegram:** take a missing access hash from the dialog list ([a13d64d](https://github.com/mctlhq/mctl-telegram/commit/a13d64d1e5f45b813953d08d94efa0da3a409ac4))
+* **telegram:** take a missing access hash from the dialog list ([78d1c92](https://github.com/mctlhq/mctl-telegram/commit/78d1c92c6be328e699dbab38e40ae88c9fcfaf95)), closes [#1536](https://github.com/mctlhq/mctl-telegram/issues/1536)
+
+## [0.153.0](https://github.com/mctlhq/mctl-telegram/compare/0.152.1...0.153.0) (2026-11-29)
+
+
+### Features
+
+* **oauth:** count completed sign-ins by country and language ([6bd6c0d](https://github.com/mctlhq/mctl-telegram/commit/6bd6c0d2eac75a344b885fa490813c5313d7ee4b))
+* **oauth:** count completed sign-ins by country and language ([bc265eb](https://github.com/mctlhq/mctl-telegram/commit/bc265eb707e54c0a49dcb6d9fbe6c29c3f7f73d2))
+
+## [0.152.1](https://github.com/mctlhq/mctl-telegram/compare/0.152.0...0.152.1) (2026-11-29)
+
+
+### Miscellaneous Chores
+
+* release 0.152.1 ([7ef8ccd](https://github.com/mctlhq/mctl-telegram/commit/7ef8ccdeafcc4c7514e053e11f0ccd40cc89aed8))
+
+## [0.152.0](https://github.com/mctlhq/mctl-telegram/compare/0.151.0...0.152.0) (2026-11-28)
+
+
+### Features
+
+* **agents:** issue-1430-spike-pa-postgresql-job-queue-polling-cl ([86f9451](https://github.com/mctlhq/mctl-telegram/commit/86f94517e949da55023cc2ba4dabbc3d2d2620a1))
+* **pa:** let the light card switch a wall switch on and off ([d45e086](https://github.com/mctlhq/mctl-telegram/commit/d45e086ce4120f40142ecdd9b9647cd33fa73036))
+* **pa:** let the light card switch a wall switch on and off ([879abe4](https://github.com/mctlhq/mctl-telegram/commit/879abe412392f46f15cb381e621ec5eb8510d1fa))
+
+
+### Bug Fixes
+
+* **oauth:** tell a re-submitted finished sign-in it already completed ([92c5c1e](https://github.com/mctlhq/mctl-telegram/commit/92c5c1ee9d5a3535c0dbbf34df2b8a6e86eecc32))
+* **oauth:** tell a re-submitted finished sign-in it already completed ([d877311](https://github.com/mctlhq/mctl-telegram/commit/d877311d77e675779b74ccf1e5253ef7330f588d))
+* **server:** serve /mcp when the URL carries invisible characters ([844e1de](https://github.com/mctlhq/mctl-telegram/commit/844e1de874a0150140f07db1ade12a6ef10760bd))
+* **server:** serve /mcp when the URL carries invisible characters ([c343fca](https://github.com/mctlhq/mctl-telegram/commit/c343fca125ae7b9fc1ef4648e3b8cc6f116a3b7a))
+
+## [0.151.0](https://github.com/mctlhq/mctl-telegram/compare/0.150.4...0.151.0) (2026-11-27)
+
+
+### Features
+
+* **pa:** alert on listing refusals and a stuck audit queue ([fed843b](https://github.com/mctlhq/mctl-telegram/commit/fed843b52d89106f6cefdd9a416fdd47067e8657))
+* **pa:** alert on listing refusals and a stuck audit queue ([c05224c](https://github.com/mctlhq/mctl-telegram/commit/c05224c22eeb6d8dc681335ba9b0f8f28ce97a8e))
+* **pa:** apply the S2 owner decisions ([5e34405](https://github.com/mctlhq/mctl-telegram/commit/5e344055a96849af4e03d5cec996d88ada9f8c23))
+* **pa:** apply the S2 owner decisions ([317c9b3](https://github.com/mctlhq/mctl-telegram/commit/317c9b3d26a0fce41a2f82fe558a1b9332338715))
+* **pa:** close the code-closable [#1322](https://github.com/mctlhq/mctl-telegram/issues/1322) manifest gaps (P2-S15c) ([a67c2df](https://github.com/mctlhq/mctl-telegram/commit/a67c2df463cfead56f930f26cf61ad018ff699d5))
+* **pa:** record permission and approval changes in the audit chain ([5302420](https://github.com/mctlhq/mctl-telegram/commit/5302420876a32ea6fb162e0f3801247660735db1))
+* **pa:** support inbound photo/vision input ([#1501](https://github.com/mctlhq/mctl-telegram/issues/1501)) ([38fe5b4](https://github.com/mctlhq/mctl-telegram/commit/38fe5b41030758b539c6fa61b2bfc8bfdf9a0632))
+* **pa:** tell a never-sent write from an unknown one in the ledger ([c74249b](https://github.com/mctlhq/mctl-telegram/commit/c74249b9cbd01c88a54e7f86e1431e0f4db116f2))
+
+
+### Bug Fixes
+
+* **audit:** hash created_at at the precision Postgres keeps ([08b2938](https://github.com/mctlhq/mctl-telegram/commit/08b293841a8e317eb3ee60cff9b833c87903b197))
+* **audit:** hash created_at at the precision Postgres keeps ([8f54c4d](https://github.com/mctlhq/mctl-telegram/commit/8f54c4d9778a22524ac7e5f2d09ae83d660788d6))
+* **audit:** verify Postgres rows hashed below a microsecond ([f116a5d](https://github.com/mctlhq/mctl-telegram/commit/f116a5d13bcd77a5eae30dafa8c1111de6ec0577))
+* **audit:** verify Postgres rows hashed below a microsecond ([d3854d6](https://github.com/mctlhq/mctl-telegram/commit/d3854d6095610f5f138c51b7fcdced840909e4d1))
+* **oauth:** keep membership scopes for loopback DCR clients ([5f90add](https://github.com/mctlhq/mctl-telegram/commit/5f90add6c285722843a31a66b56dc4a33204c445))
+* **oauth:** keep membership scopes for loopback DCR clients ([8c15369](https://github.com/mctlhq/mctl-telegram/commit/8c1536978f4c2bfc3d97f12cd230412e22cc5104))
+* **oauth:** strip membership scopes from dynamically registered clients ([806c04f](https://github.com/mctlhq/mctl-telegram/commit/806c04faf52f1696dacd67be716c5050c81adf33))
+* **oauth:** strip membership scopes from dynamically registered clients ([5bda97e](https://github.com/mctlhq/mctl-telegram/commit/5bda97ee6051335749262667fc9f061a39ef72a8))
+* **pa:** order approval creation and admin disable with their cancel ([94d7a7f](https://github.com/mctlhq/mctl-telegram/commit/94d7a7f06c82002967c3d388357ddf48ac8c1279))
+* **pa:** report a mark refused by an expired lease as never sent ([b289ff5](https://github.com/mctlhq/mctl-telegram/commit/b289ff5a9ebb9efe1331dfeac06ff0e31f0350e6))
+* **pa:** report a mark refused by an expired lease as never sent ([dd802d1](https://github.com/mctlhq/mctl-telegram/commit/dd802d1bec8caf3b151c155f666f3ae116ae2124))
+
 ## [0.150.4](https://github.com/mctlhq/mctl-telegram/compare/0.150.3...0.150.4) (2026-11-26)
 
 

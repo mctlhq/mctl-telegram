@@ -31,22 +31,41 @@ func dedicatedSigningKey(cfg *config.Config) bool {
 	return cfg.OAUTHJWTSecret != "" && cfg.OAUTHJWTSecretDedicated
 }
 
-// wireManagedPool is the whole managed-runtime pool wiring main uses, kept in
-// one function so a test drives exactly what the server runs. With the pool
-// enabled it mounts POST /api/agent/pool-token on mux behind adminMW, chains
-// the claim-only pool provider after agentProvider (whose agent and job
-// providers both refuse aud=agent-pool) and turns on the pool claim branch of
-// agentSrv. With it disabled it changes nothing: the mint route is 404 and a
-// pool token is refused by every provider on the agent surface. Returns the
-// provider to mount the agent surface under.
-func wireManagedPool(cfg *config.Config, mux chi.Router, adminMW func(http.Handler) http.Handler,
-	agentProvider auth.Provider, agentSrv *agentapi.Server, revocations *localjwt.RevocationCache) auth.Provider {
+// poolMintEnabled reports whether the pool credential can be minted. Two
+// runtimes use that credential: the managed pool (ADR 0008, on the agent
+// surface, so it needs AGENT_ENABLED too) and the Personal Assistant worker,
+// which claims on /api/pa/v1/jobs/claim and exists with PA_ENABLED alone
+// (#1539). Both need the dedicated signing key.
+func poolMintEnabled(cfg *config.Config) bool {
+	managed := cfg.AgentEnabled && managedPoolEnabled(cfg)
+	pa := cfg.PAEnabled && dedicatedSigningKey(cfg)
+	return managed || pa
+}
+
+// wirePoolMint mounts POST /api/agent/pool-token on mux behind adminMW when
+// poolMintEnabled, and nothing otherwise (the route is 404). Minting grants no
+// claim by itself: each claim route decides whether it accepts the credential,
+// and the agent surface does so only through wireManagedPool.
+func wirePoolMint(cfg *config.Config, mux chi.Router, adminMW func(http.Handler) http.Handler) {
+	if !poolMintEnabled(cfg) {
+		return
+	}
+	mux.With(adminMW).Post("/api/agent/pool-token",
+		agentapi.NewPoolTokenHandler([]byte(cfg.OAUTHJWTSecret), strings.TrimRight(cfg.PublicBaseURL, "/")))
+}
+
+// wireManagedPool is the managed-runtime claim wiring main uses, kept in one
+// function so a test drives exactly what the server runs. With the pool
+// enabled it chains the claim-only pool provider after agentProvider (whose
+// agent and job providers both refuse aud=agent-pool) and turns on the pool
+// claim branch of agentSrv. With it disabled it changes nothing: a pool token
+// is refused by every provider on the agent surface. Returns the provider to
+// mount the agent surface under. The mint route is wirePoolMint's.
+func wireManagedPool(cfg *config.Config, agentProvider auth.Provider, agentSrv *agentapi.Server,
+	revocations *localjwt.RevocationCache) auth.Provider {
 	if !managedPoolEnabled(cfg) {
 		return agentProvider
 	}
-	issuer := strings.TrimRight(cfg.PublicBaseURL, "/")
-	mux.With(adminMW).Post("/api/agent/pool-token",
-		agentapi.NewPoolTokenHandler([]byte(cfg.OAUTHJWTSecret), issuer))
 	if poolProvider := selectAgentPoolProvider(cfg, revocations); poolProvider != nil {
 		agentProvider = chainProvider{agentProvider, poolProvider}
 	}
