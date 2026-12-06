@@ -116,6 +116,13 @@ type Registry struct {
 	// client-supplied string never reaches either label.
 	OAuthClientRegistrationsTotal *prometheus.CounterVec
 
+	// OAuthCIMDUnavailableTotal counts retryable (503) refusals of CIMD
+	// clients by route and cause; OAuthCIMDStaleServedTotal counts requests
+	// served from a stale CIMD document. Both label sets are closed
+	// compile-time constants from internal/oauth.
+	OAuthCIMDUnavailableTotal *prometheus.CounterVec
+	OAuthCIMDStaleServedTotal *prometheus.CounterVec
+
 	// Inbound events outbox (internal/events). Published envelopes, failed
 	// publish attempts (the row stays pending), and the unpublished backlog.
 	EventsPublishedTotal       prometheus.Counter
@@ -660,6 +667,32 @@ func (r *Registry) CountOAuthClientRegistration(outcome, reason string) {
 	r.OAuthClientRegistrationsTotal.WithLabelValues(outcome, reason).Inc()
 }
 
+// CountOAuthCIMDUnavailable increments mctl_oauth_cimd_unavailable_total.
+// Satisfies oauth.metricsIface.
+func (r *Registry) CountOAuthCIMDUnavailable(route, cause string) {
+	r.OAuthCIMDUnavailableTotal.WithLabelValues(route, cause).Inc()
+}
+
+// InitOAuthCIMDSeries creates every route x reason series of
+// mctl_oauth_cimd_unavailable_total and every stage series of
+// mctl_oauth_cimd_stale_served_total at zero. Satisfies oauth.metricsIface.
+func (r *Registry) InitOAuthCIMDSeries(routes, causes, stages []string) {
+	for _, route := range routes {
+		for _, cause := range causes {
+			r.OAuthCIMDUnavailableTotal.WithLabelValues(route, cause)
+		}
+	}
+	for _, stage := range stages {
+		r.OAuthCIMDStaleServedTotal.WithLabelValues(stage)
+	}
+}
+
+// CountOAuthCIMDStaleServed increments mctl_oauth_cimd_stale_served_total.
+// Satisfies oauth.metricsIface.
+func (r *Registry) CountOAuthCIMDStaleServed(where string) {
+	r.OAuthCIMDStaleServedTotal.WithLabelValues(where).Inc()
+}
+
 // CountConnectFirstCall records the decided outcome of one authorization_code
 // grant. Satisfies connectfunnel.Metrics.
 func (r *Registry) CountConnectFirstCall(client, outcome, reason string) {
@@ -830,6 +863,16 @@ func New() *Registry {
 		Name: "mctl_oauth_client_registrations_total",
 		Help: "Total /oauth/register outcomes, labeled by outcome (accepted, rejected, rate_limited, error) and reason. Both labels are closed compile-time constants from internal/oauth.",
 	}, []string{"outcome", "reason"})
+
+	r.OAuthCIMDUnavailableTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "mctl_oauth_cimd_unavailable_total",
+		Help: "Total retryable (503) refusals of CIMD clients, labeled by route (/oauth/token, /oauth/authorize) and reason (document_fetch, jwks_fetch, rate_limited, jti_store, other). document_fetch and jwks_fetch are the client's own host failing; docs/slo.md excludes them from the OAuth availability SLI.",
+	}, []string{"route", "reason"})
+
+	r.OAuthCIMDStaleServedTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "mctl_oauth_cimd_stale_served_total",
+		Help: "Total CIMD resolves served from the last validated document because a refetch failed transiently (stale-if-error), labeled by stage (authorize, display_name, token_code, token_refresh).",
+	}, []string{"stage"})
 
 	r.LoginPhoneStepTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "mctl_login_phone_step_total",
@@ -1111,6 +1154,8 @@ func New() *Registry {
 		r.SessionsActiveGauge,
 		r.OAuthPendingAuthSize,
 		r.OAuthClientRegistrationsTotal,
+		r.OAuthCIMDUnavailableTotal,
+		r.OAuthCIMDStaleServedTotal,
 		r.LoginPhoneStepTotal,
 		r.LoginPhoneToCodeDuration,
 		r.LoginFlowTotal,
