@@ -129,6 +129,25 @@ func refreshTokenSweepOnce(ctx context.Context, store *db.Store) {
 	}
 }
 
+// ConnectAudience deletes connect audience counters that have left their
+// retention window, at boot and then daily until ctx is cancelled.
+func ConnectAudience(ctx context.Context, store *db.Store) {
+	ticker := time.NewTicker(24 * time.Hour)
+	defer ticker.Stop()
+	for {
+		if n, err := store.SweepConnectAudience(ctx, time.Now()); err != nil {
+			slog.Warn("connect audience sweep failed", "err", err)
+		} else if n > 0 {
+			slog.Info("connect audience sweep", "deleted_rows", n)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
 // ForkEvalSweeperInterval is how often open fork eval runs past their TTL are
 // expired.
 const ForkEvalSweeperInterval = 15 * time.Minute

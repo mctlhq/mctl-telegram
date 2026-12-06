@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -45,7 +46,9 @@ func newManagedSurface(t *testing.T, managedEnabled bool) *managedSurface {
 		OAUTHJWTSecret:                  managedTestSecret,
 		OAUTHJWTSecretDedicated:         true,
 		PublicBaseURL:                   "https://tg.example.test",
+		AgentEnabled:                    true,
 		ManagedRuntimeEnabled:           managedEnabled,
+		ManagedPoolNames:                []string{"main"},
 		ManagedMaxInflightPerAccount:    1,
 		ManagedMaxJobCostUSD:            0.5,
 		ManagedBudgetUSDPerAccountDay:   1,
@@ -99,7 +102,8 @@ func newManagedSurfaceWith(t *testing.T, cfg *config.Config) *managedSurface {
 		})
 	}
 	mux := chi.NewRouter()
-	agentProvider = wireManagedPool(cfg, mux, adminMW, agentProvider, agentSrv, rc)
+	agentProvider = wireManagedPool(cfg, agentProvider, agentSrv, rc)
+	wirePoolMint(cfg, mux, adminMW)
 	agentMux := chi.NewRouter()
 	agentSrv.Register(agentMux)
 	mux.Mount("/api/agent/v1", auth.Middleware(agentProvider, true, m, auth.ResourceMetadata{BaseURL: cfg.PublicBaseURL})(agentMux))
@@ -416,6 +420,8 @@ func TestManagedPool_DedicatedKeyOnly(t *testing.T) {
 	t.Setenv("OAUTH_JWT_SECRET", legacy)
 	t.Setenv("PUBLIC_BASE_URL", "https://tg.example.test")
 	t.Setenv("MANAGED_RUNTIME_ENABLED", "true")
+	t.Setenv("MANAGED_POOL_NAMES", "main")
+	t.Setenv("AGENT_ENABLED", "true")
 	cfg, err := config.Load()
 	if err != nil {
 		t.Fatalf("local-jwt + dedicated key + managed runtime: Load = %v", err)
@@ -454,6 +460,7 @@ func TestManagedPool_SharedKeyNeverWired(t *testing.T) {
 				OAUTHJWTSecretDedicated:         false,
 				PublicBaseURL:                   "https://tg.example.test",
 				ManagedRuntimeEnabled:           true,
+				ManagedPoolNames:                []string{"main"},
 				ManagedMaxInflightPerAccount:    1,
 				ManagedMaxJobCostUSD:            0.5,
 				ManagedBudgetUSDPerAccountDay:   1,
@@ -471,5 +478,85 @@ func TestManagedPool_SharedKeyNeverWired(t *testing.T) {
 				t.Fatal("selectAgentPoolProvider built a pool verifier on a shared key")
 			}
 		})
+	}
+}
+
+// The mint route exists for either runtime that uses the pool credential, and
+// for the PA it needs neither the agent surface nor the managed runtime
+// (#1539). Mutations: drop the PA arm of poolMintEnabled; drop its
+// dedicatedSigningKey check; drop AgentEnabled from the managed arm.
+func TestPoolMintEnabled(t *testing.T) {
+	cases := []struct {
+		name                                  string
+		agent, managed, pa, dedicated, mounts bool
+	}{
+		{"nothing enabled", true, false, false, true, false},
+		{"pa only", false, false, true, true, true},
+		{"pa with the agent surface", true, false, true, true, true},
+		{"pa on a shared key", false, false, true, false, false},
+		{"managed", true, true, false, true, true},
+		{"managed on a shared key", true, true, false, false, false},
+		{"managed without the agent surface", false, true, false, true, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			cfg := &config.Config{
+				AuthMode: "local-jwt", OAUTHJWTSecret: managedTestSecret, PublicBaseURL: "https://tg.example.test",
+				AgentEnabled: c.agent, ManagedRuntimeEnabled: c.managed, PAEnabled: c.pa, OAUTHJWTSecretDedicated: c.dedicated,
+			}
+			mux := chi.NewRouter()
+			wirePoolMint(cfg, mux, func(next http.Handler) http.Handler { return next })
+			got := mux.Match(chi.NewRouteContext(), http.MethodPost, "/api/agent/pool-token")
+			if got != c.mounts {
+				t.Errorf("mint route mounted = %v, want %v", got, c.mounts)
+			}
+		})
+	}
+}
+
+// A token minted with only the PA enabled authenticates against the pool
+// verifier the PA claim route uses, and is refused by the agent surface, whose
+// managed claim branch stays off. Mutation: chain the pool provider in
+// wireManagedPool regardless of the managed flag.
+func TestPoolMintForPA_GrantsNoManagedClaim(t *testing.T) {
+	s := newManagedSurfaceWith(t, &config.Config{
+		AuthMode: "local-jwt", OAUTHJWTSecret: managedTestSecret, OAUTHJWTSecretDedicated: true,
+		PublicBaseURL: "https://tg.example.test", AgentEnabled: true, PAEnabled: true, PAPoolNames: []string{"main"},
+	})
+	s.seedManaged(9401, 1)
+	token, _ := s.mintPool()
+
+	verifier, err := localjwt.NewPoolProvider(localjwt.PoolProviderConfig{
+		Secret: []byte(managedTestSecret), ExpectedIssuer: "https://tg.example.test", RevocationCache: s.rc,
+		Names: []string{"main"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/pa/v1/jobs/claim", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	id, err := verifier.Authenticate(req)
+	if err != nil || id == nil || id.Pool != "main" || id.Jti == "" {
+		t.Fatalf("pool verifier = %+v, %v", id, err)
+	}
+	if code, _ := s.claim(token); code != http.StatusUnauthorized {
+		t.Fatalf("agent claim with the managed runtime off = %d, want 401", code)
+	}
+}
+
+// main mounts the mint route once, after the PA runtime is built and outside
+// the AGENT_ENABLED block (one tab deep).
+func TestMainWiresPoolMint(t *testing.T) {
+	b, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(b)
+	const call = "\n\twirePoolMint(cfg, mux, auth.Middleware(provider, true, m, resourceMeta))\n"
+	if strings.Count(src, "wirePoolMint(") != 1 || !strings.Contains(src, call) {
+		t.Fatal("main.go must call wirePoolMint exactly once, at the top level of main, behind the admin middleware")
+	}
+	if strings.Index(src, call) > strings.Index(src, "srv.ListenAndServe()") {
+		t.Fatal("wirePoolMint must run before the server serves")
 	}
 }

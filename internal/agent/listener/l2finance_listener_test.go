@@ -29,7 +29,7 @@ func l2Push(t *testing.T, l *Listener, acct *account, msg *tg.Message) {
 }
 
 func l2SelfMsg(id int, out bool, text string) *tg.Message {
-	return &tg.Message{ID: id, Out: out, PeerID: &tg.PeerUser{UserID: selfTG}, Message: text}
+	return &tg.Message{Date: recent(), ID: id, Out: out, PeerID: &tg.PeerUser{UserID: selfTG}, Message: text}
 }
 
 func l2Cursor(t *testing.T, h *l2Harness) int64 {
@@ -75,7 +75,8 @@ func TestL2Finance_T2_BobDM(t *testing.T) {
 	h := l2NewHarness(t)
 	for i, command := range []string{"/mctl status", "/mctl approve L2SYNTH", "finance digest L2SYNTH"} {
 		l2Push(t, h.l, h.acct, &tg.Message{
-			ID: 11 + i, PeerID: &tg.PeerUser{UserID: l2BobTG}, Message: command,
+			Date: recent(),
+			ID:   11 + i, PeerID: &tg.PeerUser{UserID: l2BobTG}, Message: command,
 		})
 		l2Must(t, l2CheckNotRouted(h))
 	}
@@ -100,7 +101,7 @@ func TestL2Finance_T2_SpoofFrom(t *testing.T) {
 func TestL2Finance_T4_GroupChat(t *testing.T) {
 	h := l2NewHarness(t)
 	for i, out := range []bool{true, false} {
-		l2Push(t, h.l, h.acct, &tg.Message{ID: 13 + i, Out: out, PeerID: &tg.PeerChat{ChatID: 1}, Message: "/mctl status"})
+		l2Push(t, h.l, h.acct, &tg.Message{Date: recent(), ID: 13 + i, Out: out, PeerID: &tg.PeerChat{ChatID: 1}, Message: "/mctl status"})
 	}
 	l2Must(t, l2CheckNotRouted(h))
 	all, err := l2CountEvents(h, "")
@@ -114,7 +115,7 @@ func TestL2Finance_T4_GroupChat(t *testing.T) {
 func TestL2Finance_T4_Channel(t *testing.T) {
 	h := l2NewHarness(t)
 	for i, out := range []bool{true, false} {
-		l2Push(t, h.l, h.acct, &tg.Message{ID: 15 + i, Out: out, PeerID: &tg.PeerChannel{ChannelID: 2}, Message: "/mctl status"})
+		l2Push(t, h.l, h.acct, &tg.Message{Date: recent(), ID: 15 + i, Out: out, PeerID: &tg.PeerChannel{ChannelID: 2}, Message: "/mctl status"})
 	}
 	l2Must(t, l2CheckNotRouted(h))
 	all, err := l2CountEvents(h, "")
@@ -217,7 +218,7 @@ func TestL2Finance_T6_Gap(t *testing.T) {
 // command for Bob. The T2 helper must detect the resulting routing.
 func TestL2Finance_M1_ClassifierBypass(t *testing.T) {
 	h := l2NewHarness(t)
-	ex := Extracted{Event: db.IncomingEvent{
+	ex := Extracted{SentAt: time.Now(), Event: db.IncomingEvent{
 		EventID: "evt:v1:100:600:50", UserID: h.uid, Kind: db.EventKindSavedCommand,
 		ChatTGID: l2BobTG, SenderTGID: l2BobTG, MessageID: 50, Body: "/mctl status",
 	}, SavedCommandText: "/mctl status"}

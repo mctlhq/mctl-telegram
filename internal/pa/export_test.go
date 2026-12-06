@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/mctlhq/mctl-telegram/internal/auth/localjwt"
 	"github.com/mctlhq/mctl-telegram/internal/db"
 	"github.com/mctlhq/mctl-telegram/internal/pa/jobs"
@@ -197,6 +199,7 @@ func (d *DispatchHarness) rebuildHook() {
 				d.perms.AfterCommit(ctx, u)
 			}
 			h.loop.DeliverAfter(ctx, u.Principal().TelegramID())
+			h.loop.TypingAfter(ctx, u.Principal().TelegramID())
 		},
 	})
 	if err != nil {
@@ -354,3 +357,31 @@ func (d *DispatchHarness) ForwardStatus(user int64, s string) int {
 	d.h.loop.WaitDeliveries()
 	return code
 }
+
+// WithTracer records the run loop's PA spans with tr and samples every new
+// job at ratio (tracing enabled).
+func WithTracer(tr trace.Tracer, ratio float64) HarnessOption {
+	return func(c *RunLoopConfig, _ *runLoopHarness) {
+		c.Tracer = tr
+		c.Tracing = TracingConfig{Enabled: true, Ratio: ratio}
+	}
+}
+
+// StoredRunContext parses the stored trace context of job.
+func (d *DispatchHarness) StoredRunContext(job int64) (traceID [16]byte, rootSpan [8]byte, sampled, ok bool) {
+	tc, ok := parseRunContext(d.h.storedTrace(job))
+	return tc.traceID, tc.spanID, tc.sampled, ok
+}
+
+// ClearTraceContexts empties every job's stored context, as a job queued
+// before the column existed.
+func (d *DispatchHarness) ClearTraceContexts() { d.h.clearTrace() }
+
+// AttemptSpanIDOf is attemptSpanID.
+func AttemptSpanIDOf(traceID [16]byte, rootSpan [8]byte, attempt int) [8]byte {
+	return attemptSpanID(traceID, rootSpan, attempt)
+}
+
+// WireAfterCommit gives the webhook the production AfterCommit (delivery and
+// the typing hook, where pa.update is recorded).
+func (d *DispatchHarness) WireAfterCommit() { d.rebuildHook() }

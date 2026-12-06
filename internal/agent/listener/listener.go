@@ -35,6 +35,9 @@ type account struct {
 	senderAllowlist map[int64]struct{}
 	mgr             *updates.Manager
 	savedCommandMu  sync.Mutex
+	// history reads chat history over the account's live client, nil until
+	// RunFor attaches one. Guarded by Listener.mu.
+	history historyAPI
 }
 
 type sentMessageKey struct {
@@ -54,6 +57,10 @@ type Listener struct {
 
 	mu       sync.Mutex
 	accounts map[int64]*account
+	// skipped remembers why the supervisor last left a listener-enabled
+	// profile without a handler, so a persistent condition is reported once
+	// when it appears and not on every 15 s tick.
+	skipped map[int64]string
 	// sentMessages correlates server-assigned Telegram message ids returned by
 	// programmatic sends with their outgoing update echoes. Entries are consumed
 	// once and expire defensively so a missed echo cannot suppress a future
@@ -62,7 +69,41 @@ type Listener struct {
 }
 
 func New(store *db.Store, q *queue.Queue, router CommandRouter, m *metrics.Registry) *Listener {
-	return &Listener{Store: store, Queue: q, Router: router, Metrics: m, accounts: make(map[int64]*account)}
+	return &Listener{Store: store, Queue: q, Router: router, Metrics: m, accounts: make(map[int64]*account), skipped: make(map[int64]string)}
+}
+
+// noteSkipped records why a listener-enabled profile has no handler and logs
+// a Warn when the reason is new or changed. A profile that is switched on but
+// never listens must be an explicit, visible state: the supervisor used to
+// skip it without a word.
+func (l *Listener) noteSkipped(userID int64, reason string) {
+	l.mu.Lock()
+	prev, seen := l.skipped[userID]
+	l.skipped[userID] = reason
+	l.mu.Unlock()
+	if !seen || prev != reason {
+		slog.Warn("agent supervisor: listener-enabled profile has no live listener", "user_id", userID, "reason", reason)
+	}
+}
+
+// pruneSkipped forgets the reason of every profile that is no longer listener
+// enabled, so a profile that is switched off and on again is reported again
+// and the map cannot grow with deleted users.
+func (l *Listener) pruneSkipped(enabled map[int64]struct{}) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for userID := range l.skipped {
+		if _, ok := enabled[userID]; !ok {
+			delete(l.skipped, userID)
+		}
+	}
+}
+
+// clearSkipped drops the remembered reason once the account is tracked again.
+func (l *Listener) clearSkipped(userID int64) {
+	l.mu.Lock()
+	delete(l.skipped, userID)
+	l.mu.Unlock()
 }
 
 // MarkSent implements telegram.AgentSentMarker. SendMessage calls it after
@@ -200,7 +241,9 @@ func (l *Listener) RunFor(ctx context.Context, userID int64, c *gotdtelegram.Cli
 // and finishRun revokes the session row. Without this a dead key was polled
 // every savedHistoryInterval until something else noticed (about 49k
 // rejected calls over three days on preview, 2026-10-24..26).
-func (l *Listener) runWithPoller(ctx context.Context, a *account, api savedHistoryAPI, run func(context.Context) error) error {
+func (l *Listener) runWithPoller(ctx context.Context, a *account, api historyAPI, run func(context.Context) error) error {
+	l.setHistory(a, api)
+	defer l.setHistory(a, nil)
 	runCtx, cancelRun := context.WithCancel(ctx)
 	defer cancelRun()
 	pollCtx, cancelPoll := context.WithCancel(ctx)
@@ -279,6 +322,9 @@ func (l *Listener) onMessage(ctx context.Context, acct *account, ents tg.Entitie
 	if !ok {
 		return nil
 	}
+	// Debug only, and never the text: this line says an update reached the
+	// handler at all, which is the first question when a message seems lost.
+	slog.Debug("agent listener: update received", "user_id", acct.userID, "message_id", msg.ID, "out", msg.Out, "edit", isEdit)
 	// Programmatic sends made through telegram.SendMessage are echoed back as
 	// ordinary Out messages on the same user session. Consume their marker before
 	// extraction so only a genuinely human outgoing message triggers takeover.
@@ -324,10 +370,12 @@ func (l *Listener) onMessage(ctx context.Context, acct *account, ents tg.Entitie
 	}
 	ex, ok := ExtractMessage(acct.userID, acct.tgID, msg, ents, isEdit)
 	if !ok {
+		slog.Debug("agent listener: message not agent-relevant", "user_id", acct.userID, "message_id", msg.ID)
 		return nil
 	}
 	if (ex.Event.Kind == db.EventKindPrivateMessage || ex.Event.Kind == db.EventKindMessageEdit) &&
 		!l.senderAllowed(acct, ex.Event.SenderTGID) {
+		slog.Debug("agent listener: sender not in the allowlist", "user_id", acct.userID, "sender_tg_id", ex.Event.SenderTGID, "message_id", msg.ID)
 		return nil
 	}
 	// A chat the owner hid on the manage page (#1152) is out of every
@@ -341,6 +389,7 @@ func (l *Listener) onMessage(ctx context.Context, acct *account, ents tg.Entitie
 			return fmt.Errorf("hidden chat check: %w", err)
 		}
 		if hidden {
+			slog.Debug("agent listener: chat is hidden on the manage page", "user_id", acct.userID, "message_id", msg.ID)
 			return nil
 		}
 	}
@@ -349,6 +398,23 @@ func (l *Listener) onMessage(ctx context.Context, acct *account, ents tg.Entitie
 		return err
 	}
 	return nil
+}
+
+// logIngest says what became of an ingested message. A job whose conversation
+// is not active (the owner replied in the thread, or paused it) is created and
+// at once marked ignored by Queue.Ingest, so the sender gets no answer and
+// nothing else records why; that case is logged at Info. The state is the one
+// read just before the ingest, which is what the ingest transaction sees unless
+// the owner changed it in between. No message text is logged.
+func (l *Listener) logIngest(userID int64, conv *db.Conversation, jobID int64, enqueued bool) {
+	switch {
+	case !enqueued:
+		slog.Debug("agent listener: event already ingested, nothing queued", "user_id", userID, "conversation_id", conv.ID)
+	case conv.State != db.ConversationActive:
+		slog.Info("agent listener: job ignored, conversation is not active", "user_id", userID, "conversation_id", conv.ID, "state", conv.State, "job_id", jobID)
+	default:
+		slog.Debug("agent listener: job queued", "user_id", userID, "conversation_id", conv.ID, "job_id", jobID)
+	}
 }
 
 func (l *Listener) persistExtracted(ctx context.Context, acct *account, ex Extracted) error {
@@ -361,6 +427,9 @@ func (l *Listener) persistExtracted(ctx context.Context, acct *account, ex Extra
 }
 
 func (l *Listener) persist(ctx context.Context, acct *account, ex Extracted) error {
+	if skip, err := l.skipReplayed(ctx, acct, ex); err != nil || skip {
+		return err
+	}
 	switch ex.Event.Kind {
 	case db.EventKindPrivateMessage, db.EventKindMessageEdit:
 		username, displayName := senderIdentityFromMeta(ex.Event.Meta)
@@ -389,6 +458,11 @@ func (l *Listener) persist(ctx context.Context, acct *account, ex Extracted) err
 			return fmt.Errorf("load profile for audience: %w", err)
 		}
 		if err == nil {
+			if policy.NeedsHistoryCheck(*profile, *conv) {
+				if err := l.checkHistory(ctx, acct, *profile, conv, ex.SenderAccessHash); err != nil {
+					return err
+				}
+			}
 			if reason, out := policy.AudienceExcluded(*profile, *conv); out {
 				slog.Debug("agent listener: outside the assistant's audience", "user_id", acct.userID, "conversation_id", conv.ID, "reason", reason)
 				return nil
@@ -437,9 +511,11 @@ func (l *Listener) persist(ctx context.Context, acct *account, ex Extracted) err
 		// Queue.Ingest atomically commits the event, job, and conversation's
 		// last_incoming_at timestamp. Duplicate gotd redeliveries are a no-op and
 		// therefore cannot make an old conversation look newly active.
-		if _, _, err := l.Queue.Ingest(ctx, ex.Event, conv.ID); err != nil {
+		jobID, enqueued, err := l.Queue.Ingest(ctx, ex.Event, conv.ID)
+		if err != nil {
 			return fmt.Errorf("ingest event and job: %w", err)
 		}
+		l.logIngest(acct.userID, conv, jobID, enqueued)
 		return nil
 
 	case db.EventKindOwnerOutgoing:

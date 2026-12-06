@@ -46,6 +46,7 @@ func (c *OpenAIClient) chatStream(ctx context.Context, msgs []ChatMessage, wireT
 		calls   = map[int]*streamToolCall{}
 		finish  string
 		usage   *ChatUsage
+		model   string
 		done    bool
 	)
 	for sc.Scan() && !done {
@@ -75,6 +76,7 @@ func (c *OpenAIClient) chatStream(ctx context.Context, msgs []ChatMessage, wireT
 				FinishReason *string `json:"finish_reason"`
 			} `json:"choices"`
 			Usage *ChatUsage      `json:"usage"`
+			Model string          `json:"model"`
 			Error json.RawMessage `json:"error"`
 		}
 		if err := json.Unmarshal(data, &chunk); err != nil {
@@ -87,6 +89,9 @@ func (c *OpenAIClient) chatStream(ctx context.Context, msgs []ChatMessage, wireT
 		}
 		if chunk.Usage != nil {
 			usage = chunk.Usage
+		}
+		if model == "" {
+			model = paSafeModel(chunk.Model)
 		}
 		for _, ch := range chunk.Choices {
 			if ch.FinishReason != nil && *ch.FinishReason != "" {
@@ -140,7 +145,7 @@ func (c *OpenAIClient) chatStream(ctx context.Context, msgs []ChatMessage, wireT
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	res := &ChatResult{Message: ChatMessage{Role: "assistant", Content: content.String()}, FinishReason: finish}
+	res := &ChatResult{Message: ChatMessage{Role: "assistant", Content: content.String()}, FinishReason: finish, ReturnedModel: model}
 	idx := make([]int, 0, len(calls))
 	for i := range calls {
 		idx = append(idx, i)

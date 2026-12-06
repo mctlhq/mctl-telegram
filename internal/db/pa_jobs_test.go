@@ -983,6 +983,12 @@ func runPAJobsSuite(t *testing.T, s *Store) {
 		if d := admit(f.now); d.Allowed || d.Notify {
 			t.Fatalf("fifth = %+v, want refused silently", d)
 		}
+		if d := admit(f.now); d.Muted {
+			t.Fatalf("sixth, at twice the limit = %+v, want not muted yet", d)
+		}
+		if d := admit(f.now); d.Allowed || !d.Muted {
+			t.Fatalf("seventh = %+v, want muted", d)
+		}
 		if d := admit(f.now.Add(time.Hour)); !d.Allowed || !d.First {
 			t.Fatalf("new window = %+v, want allowed and first", d)
 		}
@@ -1478,5 +1484,37 @@ func TestLoadPAFragments_ScanErrorIsRowFault(t *testing.T) {
 	_, err := s.LoadPAFragments(ctx, paAlice, "c1", now)
 	if !errors.Is(err, convo.ErrUnreadable) || errors.Is(err, convo.ErrStoreFault) {
 		t.Fatalf("a fragment row that does not scan: %v, want a row fault", err)
+	}
+}
+
+func TestPAJobs_FailPAJobHoldsUsageAndEnqueuesOutbox(t *testing.T) {
+	s := newTestStore(t)
+	f := newPAFixture(t, s)
+	f.enqueue(paAlice, "c1")
+	j := f.claim().Job
+
+	if _, err := s.FailPAJob(context.Background(), ref(j), jobs.FailRequest{Now: f.now, Kind: jobs.OutboxReply, Gate: okGate}); !errors.Is(err, jobs.ErrInvalid) {
+		t.Fatalf("non-failure outbox kind: %v, want ErrInvalid", err)
+	}
+	got, err := s.FailPAJob(context.Background(), ref(j), jobs.FailRequest{Now: f.now, Kind: jobs.OutboxRunFailedRateLimit, Gate: okGate})
+	if err != nil {
+		t.Fatalf("FailPAJob: %v", err)
+	}
+	if got.Status != jobs.StatusCancelled {
+		t.Fatalf("job status = %s, want cancelled", got.Status)
+	}
+	var usageStatus string
+	if err := s.DB.QueryRow(`SELECT status FROM pa_usage WHERE job_id = $1 AND attempt = $2`, j.ID, j.Attempts).Scan(&usageStatus); err != nil {
+		t.Fatal(err)
+	}
+	if usageStatus != jobs.UsageHeld {
+		t.Fatalf("usage status = %s, want %s", usageStatus, jobs.UsageHeld)
+	}
+	var kind string
+	if err := s.DB.QueryRow(`SELECT kind FROM pa_outbox WHERE principal = $1 AND job_id = $2`, paAlice, j.ID).Scan(&kind); err != nil {
+		t.Fatal(err)
+	}
+	if kind != string(jobs.OutboxRunFailedRateLimit) {
+		t.Fatalf("outbox kind = %s, want %s", kind, jobs.OutboxRunFailedRateLimit)
 	}
 }

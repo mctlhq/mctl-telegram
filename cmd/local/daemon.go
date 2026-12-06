@@ -373,6 +373,10 @@ var dispatchToolCall = dispatchCall
 // trusted as current and dialed with at once, so a caller must never prime
 // with a token it could not renew.
 func runDaemon(ctx context.Context, cfg *localConfig, pool *tg.ClientPool, userID int64, primed *bridgeTokenFile) error {
+	sweepCtx, stopSweep := context.WithCancel(ctx)
+	defer stopSweep()
+	go sweepPeers(sweepCtx, bridgePeers, peerSweepInterval)
+
 	backoff := reconnectBase
 	for {
 		rec, priv, selErr := selectDeviceCredentialSource()
@@ -745,6 +749,29 @@ func (s *localMediaStore) unclaim(confID string) {
 	s.mu.Unlock()
 }
 
+// bridgePeers is the daemon's peer cache, kept for the life of the process.
+// Without one, every call that names a user or channel by id reads the whole
+// dialog list to find its access hash, which Telegram answers with FLOOD_WAIT
+// when calls come in bursts (mctl-telegram#995, #1536).
+var bridgePeers = tg.NewPeerCache()
+
+// peerSweepInterval is how often expired peer cache entries are dropped.
+const peerSweepInterval = 10 * time.Minute
+
+// sweepPeers drops expired entries from cache until ctx ends.
+func sweepPeers(ctx context.Context, cache *tg.PeerCache, every time.Duration) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			cache.Sweep()
+		}
+	}
+}
+
 func dispatchCall(ctx context.Context, cfg *localConfig, pool *tg.ClientPool, userID int64, env bridge.Envelope) bridge.Envelope {
 	slog.Info("dispatch", "tool", env.Tool, "id", env.ID)
 
@@ -768,8 +795,7 @@ func dispatchCall(ctx context.Context, cfg *localConfig, pool *tg.ClientPool, us
 		var dialogs []tg.Dialog
 		dispErr = pool.Borrow(ctx, userID, func(ctx context.Context, c *telegram.Client) error {
 			var err error
-			// The Local Bridge daemon keeps no shared peer cache; pass nil/0.
-			dialogs, err = tg.ListDialogs(ctx, c, args.Limit, args.Query, nil, 0)
+			dialogs, err = tg.ListDialogs(ctx, c, args.Limit, args.Query, bridgePeers, userID)
 			return err
 		})
 		if dispErr == nil {
@@ -805,7 +831,7 @@ func dispatchCall(ctx context.Context, cfg *localConfig, pool *tg.ClientPool, us
 		)
 		dispErr = pool.Borrow(ctx, userID, func(ctx context.Context, c *telegram.Client) error {
 			var err error
-			dialogs, scan, err = tg.ListDialogsInFolder(ctx, c, args.Folder, args.Limit, args.Query, nil, 0)
+			dialogs, scan, err = tg.ListDialogsInFolder(ctx, c, args.Folder, args.Limit, args.Query, bridgePeers, userID)
 			return err
 		})
 		if dispErr == nil {
@@ -861,7 +887,7 @@ func dispatchCall(ctx context.Context, cfg *localConfig, pool *tg.ClientPool, us
 		)
 		dispErr = pool.Borrow(ctx, userID, func(ctx context.Context, c *telegram.Client) error {
 			var err error
-			msgs, _, sponsored, scan, err = tg.GetUnreadMessagesInFolderRaw(ctx, c, args.Folder, args.Limit, args.content(), nil, 0)
+			msgs, _, sponsored, scan, err = tg.GetUnreadMessagesInFolderRaw(ctx, c, args.Folder, args.Limit, args.content(), bridgePeers, userID)
 			return err
 		})
 		if dispErr == nil {
@@ -887,7 +913,7 @@ func dispatchCall(ctx context.Context, cfg *localConfig, pool *tg.ClientPool, us
 		var sponsored *tg.Sponsored
 		dispErr = pool.Borrow(ctx, userID, func(ctx context.Context, c *telegram.Client) error {
 			var err error
-			msgs, nextBeforeID, sponsored, err = tg.GetMessages(ctx, c, args.Peer, args.Limit, args.BeforeID, nil, 0, args.content())
+			msgs, nextBeforeID, sponsored, err = tg.GetMessages(ctx, c, args.Peer, args.Limit, args.BeforeID, bridgePeers, userID, args.content())
 			return err
 		})
 		if dispErr == nil {
@@ -920,7 +946,7 @@ func dispatchCall(ctx context.Context, cfg *localConfig, pool *tg.ClientPool, us
 		var nextBeforeID int
 		dispErr = pool.Borrow(ctx, userID, func(ctx context.Context, c *telegram.Client) error {
 			var err error
-			msgs, _, nextBeforeID, err = tg.GetTopicMessagesRaw(ctx, c, args.Peer, args.TopicID, args.Limit, args.BeforeID, nil, 0, args.content())
+			msgs, _, nextBeforeID, err = tg.GetTopicMessagesRaw(ctx, c, args.Peer, args.TopicID, args.Limit, args.BeforeID, bridgePeers, userID, args.content())
 			return err
 		})
 		if dispErr == nil {
@@ -947,7 +973,7 @@ func dispatchCall(ctx context.Context, cfg *localConfig, pool *tg.ClientPool, us
 		var list tg.TopicList
 		dispErr = pool.Borrow(ctx, userID, func(ctx context.Context, c *telegram.Client) error {
 			var err error
-			topics, list, err = tg.ListTopics(ctx, c, args.Peer, args.Query, args.Limit, nil, 0)
+			topics, list, err = tg.ListTopics(ctx, c, args.Peer, args.Query, args.Limit, bridgePeers, userID)
 			return err
 		})
 		if dispErr == nil {
@@ -975,7 +1001,7 @@ func dispatchCall(ctx context.Context, cfg *localConfig, pool *tg.ClientPool, us
 		var sendResult *tg.SendResult
 		dispErr = pool.Borrow(ctx, userID, func(ctx context.Context, c *telegram.Client) error {
 			var err error
-			sendResult, err = tg.SendMessage(ctx, c, args.Peer, args.Text, realSend, dryReason, nil, 0)
+			sendResult, err = tg.SendMessage(ctx, c, args.Peer, args.Text, realSend, dryReason, bridgePeers, userID)
 			return err
 		})
 		if dispErr == nil {
@@ -1041,7 +1067,7 @@ func dispatchCall(ctx context.Context, cfg *localConfig, pool *tg.ClientPool, us
 		var sendResult *tg.SendMediaResult
 		dispErr = pool.Borrow(ctx, userID, func(ctx context.Context, c *telegram.Client) error {
 			var err error
-			sendResult, err = tg.SendMedia(ctx, c, args.Peer, args.MediaType, data, args.FileName, mimeType, args.Caption, realSend, dryReason, nil, 0, args.DurationSeconds)
+			sendResult, err = tg.SendMedia(ctx, c, args.Peer, args.MediaType, data, args.FileName, mimeType, args.Caption, realSend, dryReason, bridgePeers, userID, args.DurationSeconds)
 			return err
 		})
 		if dispErr == nil {
@@ -1060,7 +1086,7 @@ func dispatchCall(ctx context.Context, cfg *localConfig, pool *tg.ClientPool, us
 		var loc *tg.MediaFileLocation
 		dispErr = pool.Borrow(ctx, userID, func(ctx context.Context, c *telegram.Client) error {
 			var err error
-			info, loc, err = tg.PrepareMediaRef(ctx, c, args.Peer, args.MessageID, nil, 0, args.content())
+			info, loc, err = tg.PrepareMediaRef(ctx, c, args.Peer, args.MessageID, bridgePeers, userID, args.content())
 			return err
 		})
 		if dispErr == nil {

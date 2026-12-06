@@ -162,3 +162,48 @@ func TestPASystemPrompt_ActionsHint(t *testing.T) {
 		}
 	}
 }
+
+// TestPASystemPrompt_AliceDeviceLine: the line on device ids and types is
+// added to the write prompt, as its last line, only when the claim offers
+// an alice tool that needs approval and alice_list_devices as a read. A
+// write tool of another server, or an alice write without the listing,
+// gets the write prompt without it, and a read-only claim never gets it.
+func TestPASystemPrompt_AliceDeviceLine(t *testing.T) {
+	now := time.Now()
+	withList := func(c *PAClaim) *PAClaim {
+		c.ToolSet = append(c.ToolSet, "alice/alice_list_devices")
+		c.Tools = append(c.Tools, paTool{Name: "alice/alice_list_devices", Description: "List devices.", InputSchema: json.RawMessage(paTestSchema)})
+		return c
+	}
+	c := withList(paApprovalClaim(now))
+	got := paSystemPromptFor(c)
+	lines := strings.Split(got, "\n")
+	if len(lines) != 8 || lines[7] != paPromptAliceDevices {
+		t.Fatalf("paSystemPromptFor =\n%s", got)
+	}
+	for _, want := range []string{"alice__alice_list_devices", "exact id", "never a name or a room", "socket"} {
+		if !strings.Contains(paPromptAliceDevices, want) {
+			t.Errorf("the device line lacks %q", want)
+		}
+	}
+	for i, sent := range systemPrompts(t, c) {
+		if sent != got {
+			t.Errorf("model call %d was sent the system prompt\n%s", i, sent)
+		}
+	}
+	// Without the listing, the line would point at a tool not offered.
+	if got := paSystemPromptFor(paApprovalClaim(now)); strings.Contains(got, paPromptAliceDevices) {
+		t.Errorf("alice write without alice_list_devices: %s", got)
+	}
+	// A write tool of another server.
+	o := withList(paToolClaim(now))
+	o.ToolSet = append(o.ToolSet, "tg/send_message")
+	o.Tools = append(o.Tools, paTool{Name: "tg/send_message", Description: "Send.", InputSchema: json.RawMessage(paTestSchema), Approval: true})
+	if got := paSystemPromptFor(o); strings.Contains(got, paPromptAliceDevices) || !strings.Contains(got, "tg__send_message") {
+		t.Errorf("tg write: %s", got)
+	}
+	// Reads only, alice listing included.
+	if got := paSystemPromptFor(withList(paToolClaim(now))); got != paPromptPhase1 {
+		t.Errorf("read-only claim: %s", got)
+	}
+}

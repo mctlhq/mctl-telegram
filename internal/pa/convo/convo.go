@@ -60,11 +60,14 @@ const (
 	// KindTool is tool output, stored by the run loop when the dispatcher
 	// returns a tool result to the worker (#1321): always external.
 	KindTool Kind = "tool"
+	// KindPhoto is an inbound Telegram photo file reference (resolved to a
+	// bounded image at claim time): always external (#1501).
+	KindPhoto Kind = "photo"
 )
 
 // Kinds lists every valid Kind, for stores that must find rows of any other.
 func Kinds() []Kind {
-	return []Kind{KindText, KindCaption, KindReply, KindQuote, KindAssistant, KindTool}
+	return []Kind{KindText, KindCaption, KindReply, KindQuote, KindAssistant, KindTool, KindPhoto}
 }
 
 // Valid reports whether k is a kind this build knows.
@@ -85,7 +88,7 @@ func Taints(kind Kind, prov Provenance) bool {
 	switch kind {
 	case KindAssistant:
 		return false
-	case KindCaption, KindReply, KindQuote, KindTool:
+	case KindCaption, KindReply, KindQuote, KindTool, KindPhoto:
 		return true
 	}
 	return prov.Effective() != ProvenanceUser
@@ -101,11 +104,11 @@ type Fragment struct {
 
 // NewFragment builds a fragment. A mark that is not exactly user is stored
 // as external, so nothing unmarked can ever be written (S1-I4). Captions,
-// replies, quotes and tool output are external whatever the caller says.
+// replies, quotes, tool output and photos are external whatever the caller says.
 func NewFragment(kind Kind, prov Provenance, text string) Fragment {
 	p := prov.Effective()
 	switch kind {
-	case KindCaption, KindReply, KindQuote, KindTool:
+	case KindCaption, KindReply, KindQuote, KindTool, KindPhoto:
 		p = ProvenanceExternal
 	}
 	return Fragment{kind: kind, prov: p, text: text}
@@ -158,6 +161,11 @@ type SealedFragment struct {
 	Provenance     Provenance
 	Sealed         []byte
 	CreatedAt      time.Time
+	// AfterSeq is set on a fragment a run appends: the last seq that run
+	// could see (jobs.Job.ContextSeq). History order puts the fragment
+	// after that seq and before anything that arrived while the run was
+	// going (#1661). 0 for a fragment stored on arrival.
+	AfterSeq int64
 }
 
 // ConsentState is the state of a consent row.
@@ -246,6 +254,9 @@ type Store interface {
 
 	// CreatePACallback stores an opaque callback id for the principal.
 	CreatePACallback(ctx context.Context, tx *sql.Tx, principal int64, id, action string, expiresAt time.Time) error
+	// PeekPACallback returns the action of (principal, id) as
+	// ConsumePACallback would, and deletes nothing.
+	PeekPACallback(ctx context.Context, tx *sql.Tx, principal int64, id string, now time.Time) (string, error)
 	// ConsumePACallback deletes and returns the action of (principal, id)
 	// if it exists and has not expired; otherwise ErrNotFound. Another
 	// principal's id is ErrNotFound and is left untouched.

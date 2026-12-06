@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/mctlhq/mctl-telegram/internal/pa/connection"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // fakeServer is a minimal MCP Streamable HTTP server. The tests reach it
@@ -27,9 +28,11 @@ type fakeServer struct {
 	pageStatus map[int]int
 	status     int // forced status for every request, 0 = normal
 	bearers    []string
-	sessions   []string
-	methods    []string
-	badID      bool
+	// traceHeaders records any trace propagation header a request carried.
+	traceHeaders []string
+	sessions     []string
+	methods      []string
+	badID        bool
 	// nullResult answers every request with "result": null.
 	nullResult bool
 	// noContentType sends the JSON body without a Content-Type.
@@ -43,6 +46,12 @@ type fakeServer struct {
 	callResult string
 	// calls records the params of every tools/call.
 	calls []string
+	// initFail and listFail are statuses answered, one per request and in
+	// order, to initialize and to tools/list before they start succeeding
+	// (#1620). retryAfter is sent as Retry-After with each of them.
+	initFail   []int
+	listFail   []int
+	retryAfter string
 }
 
 func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -50,6 +59,11 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	f.bearers = append(f.bearers, r.Header.Get("Authorization"))
 	f.sessions = append(f.sessions, r.Header.Get("Mcp-Session-Id"))
+	for _, h := range []string{"Traceparent", "Tracestate", "Baggage"} {
+		if r.Header.Get(h) != "" {
+			f.traceHeaders = append(f.traceHeaders, h)
+		}
+	}
 	if r.Method == http.MethodDelete {
 		f.deletes = append(f.deletes, r.Header.Get("Mcp-Session-Id"))
 		w.WriteHeader(http.StatusNoContent)
@@ -81,9 +95,21 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var result string
 	switch m.Method {
 	case "initialize":
+		if len(f.initFail) > 0 {
+			st := f.initFail[0]
+			f.initFail = f.initFail[1:]
+			f.failWith(w, st)
+			return
+		}
 		w.Header().Set("Mcp-Session-Id", "sess-1")
 		result = `{"protocolVersion":"2025-06-18","capabilities":{},"serverInfo":{"name":"fake","version":"1"}}`
 	case "tools/list":
+		if len(f.listFail) > 0 {
+			st := f.listFail[0]
+			f.listFail = f.listFail[1:]
+			f.failWith(w, st)
+			return
+		}
 		var p struct {
 			Cursor string `json:"cursor"`
 		}
@@ -130,6 +156,13 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 	}
 	_, _ = io.WriteString(w, msg)
+}
+
+func (f *fakeServer) failWith(w http.ResponseWriter, status int) {
+	if f.retryAfter != "" {
+		w.Header().Set("Retry-After", f.retryAfter)
+	}
+	w.WriteHeader(status)
 }
 
 func testEndpoint(t *testing.T, f *fakeServer) *Endpoint {
@@ -235,6 +268,23 @@ func TestEndpoint_CallTool(t *testing.T) {
 	// The DELETE carries the connection's bearer like every request.
 	if last := f.bearers[len(f.bearers)-1]; last != "Bearer fake-at-client-test" {
 		t.Fatalf("delete bearer %q", last)
+	}
+}
+
+// AC20: a call made under a context that carries a sampled span sends no
+// trace propagation header to the downstream server.
+func TestEndpoint_CallToolSendsNoTraceContext(t *testing.T) {
+	f := &fakeServer{}
+	sc := trace.NewSpanContext(trace.SpanContextConfig{
+		TraceID: trace.TraceID{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}, SpanID: trace.SpanID{1, 2, 3, 4, 5, 6, 7, 8},
+		TraceFlags: trace.FlagsSampled, Remote: true,
+	})
+	ctx := trace.ContextWithRemoteSpanContext(context.Background(), sc)
+	if _, err := testEndpoint(t, f).CallTool(ctx, tok, "list_dialogs", json.RawMessage(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.traceHeaders) != 0 || len(f.bearers) == 0 {
+		t.Fatalf("trace headers %v over %d requests", f.traceHeaders, len(f.bearers))
 	}
 }
 

@@ -46,7 +46,7 @@ func writeWorker(t *testing.T, e *cardEnv, m agentworker.PAModel) (*agentworker.
 			"input_schema": json.RawMessage(`{"type":"object"}`),
 		}},
 		"limits": map[string]any{
-			"max_job_cost_usd": 0.25, "max_tool_calls": limits.MaxToolCalls, "max_context_tokens": 32000,
+			"max_job_cost_usd": 0.25, "max_tool_calls": limits.MaxToolCalls, "max_context_tokens": limits.MaxContextTokens,
 		},
 		"fragments": []map[string]string{{"kind": "text", "provenance": "user", "text": "please send it"}},
 	})

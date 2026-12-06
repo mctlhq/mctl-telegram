@@ -68,7 +68,8 @@ func dumpSQLite(t *testing.T, conn *sql.DB) []string {
 				// template's, taken when the template was migrated, so it is
 				// earlier than a fresh Migrate's and otherwise meaningless.
 				if (table == "agent_migrations" && cols[i] == "applied_at") ||
-					(table == "acquisition_capture_epoch" && cols[i] == "enabled_at") {
+					(table == "acquisition_capture_epoch" && cols[i] == "enabled_at") ||
+					(table == "connect_audience_epoch" && cols[i] == "enabled_at") {
 					v = "<time>"
 				}
 				cells[i] = fmt.Sprintf("%s=%v", cols[i], v)

@@ -108,7 +108,7 @@ func TestFragment_S1I4(t *testing.T) {
 	if (Fragment{}).Provenance() != ProvenanceExternal {
 		t.Error("zero Fragment is not external")
 	}
-	for _, k := range []Kind{KindCaption, KindReply, KindQuote, KindTool} {
+	for _, k := range []Kind{KindCaption, KindReply, KindQuote, KindTool, KindPhoto} {
 		if f := NewFragment(k, ProvenanceUser, "x"); f.Provenance() != ProvenanceExternal {
 			t.Errorf("%s fragment marked user", k)
 		}
@@ -148,7 +148,8 @@ func TestSealer_MarkIsBound_S1I2(t *testing.T) {
 		"moved conversation":   func(x *SealedFragment) { x.ConversationID = "conv-b" },
 		"moved position":       func(x *SealedFragment) { x.Seq = 2 },
 		"ciphertext bit":       func(x *SealedFragment) { x.Sealed[len(x.Sealed)-1] ^= 1 },
-		"version byte":         func(x *SealedFragment) { x.Sealed[0] = 0x02 },
+		"older version byte":   func(x *SealedFragment) { x.Sealed[0] = sealVersionV1 },
+		"unknown version byte": func(x *SealedFragment) { x.Sealed[0] = 0x03 },
 		"truncated":            func(x *SealedFragment) { x.Sealed = x.Sealed[:5] },
 	}
 	for name, mut := range tamper {

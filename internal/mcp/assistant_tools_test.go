@@ -659,6 +659,73 @@ func TestInstallAssistant_SelfServiceOnlyPublic(t *testing.T) {
 	}
 }
 
+// A caller holding admin:users is offered an admin-visibility version by
+// install_assistant and update_install; admin:users:read and an ordinary
+// token are not.
+func TestAdminVisibility_OfferedOnlyToAdminUsersScope(t *testing.T) {
+	def, err := os.ReadFile("../../assistants/hr-recruiter/assistant.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	private := strings.NewReplacer(
+		"name: hr-recruiter", "name: private-assistant",
+		"visibility: public", "visibility: admin",
+		"path: ../../deploy/agent-worker/system-prompt.txt", "path: prompt.txt",
+	).Replace(string(def))
+	pub := strings.NewReplacer("path: ../../deploy/agent-worker/system-prompt.txt", "path: prompt.txt").Replace(string(def))
+	catalog, err := assistant.LoadCatalog(fstest.MapFS{
+		"assistants/private-assistant/assistant.yaml": {Data: []byte(private)},
+		"assistants/private-assistant/prompt.txt":     {Data: []byte("Private rules.")},
+		"assistants/hr-recruiter/assistant.yaml":      {Data: []byte(pub)},
+		"assistants/hr-recruiter/prompt.txt":          {Data: []byte("Public rules.")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	as := func(f *assistantFixture, scopes ...string) context.Context {
+		return auth.With(context.Background(), &auth.Identity{UserID: f.uid, TelegramID: 500100101, Scopes: scopes})
+	}
+	args := map[string]any{"name": "private-assistant", "version": "0.1.0", "values": fullValues()}
+	for _, tc := range []struct {
+		name   string
+		scopes []string
+		ok     bool
+	}{
+		{"ordinary", []string{"account:manage"}, false},
+		{"admin read only", []string{"account:manage", "admin:users:read"}, false},
+		{"admin users", []string{"account:manage", "admin:users"}, true},
+	} {
+		t.Run("install "+tc.name, func(t *testing.T) {
+			f := newAssistantFixture(t, catalog, nil)
+			res, text := f.call(as(f, tc.scopes...), f.inst, "install_assistant", args)
+			if tc.ok && res.IsError {
+				t.Fatalf("install refused: %s", text)
+			}
+			if !tc.ok {
+				if env := toolErrorEnvelope(t, res, text); env.Error != "assistant_not_found" {
+					t.Fatalf("envelope = %+v", env)
+				}
+			}
+		})
+		t.Run("update "+tc.name, func(t *testing.T) {
+			f := newAssistantFixture(t, catalog, nil)
+			first := f.install(nil)
+			res, text := f.call(as(f, tc.scopes...), f.update, "update_install", map[string]any{
+				"patch":             map[string]any{"assistant": map[string]any{"name": "private-assistant", "version": "0.1.0"}},
+				"expected_revision": first.InstallRevision,
+			})
+			if tc.ok && res.IsError {
+				t.Fatalf("update refused: %s", text)
+			}
+			if !tc.ok {
+				if env := toolErrorEnvelope(t, res, text); env.Error != "assistant_not_found" {
+					t.Fatalf("envelope = %+v", env)
+				}
+			}
+		})
+	}
+}
+
 func TestInstallAssistant_RegistryUnavailableIsRetryable(t *testing.T) {
 	reg := newFakeCatalogRegistry(t)
 	f := newAssistantFixture(t, nil, reg.client())

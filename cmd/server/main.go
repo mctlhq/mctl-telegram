@@ -53,14 +53,17 @@ import (
 	"github.com/mctlhq/mctl-telegram/internal/netctx"
 	"github.com/mctlhq/mctl-telegram/internal/oauth"
 	"github.com/mctlhq/mctl-telegram/internal/oauth/cimd"
+	"github.com/mctlhq/mctl-telegram/internal/paserver"
 	"github.com/mctlhq/mctl-telegram/internal/productupdate"
 	"github.com/mctlhq/mctl-telegram/internal/sweeper"
 	"github.com/mctlhq/mctl-telegram/internal/telegram"
+	"github.com/mctlhq/mctl-telegram/internal/telemetry"
 	"github.com/mctlhq/mctl-telegram/internal/ui"
 	"github.com/mctlhq/mctl-telegram/internal/web"
 	"github.com/mctlhq/mctl-telegram/internal/workctx"
 	"github.com/mctlhq/mctl-telegram/internal/workertoken"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/time/rate"
 )
 
@@ -81,7 +84,7 @@ const (
 
 func main() {
 	inner := slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
-		Level: slog.LevelInfo,
+		Level: logLevel,
 	})
 	slog.SetDefault(slog.New(audit.NewRedactingHandler(inner)))
 
@@ -89,6 +92,11 @@ func main() {
 	if err != nil {
 		slog.Error("config load", "err", err)
 		os.Exit(1)
+	}
+	// LOG_LEVEL was read into the config and never applied, so debug lines
+	// could not be switched on. A bad value keeps Info and says so.
+	if err := applyLogLevel(logLevel, cfg.LogLevel); err != nil {
+		slog.Warn("log level not applied, keeping info", "err", err)
 	}
 	if err := checkBootGuard(cfg); err != nil {
 		slog.Error("boot guard", "err", err)
@@ -151,6 +159,16 @@ func main() {
 	// Construct the metrics registry early so all subsystems can be wired
 	// before any goroutine or handler is started.
 	m := metrics.New()
+	// PA tracing is off unless PA_TRACING_ENABLED and an OTLP endpoint are
+	// both set. The provider is PA-scoped and never installed globally.
+	traceProv := telemetry.Setup(ctx, telemetry.Config{
+		Enabled: cfg.PATracingEnabled, Endpoint: os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"),
+		ServiceName: "mctl-telegram", Dropped: m,
+	})
+	var paTracer trace.Tracer
+	if traceProv.Enabled() {
+		paTracer = traceProv.Tracer()
+	}
 
 	store := db.NewStore(rawDB, cryp).WithMetrics(m).
 		WithAbsoluteTTLExempt(cfg.SessionTTLExemptTGIDs)
@@ -426,6 +444,8 @@ func main() {
 	// Fork eval runs (P4.3 S2): expires runs left open past their TTL. Runs
 	// whether or not ASSISTANT_FORK_EVAL_ENABLED is on.
 	go sweeper.ForkEvals(ctx, store)
+	// Connect audience counters: deletes months past the 25-month window.
+	go sweeper.ConnectAudience(ctx, store)
 	// Connect first-call reconciler: classifies grants whose window is over
 	// and deletes classified rows after connectfunnel.Retention.
 	go funnel.Run(ctx)
@@ -452,12 +472,12 @@ func main() {
 	// PA_ENABLED is on, since an account deletion can leave one behind as
 	// its fence. The only sweep of that table; the PA state sweep leaves it
 	// alone.
-	startPALockSweep(ctx, store)
+	paserver.StartLockSweep(ctx, store)
 	// Personal Assistant state (issue #1313) starts after buildPA below, so
 	// the linking sweep can be given the linking flow it sweeps.
 	// PA webhook monitor (T4): reads getWebhookInfo every 5 minutes and
 	// exports what it saw; also only when PA_ENABLED is true.
-	if _, err := startPAWebhookMonitor(ctx, cfg, m, ""); err != nil {
+	if _, err := paserver.StartWebhookMonitor(ctx, cfg, m, ""); err != nil {
 		slog.Error("pa webhook monitor", "err", err)
 		os.Exit(1)
 	}
@@ -698,7 +718,7 @@ func main() {
 	accountHandlers.Register(accountMux)
 	mux.Mount("/api/account", auth.Middleware(provider, true, m, resourceMeta)(accountMux))
 
-	mcpSrv := mcpapp.New(store, pool, cfg.AllowSend).WithVersion(version).WithLimiter(limiter).WithMetrics(m).WithPeerCache(peerCache).WithToolFilter(cfg.ToolFilter).WithAppsEnabled(cfg.AppsEnabled).WithBroadcastContent(cfg.BroadcastContentEnabled).WithConnectFunnel(funnel).WithCanaryGuard(cfg.CanaryTelegramIDs)
+	mcpSrv := mcpapp.New(store, pool, cfg.AllowSend).WithVersion(version).WithLimiter(limiter).WithMetrics(m).WithPeerCache(peerCache).WithToolFilter(cfg.ToolFilter).WithAppsEnabled(cfg.AppsEnabled).WithAppsWorkspaceOnly(cfg.AppsWorkspaceOnly).WithAppsPilot(cfg.AppsPilot).WithBroadcastContent(cfg.BroadcastContentEnabled).WithConnectFunnel(funnel).WithCanaryGuard(cfg.CanaryTelegramIDs)
 	// Broadcast operator tools (issue-439): prepare/list/get/cancel over MCP.
 	// Approval lives only on the web page registered with the manage routes.
 	mcpSrv.WithBroadcast(broadcastSvc, strings.TrimRight(cfg.PublicBaseURL, "/")+"/telegram/connect/broadcasts")
@@ -842,11 +862,10 @@ func main() {
 				agentSrv.WithJobTokenSigner(jobSigner)
 			}
 		}
-		// Managed runtime (ADR 0008): the claim-only pool credential, its mint
-		// route and the pool claim branch exist only while
+		// Managed runtime (ADR 0008): the pool credential is accepted on this
+		// surface, and the pool claim branch exists, only while
 		// MANAGED_RUNTIME_ENABLED is on.
-		agentProvider = wireManagedPool(cfg, mux, auth.Middleware(provider, true, m, resourceMeta),
-			agentProvider, agentSrv, workerTokenRevocationCache)
+		agentProvider = wireManagedPool(cfg, agentProvider, agentSrv, workerTokenRevocationCache)
 		warnManagedJobsPaused(ctx, cfg, store)
 		agentMux := chi.NewRouter()
 		agentSrv.Register(agentMux)
@@ -876,7 +895,7 @@ func main() {
 		slog.Error("k8s service account auth init failed; refusing to start", "err", err)
 		os.Exit(1)
 	}
-	mcpHandler := auth.MCPMiddleware(mcpProvider, cfg.AuthRequired, m, resourceMeta)(
+	mcpHandler := auth.MCPMiddleware(workspaceMCPProvider(cfg, mcpProvider), cfg.AuthRequired, m, resourceMeta)(
 		limiter.Middleware()(mcpSrv.HTTPHandler()),
 	)
 	// OriginGuard runs before auth: a present browser Origin must be on the
@@ -941,7 +960,15 @@ func main() {
 	// enabled also the tools runtime (#1318 slice C2): account linking, its
 	// bot commands and the connector dispatcher. Nothing is built unless
 	// PA_ENABLED is explicitly true: with it off no PA route exists.
-	paRT, err := buildPA(ctx, cfg, store, workerTokenRevocationCache, m)
+	// The connection manager is built whether or not this process runs the
+	// PA loop: account deletion revokes provider tokens through it, and
+	// after the PA moves to cmd/pa-server this server runs PA_ENABLED=false.
+	paConns, err := paserver.BuildConnections(cfg, store)
+	if err != nil {
+		slog.Error("pa connections", "error", err)
+		os.Exit(1)
+	}
+	paRT, err := paserver.BuildPAWithConnections(ctx, cfg, store, workerTokenRevocationCache, paConns, m, paTracer)
 	if err != nil {
 		slog.Error("pa runtime", "err", err)
 		os.Exit(1)
@@ -950,19 +977,23 @@ func main() {
 	// and the linking sweep when the linking flow runs (paRT.Links() is nil
 	// otherwise). Nothing at all unless PA_ENABLED is true. It runs before
 	// the server serves, so no update meets unmarked state.
-	if _, err := startPAState(ctx, cfg, store, paRT.Links()); err != nil {
+	if _, err := paserver.StartState(ctx, cfg, store, paRT.Links()); err != nil {
 		slog.Error("pa state", "err", err)
 		os.Exit(1)
 	}
 	// Account deletion revokes the PA's provider tokens first when the
 	// tools runtime holds any (#1389).
-	wirePARevokers(paRT, accountHandlers, mcpSrv)
+	paserver.WirePARevokers(paConns, accountHandlers, mcpSrv)
 	paRT.Mount(mux)
+	// The admin mint route of the claim-only pool credential, for the managed
+	// pool and the PA worker. Outside the AGENT_ENABLED block: the PA does
+	// not depend on it.
+	wirePoolMint(cfg, mux, auth.Middleware(provider, true, m, resourceMeta))
 	paRT.Start(ctx)
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           mux,
+		Handler:           canonicalMCPPath(cfg.MCPPath, serverRoutes(cfg, mux)),
 		ReadHeaderTimeout: 10 * time.Second,
 		// ConnContext stores the TCP peer address in the request context before
 		// any middleware runs. metricsHandler reads socketPeerKey to enforce the
@@ -990,7 +1021,9 @@ func main() {
 	shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	workerDeadline := time.Now().Add(broadcastShutdownGrace)
-	gracefulShutdown(shutCtx, srv, paRT, workerDeadline)
+	paserver.GracefulShutdown(shutCtx, srv, paRT, workerDeadline, waitBroadcastWorker)
+	// After the last request: flush what the exporter holds, bounded.
+	_ = traceProv.Shutdown(context.Background())
 }
 
 // metricsHandler wraps the Prometheus exposition handler with an optional CIDR
@@ -1197,6 +1230,8 @@ func registerOAuth(ctx context.Context, cfg *config.Config, store *db.Store, mux
 	srv, err := oauth.New(ctx, oauth.Config{
 		Issuer:                       strings.TrimRight(cfg.PublicBaseURL, "/"),
 		JWTSecret:                    []byte(cfg.OAUTHJWTSecret),
+		EndpointScopeCeiling:         workspaceOAuthScopes(cfg),
+		EndpointTelegramID:           workspaceTelegramID(cfg),
 		JWTAudience:                  cfg.OAUTHJWTAudience,
 		TelegramOIDCClientID:         cfg.TelegramOIDCClientID,
 		TelegramOIDCClientSecret:     cfg.TelegramOIDCClientSecret,
@@ -1231,6 +1266,7 @@ func registerOAuth(ctx context.Context, cfg *config.Config, store *db.Store, mux
 		DemoReviewerUsername:         cfg.DemoReviewerUsername,
 		DemoReviewerPassword:         cfg.DemoReviewerPassword,
 		DemoReviewerTGID:             cfg.DemoReviewerTGID,
+		CanaryTelegramIDs:            cfg.CanaryTelegramIDs,
 		EnableAccessQREnabled:        cfg.EnableAccessQREnabled,
 		TelegramAppName:              cfg.TelegramAppName,
 	}, store)
@@ -1440,6 +1476,7 @@ func selectAgentPoolProvider(cfg *config.Config, revocationCache *localjwt.Revoc
 		return nil
 	}
 	p, err := localjwt.NewPoolProvider(localjwt.PoolProviderConfig{
+		Names:           cfg.ManagedPoolNames,
 		Secret:          []byte(cfg.OAUTHJWTSecret),
 		ExpectedIssuer:  strings.TrimRight(cfg.PublicBaseURL, "/"),
 		RevocationCache: revocationCache,

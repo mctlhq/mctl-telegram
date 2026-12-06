@@ -177,7 +177,7 @@ func RenderPartial(model string, allow UserText) (Text, error) {
 
 // MaxParts is the most messages one Render or ServerText may produce. Eight
 // parts is about 32k characters, far above a normal assistant answer
-// (PA_MAX_CONTEXT_TOKENS is 32k tokens for the whole context), and small
+// (PA_MAX_CONTEXT_TOKENS is 64k tokens for the whole context), and small
 // enough that one reply cannot flood the chat.
 const MaxParts = 8
 

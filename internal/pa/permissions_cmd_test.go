@@ -90,7 +90,7 @@ func (f *fakeDevices) ReadDevices(_ context.Context, _ int64, _ string) ([]permi
 func (f *fakeDevices) set(ids ...string) {
 	ds := make([]permissions.Device, 0, len(ids))
 	for _, id := range ids {
-		ds = append(ds, permissions.Device{ID: id, Type: "devices.types.media_device.speaker"})
+		ds = append(ds, permissions.Device{ID: id, Type: "devices.types.smart_speaker.yandex.station"})
 	}
 	f.devices.Store(&ds)
 }
@@ -833,7 +833,7 @@ func TestS2A8_GrantInsertHasOneCaller(t *testing.T) {
 		// buildPAWrites sets the field once, in the one constructor of the
 		// write path (P2-S14); it never calls through it.
 		if u != site(cmdFile, "(package)") && u != site(cmdFile, "permissionButton") && u != site(cmdFile, "valid") &&
-			u != site("cmd/server/pa_writes.go", "buildPAWrites") {
+			u != site("internal/paserver/pa_writes.go", "buildPAWrites") {
 			t.Errorf("the permission store is used at %v", u)
 		}
 	}
@@ -859,7 +859,12 @@ func TestS2A8_GrantInsertHasOneCaller(t *testing.T) {
 		site(dbFile, "RevokePAPermission"), site(dbFile, "revokePAPermissionsOfConnTx"),
 		site(dbFile, "revokePAPermissionsOfPrincipalTx"),
 	})
-	check("DELETE FROM pa_permissions", literals["delete from pa_permissions"], []useSite{site("internal/db/pa_account.go", "(package)")})
+	// Deleting: the account purge, and the retention statement of the
+	// conversation sweep, which removes only rows that already ended
+	// (TestS2A9_EndedPermissionsAreSwept).
+	check("DELETE FROM pa_permissions", literals["delete from pa_permissions"], []useSite{
+		site("internal/db/pa_account.go", "(package)"), site(dbFile, "(package)"),
+	})
 	// No other file names the table in SQL at all.
 	for _, u := range literals["pa_permissions"] {
 		if u.file != dbFile && u.file != "internal/db/pa_account.go" {

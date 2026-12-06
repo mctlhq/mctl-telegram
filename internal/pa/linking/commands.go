@@ -156,6 +156,9 @@ func (c *Commands) Run(ctx context.Context, u pa.VerifiedUpdate, a pa.LinkAction
 		slog.Warn("pa linking: unknown post-commit action", "update_id", u.UpdateID())
 		return
 	}
+	if a.Muted {
+		return
+	}
 	if err := c.send(ctx, p.TelegramID(), text); err != nil {
 		slog.Warn("pa linking: reply not sent", "update_id", u.UpdateID(), "err", err)
 	}

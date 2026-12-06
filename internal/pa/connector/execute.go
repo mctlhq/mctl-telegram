@@ -277,7 +277,7 @@ func (x *Executor) dispatchRecorded(ctx context.Context, base Entry, dispatch Di
 		r := recover()
 		post := base
 		post.Phase, post.At, post.Status = PhaseResult, x.now(), StatusOutcomeUnknown
-		x.appendDetached(ctx, post)
+		_ = x.appendDetached(ctx, post)
 		if r != nil {
 			panic(r)
 		}
@@ -301,7 +301,7 @@ func (x *Executor) dispatchRecorded(ctx context.Context, base Entry, dispatch Di
 	default:
 		post.Status = StatusOutcomeUnknown
 	}
-	x.appendDetached(ctx, post)
+	_ = x.appendDetached(ctx, post)
 	return res, dispatchErr
 }
 
@@ -311,7 +311,7 @@ func (x *Executor) dispatchRecorded(ctx context.Context, base Entry, dispatch Di
 func (x *Executor) refuse(ctx context.Context, base Entry, at time.Time, cause error) error {
 	refused := base
 	refused.Phase, refused.Status, refused.At = PhaseResult, StatusRefused, at
-	x.appendDetached(ctx, refused)
+	_ = x.appendDetached(ctx, refused)
 	return cause
 }
 
@@ -322,13 +322,15 @@ const auditDetachTimeout = 5 * time.Second
 // appendDetached appends an entry describing something that already
 // happened (a dispatch, a refusal). The run's cancellation must not lose it,
 // so the append runs on a context detached from ctx's cancellation, with its
-// own deadline. A failure raises the alert.
-func (x *Executor) appendDetached(ctx context.Context, e Entry) {
+// own deadline. A failure raises the alert and is returned.
+func (x *Executor) appendDetached(ctx context.Context, e Entry) error {
 	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), auditDetachTimeout)
 	defer cancel()
-	if err := x.Sink.Append(dctx, e); err != nil {
+	err := x.Sink.Append(dctx, e)
+	if err != nil {
 		x.alert(e, err)
 	}
+	return err
 }
 
 // Markers recorded for a refused call whose own values are not recordable.
@@ -436,15 +438,16 @@ type Refusal struct {
 // connection are normalised to the record's alphabet, with fixed markers
 // in place of anything else, so a hostile value can neither enter the
 // record nor make the sink drop the row. A principal <= 0 has no chain and
-// is not recorded. A failed append raises the alert hook.
-func (x *Executor) RecordRefusal(ctx context.Context, r Refusal, servers func(string) bool) {
+// is not recorded. A failed append raises the alert hook and is returned;
+// an entry that was never due returns nil.
+func (x *Executor) RecordRefusal(ctx context.Context, r Refusal, servers func(string) bool) error {
 	if x == nil || x.Sink == nil || r.Principal <= 0 {
-		return
+		return nil
 	}
 	callID, err := newCallID()
 	if err != nil {
 		slog.Error("pa connector: refusal call id", "err", err)
-		return
+		return err
 	}
 	server := invalidServer
 	if servers != nil && servers(r.Server) {
@@ -473,7 +476,7 @@ func (x *Executor) RecordRefusal(ctx context.Context, r Refusal, servers func(st
 		Suppressed:        max(r.Suppressed, 0),
 		At:                x.now(),
 	}
-	x.appendDetached(ctx, e)
+	return x.appendDetached(ctx, e)
 }
 
 var reasonRE = regexp.MustCompile(`^[a-z_]{1,40}$`)

@@ -32,16 +32,49 @@ const (
 	PhaseRun = "run"
 	// PhaseTotal is from the job's creation to the reply.
 	PhaseTotal = "total"
+	// PhaseDelivery is from the reply outbox row's creation to its
+	// terminal send outcome (outbox.go). Not reported for a row whose
+	// creation time is unknown.
+	PhaseDelivery = "delivery"
 )
 
 // RunPhases is every phase label.
 func RunPhases() []string {
-	return []string{PhaseQueue, PhaseModel, PhaseTool, PhaseRun, PhaseTotal}
+	return []string{PhaseQueue, PhaseModel, PhaseTool, PhaseRun, PhaseTotal, PhaseDelivery}
 }
 
 // PhaseObserver records one phase duration (*metrics.Registry).
 type PhaseObserver interface {
 	ObservePARunPhase(phase string, d time.Duration)
+}
+
+// Unanswered outcomes, the closed label set of
+// mctl_pa_run_unanswered_seconds (metrics.PARunUnansweredOutcomes).
+const (
+	UnansweredFailed       = "failed"
+	UnansweredCancelled    = "cancelled"
+	UnansweredLeaseExpired = "lease_expired"
+)
+
+// Completeness and reason, the closed label sets of
+// mctl_pa_run_observations_total (metrics.PARunObservations).
+const (
+	ObsComplete = "complete"
+	ObsPartial  = "partial"
+	ObsMissing  = "missing"
+
+	ObsReasonNone             = "none"
+	ObsReasonTimerMissing     = "timer_missing"
+	ObsReasonUnknownCreatedAt = "unknown_created_at"
+	ObsReasonNoTraceContext   = "no_trace_context"
+)
+
+// RunObserver records the outcome of runs that ended without a reply and
+// how completely each terminal run was observed (*metrics.Registry). A
+// PhaseObserver that also implements it receives both.
+type RunObserver interface {
+	ObservePARunUnanswered(outcome string, d time.Duration)
+	CountPARunObservation(completeness, reason string)
 }
 
 // timingKeep bounds how long an unfinished run's timing is kept. A run
@@ -58,6 +91,7 @@ const (
 
 type runTiming struct {
 	created, claimed, mark time.Time
+	trace                  string // the job's stored traceparent
 	phase                  timingPhase
 	model, tool            time.Duration
 	turns, tools           int
@@ -77,6 +111,7 @@ func (r *runTiming) close(now time.Time) {
 // runTimer times the runs this replica claimed.
 type runTimer struct {
 	obs PhaseObserver
+	run RunObserver
 	now func() time.Time
 
 	mu   sync.Mutex
@@ -87,11 +122,13 @@ func newRunTimer(obs PhaseObserver, now func() time.Time) *runTimer {
 	if obs == nil {
 		return nil
 	}
-	return &runTimer{obs: obs, now: now, runs: map[int64]*runTiming{}}
+	t := &runTimer{obs: obs, now: now, runs: map[int64]*runTiming{}}
+	t.run, _ = obs.(RunObserver)
+	return t
 }
 
 // claimed starts timing job, created at created, and reports its wait.
-func (t *runTimer) claimed(job int64, created time.Time) {
+func (t *runTimer) claimed(job int64, created time.Time, trace string) {
 	if t == nil {
 		return
 	}
@@ -102,7 +139,7 @@ func (t *runTimer) claimed(job int64, created time.Time) {
 			delete(t.runs, id)
 		}
 	}
-	t.runs[job] = &runTiming{created: created, claimed: now}
+	t.runs[job] = &runTiming{created: created, claimed: now, trace: trace}
 	t.mu.Unlock()
 	if !created.IsZero() && !now.Before(created) {
 		t.obs.ObservePARunPhase(PhaseQueue, now.Sub(created))
@@ -145,9 +182,34 @@ func (t *runTimer) step(job int64, next timingPhase) {
 	}
 }
 
-// replied reports the finished run. A job this replica never claimed has
-// no timing here and reports nothing.
-func (t *runTimer) replied(job int64) {
+// classify says how completely a terminal run was observed. known is
+// whether this replica holds the run's timing, trace the job's stored
+// traceparent, created and claimed the boundaries of the wait.
+func classify(known bool, trace string, created, claimed time.Time) (completeness, reason string) {
+	switch {
+	case traceIDOf(trace) == "":
+		return ObsMissing, ObsReasonNoTraceContext
+	case !known:
+		return ObsPartial, ObsReasonTimerMissing
+	case created.IsZero() || created.After(claimed):
+		return ObsPartial, ObsReasonUnknownCreatedAt
+	}
+	return ObsComplete, ObsReasonNone
+}
+
+// count records one terminal observation.
+func (t *runTimer) count(known bool, trace string, created, claimed time.Time) {
+	if t.run != nil {
+		c, r := classify(known, trace, created, claimed)
+		t.run.CountPARunObservation(c, r)
+	}
+}
+
+// replied reports the finished run. trace is the stored traceparent of the
+// job row the reply finished. A job this replica never claimed has no
+// timing here: it reports no phase, only a partial observation. Call it
+// only after the conditional finish affected the row.
+func (t *runTimer) replied(job int64, trace string) {
 	if t == nil {
 		return
 	}
@@ -160,8 +222,10 @@ func (t *runTimer) replied(job int64) {
 	}
 	t.mu.Unlock()
 	if !ok {
+		t.count(false, trace, time.Time{}, time.Time{})
 		return
 	}
+	t.count(true, trace, r.created, r.claimed)
 	run := now.Sub(r.claimed)
 	t.obs.ObservePARunPhase(PhaseModel, r.model)
 	if r.tools > 0 {
@@ -173,6 +237,9 @@ func (t *runTimer) replied(job int64) {
 	// histogram: a zero or later creation time is unknown, not zero.
 	attrs := []any{"job_id", job, "turns", r.turns, "tool_calls", r.tools,
 		"model_ms", r.model.Milliseconds(), "tool_ms", r.tool.Milliseconds(), "run_ms", run.Milliseconds()}
+	if id := traceIDOf(trace); id != "" {
+		attrs = append(attrs, "trace_id", id)
+	}
 	if !r.created.IsZero() && !r.claimed.Before(r.created) {
 		total := now.Sub(r.created)
 		t.obs.ObservePARunPhase(PhaseTotal, total)
@@ -181,14 +248,85 @@ func (t *runTimer) replied(job int64) {
 	slog.Info("pa run timing", attrs...)
 }
 
-// drop forgets a run that ended without a reply.
-func (t *runTimer) drop(job int64) {
+// ended records a run that reached a terminal state without a reply
+// (outcome is an Unanswered* value). Call it only after the conditional
+// terminal update affected the row. row points at the job row's stored
+// traceparent (possibly empty) when the caller read the row, nil when it
+// did not: the one kept at claim is used then.
+func (t *runTimer) ended(job int64, outcome string, row *string) {
+	if t == nil {
+		return
+	}
+	now := t.now()
+	t.mu.Lock()
+	r, ok := t.runs[job]
+	delete(t.runs, job)
+	t.mu.Unlock()
+	var trace string
+	switch {
+	case row != nil:
+		trace = *row
+	case ok:
+		trace = r.trace
+	}
+	if !ok {
+		if row == nil && t.run != nil {
+			// Neither this replica's timing nor the row: the context is
+			// unknown, which is not the same as absent.
+			t.run.CountPARunObservation(ObsPartial, ObsReasonTimerMissing)
+			return
+		}
+		t.count(false, trace, time.Time{}, time.Time{})
+		return
+	}
+	t.count(true, trace, r.created, r.claimed)
+	if t.run != nil {
+		t.run.ObservePARunUnanswered(outcome, now.Sub(r.claimed))
+	}
+}
+
+// endedUnissued records a run whose claim this request committed and then
+// released, terminally, before the token was handed out (outcome is an
+// Unanswered* value). The boundaries are held locally, so the observation
+// is classified from them, never as timer_missing, and the duration runs
+// from the claim to now. No queue phase is observed: the claim was never
+// handed out. Call it only after the conditional release affected the row.
+func (t *runTimer) endedUnissued(job int64, outcome, trace string, created, claimedAt time.Time) {
+	if t == nil {
+		return
+	}
+	now := t.now()
+	t.mu.Lock()
+	delete(t.runs, job)
+	t.mu.Unlock()
+	t.count(true, trace, created, claimedAt)
+	if t.run != nil {
+		t.run.ObservePARunUnanswered(outcome, now.Sub(claimedAt))
+	}
+}
+
+// fenced forgets a run this request lost to another attempt or replica
+// (or that is not terminal): it records no observation.
+func (t *runTimer) fenced(job int64) {
 	if t == nil {
 		return
 	}
 	t.mu.Lock()
 	delete(t.runs, job)
 	t.mu.Unlock()
+}
+
+// traceID is the trace id kept at claim for job, "" when unknown.
+func (t *runTimer) traceID(job int64) string {
+	if t == nil {
+		return ""
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if r, ok := t.runs[job]; ok {
+		return traceIDOf(r.trace)
+	}
+	return ""
 }
 
 // timed reports how many runs are being timed (tests).

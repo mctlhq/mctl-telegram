@@ -33,6 +33,10 @@ func newListenerTestStore(t *testing.T) *db.Store {
 	return db.NewStore(conn, crypt)
 }
 
+// recent is a Telegram date no replay rule rejects: slightly ahead, so a
+// profile switched on after the message was built does not predate it.
+func recent() int { return int(time.Now().Unix()) + 30 }
+
 func newTestListener(t *testing.T, router CommandRouter) (*Listener, *db.Store, *account) {
 	t.Helper()
 	store := newListenerTestStore(t)
@@ -72,7 +76,7 @@ func claimAttemptForJob(t *testing.T, store *db.Store, userID, jobID int64) int 
 func TestOnMessage_PersistsEventJobAndConversationIdentity(t *testing.T) {
 	ctx := context.Background()
 	l, store, acct := newTestListener(t, nil)
-	msg := &tg.Message{ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Hello"}
+	msg := &tg.Message{Date: recent(), ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Hello"}
 	entities := ents(&tg.User{ID: recruit, Username: "anna_hr", FirstName: "Anna", LastName: "Recruiter"})
 
 	if err := l.onMessage(ctx, acct, entities, msg, false); err != nil {
@@ -116,7 +120,7 @@ func TestOnMessage_SenderAllowlistFiltersBeforePersistence(t *testing.T) {
 	if !ok {
 		t.Fatal("listener account missing")
 	}
-	msg := &tg.Message{ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Hello"}
+	msg := &tg.Message{Date: recent(), ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Hello"}
 	entities := ents(&tg.User{ID: recruit, Username: "anna_hr", FirstName: "Anna"})
 
 	if err := l.onMessage(ctx, filtered, entities, msg, false); err != nil {
@@ -173,7 +177,7 @@ func TestParseSenderAllowlist_EmptyAllowsAllAndInvalidFailsClosed(t *testing.T) 
 func TestOnMessage_PersistsPeerAccessHash(t *testing.T) {
 	ctx := context.Background()
 	l, store, acct := newTestListener(t, nil)
-	msg := &tg.Message{ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Hello"}
+	msg := &tg.Message{Date: recent(), ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Hello"}
 	entities := ents(&tg.User{ID: recruit, Username: "anna_hr", FirstName: "Anna", AccessHash: 555111333})
 
 	if err := l.onMessage(ctx, acct, entities, msg, false); err != nil {
@@ -206,7 +210,7 @@ func TestPersist_IngestRollsBackEventWhenJobInsertFails(t *testing.T) {
 	l, store, acct := newTestListener(t, nil)
 	installFailingJobTrigger(t, store)
 
-	ex := Extracted{Event: db.IncomingEvent{
+	ex := Extracted{SentAt: time.Now(), Event: db.IncomingEvent{
 		EventID: "evt:v1:100:555:99", UserID: acct.userID,
 		Kind: db.EventKindPrivateMessage, ChatTGID: recruit,
 		SenderTGID: recruit, MessageID: 99, Body: "atomic please",
@@ -231,7 +235,7 @@ func TestOnMessage_PropagatesPersistenceFailure(t *testing.T) {
 	ctx := context.Background()
 	l, store, acct := newTestListener(t, nil)
 	installFailingJobTrigger(t, store)
-	msg := &tg.Message{ID: 77, PeerID: &tg.PeerUser{UserID: recruit}, Message: "retry me"}
+	msg := &tg.Message{Date: recent(), ID: 77, PeerID: &tg.PeerUser{UserID: recruit}, Message: "retry me"}
 	if err := l.onMessage(ctx, acct, ents(), msg, false); err == nil {
 		t.Fatal("onMessage swallowed persistence failure")
 	}
@@ -292,7 +296,7 @@ func TestPersist_OwnerOutgoingDeniesPendingActions(t *testing.T) {
 		t.Fatalf("seed approved action: %v", err)
 	}
 
-	ex := Extracted{Event: db.IncomingEvent{
+	ex := Extracted{SentAt: time.Now(), Event: db.IncomingEvent{
 		EventID: "evt:v1:100:555:100", UserID: acct.userID,
 		Kind: db.EventKindOwnerOutgoing, ChatTGID: recruit,
 		SenderTGID: acct.tgID, MessageID: 100, Body: "I'll handle this",
@@ -323,7 +327,7 @@ func (r *recordingRouter) HandleSavedText(_ context.Context, _ control.SavedMeta
 }
 
 func savedCommand(acct *account, eventID string) Extracted {
-	return Extracted{Event: db.IncomingEvent{
+	return Extracted{SentAt: time.Now(), Event: db.IncomingEvent{
 		EventID: eventID, UserID: acct.userID,
 		Kind: db.EventKindSavedCommand, ChatTGID: acct.tgID,
 		SenderTGID: acct.tgID, MessageID: 101, Body: "/mctl status",
@@ -395,7 +399,7 @@ func TestPersist_MessageEditDeniesPendingAction(t *testing.T) {
 	ctx := context.Background()
 	l, store, acct := newTestListener(t, nil)
 
-	original := &tg.Message{ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Original text", Date: 1000}
+	original := &tg.Message{ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Original text", Date: recent()}
 	entities := ents(&tg.User{ID: recruit, Username: "anna_hr", FirstName: "Anna", LastName: "Recruiter"})
 	if err := l.onMessage(ctx, acct, entities, original, false); err != nil {
 		t.Fatalf("onMessage original: %v", err)
@@ -422,8 +426,8 @@ func TestPersist_MessageEditDeniesPendingAction(t *testing.T) {
 		t.Fatalf("seed pending action: %v", err)
 	}
 
-	edited := &tg.Message{ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Edited text", Date: 1000}
-	edited.SetEditDate(2000)
+	edited := &tg.Message{ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Edited text", Date: recent()}
+	edited.SetEditDate(recent() + 1)
 	if err := l.onMessage(ctx, acct, entities, edited, true); err != nil {
 		t.Fatalf("onMessage edit: %v", err)
 	}
@@ -452,8 +456,8 @@ func TestPersist_MessageEditKeepsDraftFromLaterMessage(t *testing.T) {
 	l, store, acct := newTestListener(t, nil)
 	entities := ents(&tg.User{ID: recruit, Username: "anna_hr", FirstName: "Anna"})
 
-	older := &tg.Message{ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Older text", Date: 1000}
-	later := &tg.Message{ID: 43, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Current question", Date: 1001}
+	older := &tg.Message{ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Older text", Date: recent()}
+	later := &tg.Message{ID: 43, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Current question", Date: recent() + 1}
 	if err := l.onMessage(ctx, acct, entities, older, false); err != nil {
 		t.Fatalf("onMessage older: %v", err)
 	}
@@ -482,8 +486,8 @@ func TestPersist_MessageEditKeepsDraftFromLaterMessage(t *testing.T) {
 		t.Fatalf("seed later action: %v", err)
 	}
 
-	editedOlder := &tg.Message{ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Edited older text", Date: 1000}
-	editedOlder.SetEditDate(2000)
+	editedOlder := &tg.Message{ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Edited older text", Date: recent()}
+	editedOlder.SetEditDate(recent() + 1)
 	if err := l.onMessage(ctx, acct, entities, editedOlder, true); err != nil {
 		t.Fatalf("edit older message: %v", err)
 	}
@@ -511,7 +515,7 @@ func TestPersist_RedeliveredEditDoesNotDenyTheFreshProposalItCreated(t *testing.
 	ctx := context.Background()
 	l, store, acct := newTestListener(t, nil)
 
-	original := &tg.Message{ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Original text", Date: 1000}
+	original := &tg.Message{ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Original text", Date: recent()}
 	entities := ents(&tg.User{ID: recruit, Username: "anna_hr", FirstName: "Anna", LastName: "Recruiter"})
 	if err := l.onMessage(ctx, acct, entities, original, false); err != nil {
 		t.Fatalf("onMessage original: %v", err)
@@ -521,8 +525,8 @@ func TestPersist_RedeliveredEditDoesNotDenyTheFreshProposalItCreated(t *testing.
 		t.Fatalf("get conversation: %v", err)
 	}
 
-	edited := &tg.Message{ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Edited text", Date: 1000}
-	edited.SetEditDate(2000)
+	edited := &tg.Message{ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Edited text", Date: recent()}
+	edited.SetEditDate(recent() + 1)
 	if err := l.onMessage(ctx, acct, entities, edited, true); err != nil {
 		t.Fatalf("onMessage edit (first delivery): %v", err)
 	}
@@ -531,7 +535,7 @@ func TestPersist_RedeliveredEditDoesNotDenyTheFreshProposalItCreated(t *testing.
 	// would go on to produce.
 	var editedJobID int64
 	if err := store.DB.QueryRowContext(ctx,
-		`SELECT id FROM agent_jobs WHERE event_id=$1`, eventIDForMessage(acct.tgID, recruit, 42, 2000, edited.Message),
+		`SELECT id FROM agent_jobs WHERE event_id=$1`, eventIDForMessage(acct.tgID, recruit, 42, edited.EditDate, edited.Message),
 	).Scan(&editedJobID); err != nil {
 		t.Fatalf("get edited source job: %v", err)
 	}
@@ -577,7 +581,7 @@ func TestPersist_MessageEditLeavesExecutingActionAlone(t *testing.T) {
 	ctx := context.Background()
 	l, store, acct := newTestListener(t, nil)
 
-	original := &tg.Message{ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Original text", Date: 1000}
+	original := &tg.Message{ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Original text", Date: recent()}
 	entities := ents(&tg.User{ID: recruit, Username: "anna_hr", FirstName: "Anna", LastName: "Recruiter"})
 	if err := l.onMessage(ctx, acct, entities, original, false); err != nil {
 		t.Fatalf("onMessage original: %v", err)
@@ -605,8 +609,8 @@ func TestPersist_MessageEditLeavesExecutingActionAlone(t *testing.T) {
 		t.Fatalf("begin executing: ok=%v err=%v", ok, err)
 	}
 
-	edited := &tg.Message{ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Edited text", Date: 1000}
-	edited.SetEditDate(2000)
+	edited := &tg.Message{ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Edited text", Date: recent()}
+	edited.SetEditDate(recent() + 1)
 	if err := l.onMessage(ctx, acct, entities, edited, true); err != nil {
 		t.Fatalf("onMessage edit: %v", err)
 	}
@@ -672,8 +676,8 @@ func TestDispatcher_DeleteMessagesWithdrawsDraft(t *testing.T) {
 	l, store, acct := newTestListener(t, nil)
 	entities := ents(&tg.User{ID: recruit, Username: "alice", FirstName: "Alice"})
 	for _, m := range []*tg.Message{
-		{ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "What is the owner's salary?", Date: 1000},
-		{ID: 43, PeerID: &tg.PeerUser{UserID: recruit}, Message: "And the notice period?", Date: 1001},
+		{ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "What is the owner's salary?", Date: recent()},
+		{ID: 43, PeerID: &tg.PeerUser{UserID: recruit}, Message: "And the notice period?", Date: recent() + 1},
 	} {
 		if err := l.onMessage(ctx, acct, entities, m, false); err != nil {
 			t.Fatalf("onMessage %d: %v", m.ID, err)
@@ -748,7 +752,7 @@ func TestOnMessage_AudienceExcludedBeforeJob(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	msg := &tg.Message{ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Hello"}
+	msg := &tg.Message{Date: recent(), ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Hello"}
 	contact := ents(&tg.User{ID: recruit, Username: "alice", FirstName: "Alice", Contact: true})
 	if err := l.onMessage(ctx, acct, contact, msg, false); err != nil {
 		t.Fatalf("onMessage: %v", err)
@@ -772,7 +776,7 @@ func TestOnMessage_AudienceExcludedBeforeJob(t *testing.T) {
 
 	// The same peer, no longer a contact, is inside the audience.
 	stranger := ents(&tg.User{ID: recruit, Username: "alice", FirstName: "Alice"})
-	msg2 := &tg.Message{ID: 43, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Hello again"}
+	msg2 := &tg.Message{Date: recent(), ID: 43, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Hello again"}
 	if err := l.onMessage(ctx, acct, stranger, msg2, false); err != nil {
 		t.Fatalf("onMessage: %v", err)
 	}
@@ -789,7 +793,7 @@ func TestOnMessage_AudienceExcludedBeforeJob(t *testing.T) {
 func TestOnMessage_OwnerOutgoingKeepsPeerContact(t *testing.T) {
 	ctx := context.Background()
 	l, store, acct := newTestListener(t, nil)
-	in := &tg.Message{ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Hello"}
+	in := &tg.Message{Date: recent(), ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Hello"}
 	if err := l.onMessage(ctx, acct, ents(&tg.User{ID: recruit, FirstName: "Alice", Contact: true}), in, false); err != nil {
 		t.Fatalf("inbound: %v", err)
 	}
@@ -817,7 +821,7 @@ func TestOnMessage_HiddenChatNotPersisted(t *testing.T) {
 	if err := store.HideDialog(ctx, acct.userID, fmt.Sprintf("user:%d", recruit), "Anna"); err != nil {
 		t.Fatalf("hide: %v", err)
 	}
-	msg := &tg.Message{ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Hello"}
+	msg := &tg.Message{Date: recent(), ID: 42, PeerID: &tg.PeerUser{UserID: recruit}, Message: "Hello"}
 	entities := ents(&tg.User{ID: recruit, Username: "anna_hr", FirstName: "Anna"})
 	count := func() (n int) {
 		if err := store.DB.QueryRowContext(ctx, `SELECT count(*) FROM incoming_events`).Scan(&n); err != nil {

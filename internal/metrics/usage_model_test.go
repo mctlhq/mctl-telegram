@@ -3,6 +3,8 @@ package metrics
 import (
 	"fmt"
 	"testing"
+
+	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
 // The model label is bounded: a worker that reports a new model string on
@@ -42,5 +44,38 @@ func TestUsageModel_Bounded(t *testing.T) {
 	var nilReg *Registry
 	if got := nilReg.UsageModel("x", true); got != "other" {
 		t.Fatalf("nil registry = %q, want other", got)
+	}
+}
+
+// PA settlement reports and the managed-runtime counters have separate slots:
+// neither can push the other's models into "other", and each stays bounded.
+// Mutation: label the PA settled tokens with UsageModel.
+func TestUsageModel_PASettledHasItsOwnSlots(t *testing.T) {
+	r := New()
+	n := int64(1)
+	for i := 0; i < 1000; i++ {
+		r.ObservePASettled("floor", 0, "complete", fmt.Sprintf("pa-%d", i), &n, nil)
+	}
+	if got := r.UsageModel("managed-model", true); got != "managed-model" {
+		t.Errorf("managed model after a PA flood = %q, want itself", got)
+	}
+	if got := r.paSettledModel("pa-0"); got != "pa-0" {
+		t.Errorf("first PA model = %q, want itself", got)
+	}
+	if got := r.paSettledModel("pa-999"); got != "other" {
+		t.Errorf("PA model past the bound = %q, want other", got)
+	}
+	if got := testutil.CollectAndCount(r.pa.settledTokens); got != MaxUsageModelLabels+1 {
+		t.Errorf("settled token series = %d, want %d", got, MaxUsageModelLabels+1)
+	}
+	full := New()
+	for i := 0; i < MaxUsageModelLabels; i++ {
+		full.UsageModel(fmt.Sprintf("model-%d", i), true)
+	}
+	if got := full.paSettledModel("pa-model"); got != "pa-model" {
+		t.Errorf("PA model after the managed slots filled = %q, want itself", got)
+	}
+	if got := full.paSettledModel(""); got != "unknown" {
+		t.Errorf("empty PA model = %q, want unknown", got)
 	}
 }

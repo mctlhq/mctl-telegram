@@ -76,10 +76,10 @@ func TestChat_NonStreamBodyHasNoStreamOptions(t *testing.T) {
 }
 
 func TestChatStream_FailureModes(t *testing.T) {
-	c := streamServer(t, 429, "echoed secret", nil)
+	c := streamServer(t, 429, "rate limited", nil)
 	_, err := c.chatStream(context.Background(), nil, nil, nil)
 	var pe *ProviderError
-	if !errors.As(err, &pe) || pe.Status != 429 || strings.Contains(err.Error(), "secret") {
+	if !errors.As(err, &pe) || pe.Status != 429 || !strings.Contains(err.Error(), "rate limited") {
 		t.Fatalf("err %v", err)
 	}
 	c = streamServer(t, 200, `data: {"choices":[{"delta":{"content":"half"}}]}`+"\n\n", nil)

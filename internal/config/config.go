@@ -44,6 +44,9 @@ const (
 // MinHumanInputPollInterval is the floor for HUMAN_INPUT_POLL_INTERVAL.
 const MinHumanInputPollInterval = 10 * time.Second
 
+// TelegramWorkspaceReadOnly is the isolated MCP Apps registration profile.
+const TelegramWorkspaceReadOnly = "telegram-workspace-read-only"
+
 type Config struct {
 	Addr          string
 	PublicBaseURL string
@@ -428,6 +431,11 @@ type Config struct {
 	// it, with no redeploy of this repository required beyond the env change.
 	// Set via MCP_APPS_ENABLED.
 	AppsEnabled bool
+	// AppsWorkspaceOnly publishes only the read-only Apps, Workspace and the
+	// admin sign-in audience report, when Apps are enabled.
+	AppsWorkspaceOnly bool // MCP_APPS_WORKSPACE_ONLY
+	// AppsPilot exposes Workspace to existing OAuth accounts in CanaryTelegramIDs.
+	AppsPilot bool // MCP_APPS_PILOT
 	// BroadcastContentEnabled lets the content tools return broadcast
 	// channel posts, with the channel's official sponsored messages attached
 	// (Telegram API terms §3.3). On by default. Turning it off restores the
@@ -534,6 +542,11 @@ type Config struct {
 	// once; 0 means none may become managed. Set via
 	// MANAGED_RUNTIME_MAX_ACCOUNTS.
 	ManagedRuntimeMaxAccounts int
+	// ManagedPoolNames and PAPoolNames are the pool token names each claim
+	// route accepts: MANAGED_POOL_NAMES and PA_POOL_NAMES. The lists never
+	// share a name (#1644).
+	ManagedPoolNames []string
+	PAPoolNames      []string
 	// ManagedMaxInflightPerAccount is parsed only in this slice. Set via
 	// MANAGED_MAX_INFLIGHT_PER_ACCOUNT.
 	ManagedMaxInflightPerAccount int
@@ -572,6 +585,13 @@ type Config struct {
 	// and with it off no PA route is registered, no PA bot token is read and
 	// nothing PA-related starts. Set via PA_ENABLED.
 	PAEnabled bool
+	// PATracingEnabled lets new PA jobs be sampled for spans
+	// (PA_TRACING_ENABLED). Default false; the correlation context, metrics
+	// and logs do not depend on it. Read only when PAEnabled.
+	PATracingEnabled bool
+	// PATraceSampleRatio is the share of jobs sampled when tracing is
+	// enabled (PA_TRACE_SAMPLE_RATIO), in [0,1]. Default 1.
+	PATraceSampleRatio float64
 	// PABotToken is the dedicated PA Bot API token (PA_BOT_TOKEN). It has no
 	// default, is read only when PAEnabled is true, and must belong to a
 	// different bot than TELEGRAM_LOGIN_BOT_TOKEN: the PA bot is its own
@@ -601,7 +621,7 @@ type Config struct {
 	// default, because a limit that silently reverted is not a limit.
 	//   PA_RATE_MESSAGES per PA_RATE_WINDOW per principal (20 per 1h; the
 	//   window counts consent prompts and commands too);
-	//   PA_MAX_CONTEXT_TOKENS (32000);
+	//   PA_MAX_CONTEXT_TOKENS (64000);
 	//   PA_BUDGET_USD_JOB / _DAY / _MONTH (0.25 / 2 / 20), the per-run
 	//   reservation and the per-principal caps. The platform-wide daily cap
 	//   is MANAGED_BUDGET_USD_GLOBAL_DAY, shared with the managed runtime;
@@ -690,7 +710,33 @@ func loadPA(c *Config) error {
 	if err := loadPAAllowlist(c); err != nil {
 		return err
 	}
+	if err := loadPATracing(c); err != nil {
+		return err
+	}
 	return loadPALimits(c)
+}
+
+// loadPATracing reads PA_TRACING_ENABLED (default false) and
+// PA_TRACE_SAMPLE_RATIO (default 1, within [0,1]). An unusable value is
+// refused rather than defaulted.
+func loadPATracing(c *Config) error {
+	c.PATracingEnabled = false
+	if v := os.Getenv("PA_TRACING_ENABLED"); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return errors.New("PA_TRACING_ENABLED must be true or false")
+		}
+		c.PATracingEnabled = b
+	}
+	c.PATraceSampleRatio = 1
+	if v := os.Getenv("PA_TRACE_SAMPLE_RATIO"); v != "" {
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil || math.IsNaN(f) || f < 0 || f > 1 {
+			return errors.New("PA_TRACE_SAMPLE_RATIO must be a number between 0 and 1")
+		}
+		c.PATraceSampleRatio = f
+	}
+	return nil
 }
 
 func loadPALimits(c *Config) error {
@@ -776,6 +822,8 @@ func Load() (*Config, error) {
 		AgentEnabled:                    envBool("AGENT_ENABLED", false),
 		AgentKillSwitch:                 envBool("AGENT_KILL_SWITCH", false),
 		AppsEnabled:                     envBool("MCP_APPS_ENABLED", false),
+		AppsWorkspaceOnly:               envBool("MCP_APPS_WORKSPACE_ONLY", false),
+		AppsPilot:                       envBool("MCP_APPS_PILOT", false),
 		BroadcastContentEnabled:         broadcastContentFromEnv(),
 		EventsValkeyURL:                 os.Getenv("EVENTS_VALKEY_URL"),
 		EventsValkeyPassword:            os.Getenv("EVENTS_VALKEY_PASSWORD"),
@@ -865,6 +913,9 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("CANARY_TELEGRAM_IDS: %w", err)
 	}
 	c.CanaryTelegramIDs = canaryIDs
+	if c.AppsPilot && (c.AppsEnabled || !c.AuthRequired || c.AuthMode != "local-jwt" || len(canaryIDs) == 0) {
+		return nil, fmt.Errorf("MCP_APPS_PILOT requires MCP_APPS_ENABLED=false, authenticated local-jwt and CANARY_TELEGRAM_IDS")
+	}
 	if err := loadK8sSA(c); err != nil {
 		return nil, err
 	}
@@ -999,8 +1050,20 @@ func Load() (*Config, error) {
 		}
 		c.OAUTHCIMDAllowedHosts = hosts
 	}
-	if c.ToolFilter != "all" && c.ToolFilter != "read-only" {
-		return nil, fmt.Errorf("MCP_TOOL_FILTER must be \"all\" or \"read-only\", got %q", c.ToolFilter)
+	switch c.ToolFilter {
+	case "all", "read-only":
+	case TelegramWorkspaceReadOnly:
+		if !c.AppsEnabled || c.AllowSend || !c.AuthRequired || !strings.EqualFold(c.AuthMode, "local-jwt") {
+			return nil, errors.New("telegram-workspace-read-only requires MCP_APPS_ENABLED=true, ALLOW_SEND=false, AUTH_REQUIRED=true and AUTH_MODE=local-jwt")
+		}
+		if !c.OAUTHJWTSecretDedicated || !c.OAUTHJWTAudReq || c.OAUTHJWTAudience == "" || c.K8sSASubject != "" {
+			return nil, errors.New("telegram-workspace-read-only requires a dedicated OAuth signing key and mandatory audience, with Kubernetes ServiceAccount authentication disabled")
+		}
+		if c.PAEnabled || c.ManagedRuntimeEnabled || c.DemoReviewerEnabled {
+			return nil, errors.New("telegram-workspace-read-only requires PA, managed runtime and reviewer login disabled")
+		}
+	default:
+		return nil, fmt.Errorf("MCP_TOOL_FILTER must be \"all\", \"read-only\" or %q, got %q", TelegramWorkspaceReadOnly, c.ToolFilter)
 	}
 	// MCPPath must be an absolute path below the origin. A root value would
 	// shadow the landing page and the root MCP alias: cmd/server/main.go
@@ -1107,6 +1170,10 @@ func Load() (*Config, error) {
 	c.SessionTTLExemptTGIDs = parseInt64CSV(os.Getenv("SESSION_TTL_EXEMPT_TG_IDS"))
 	c.TGLoginClients = parseInt64CSV(os.Getenv("TG_LOGIN_CLIENTS"))
 	c.TGLoginLookupAdmins = parseInt64CSV(os.Getenv("TG_LOGIN_LOOKUP_ADMINS"))
+	if c.ToolFilter == TelegramWorkspaceReadOnly && (c.AutoApproveClients || len(c.TGLoginClients) != 1 ||
+		c.TGLoginClients[0] <= 0 || len(c.TGLoginAdmins) != 0 || len(c.TGLoginLookupAdmins) != 0) {
+		return nil, errors.New("telegram-workspace-read-only requires exactly one isolated TG_LOGIN_CLIENTS identity, with auto-approval and admin tiers disabled")
+	}
 	c.BroadcastOperators = parseInt64CSV(os.Getenv("BROADCAST_OPERATORS"))
 	c.TelegramOIDCSigningAlgs = parseStringCSV(os.Getenv("TELEGRAM_OIDC_SIGNING_ALGS"))
 
@@ -1129,6 +1196,9 @@ func Load() (*Config, error) {
 		c.EncryptionKey = decoded
 	}
 	if err := validatePAWiring(c); err != nil {
+		return nil, err
+	}
+	if err := loadPoolNames(c); err != nil {
 		return nil, err
 	}
 	if err := validateManagedRuntimeKey(c); err != nil {

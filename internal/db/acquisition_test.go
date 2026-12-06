@@ -155,11 +155,14 @@ func testAcquisitionLabelsAndReport(t *testing.T, s *Store) {
 			t.Fatal(err)
 		}
 	}
-	now := time.Now().UTC()
+	// Noon of the previous UTC day: the report counts distinct UTC days, so
+	// calls meant to share a day must not straddle midnight whenever the test
+	// happens to run.
+	now := time.Now().UTC().Truncate(24 * time.Hour).Add(-12 * time.Hour)
 	// Backdate the synthetic registrations so every intended successful
 	// call is after signup. Bob's two calls on the same day then exercise
 	// UTC-day deduplication rather than silently losing the earlier row.
-	for _, uid := range []int64{alice, bob} {
+	for _, uid := range []int64{alice, bob, carol} {
 		if _, err := s.DB.Exec(`UPDATE users SET created_at=$1 WHERE id=$2`, now.Add(-72*time.Hour), uid); err != nil {
 			t.Fatal(err)
 		}

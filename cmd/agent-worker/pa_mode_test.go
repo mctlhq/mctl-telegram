@@ -40,6 +40,7 @@ func TestRun_PAModeFailsClosedPerSetting(t *testing.T) {
 		{"MODEL_INPUT_USD_PER_MTOK", "0", "MODEL_INPUT_USD_PER_MTOK"},
 		{"MODEL_OUTPUT_USD_PER_MTOK", "0", "MODEL_OUTPUT_USD_PER_MTOK"},
 		{"AGENT_OPENAI_MAX_OUTPUT_TOKENS", "", "AGENT_OPENAI_MAX_OUTPUT_TOKENS"},
+		{"AGENT_OPENAI_EXTRA_BODY", `{"model":"other"}`, "AGENT_OPENAI_EXTRA_BODY"},
 		{"AGENT_WORKER_CONCURRENCY", "0", "AGENT_WORKER_CONCURRENCY"},
 	} {
 		t.Run(tc.key+"="+tc.val, func(t *testing.T) {
@@ -65,7 +66,7 @@ func TestRun_PAModeFailsClosedPerSetting(t *testing.T) {
 func TestPAWorkerFromEnv(t *testing.T) {
 	paEnv(t)
 	t.Setenv("AGENT_PA_BASE_URL", "https://example.org/")
-	w, err := paWorkerFromEnv("openai", "pool-token")
+	w, err := paWorkerFromEnv("openai", "pool-token", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +116,7 @@ func TestPAWorkerFromEnv_Streaming(t *testing.T) {
 			paEnv(t)
 			t.Setenv("AGENT_PA_BASE_URL", "https://example.org/")
 			t.Setenv("AGENT_PA_STREAMING", tc.val)
-			w, err := paWorkerFromEnv("openai", "pool-token")
+			w, err := paWorkerFromEnv("openai", "pool-token", nil)
 			if tc.bad {
 				if err == nil || !strings.Contains(err.Error(), "AGENT_PA_STREAMING") {
 					t.Fatalf("err = %v, want one naming AGENT_PA_STREAMING", err)
@@ -126,5 +127,41 @@ func TestPAWorkerFromEnv_Streaming(t *testing.T) {
 				t.Fatalf("streaming = %v, %v; want %v", w, err, tc.want)
 			}
 		})
+	}
+}
+
+// TestPAWorkerFromEnv_PricingTelemetry: MODEL_PRICE_SOURCE and
+// MODEL_PRICING_BASIS label the cost telemetry; unset keeps today's startup,
+// and an invalid value refuses to start.
+func TestPAWorkerFromEnv_PricingTelemetry(t *testing.T) {
+	paEnv(t)
+	t.Setenv("AGENT_PA_BASE_URL", "https://example.org/")
+	w, err := paWorkerFromEnv("openai", "pool-token", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.Prices.Source != "env" || w.Prices.Basis != "token" || w.ModelName != "m" {
+		t.Fatalf("defaults: %+v model %q", w.Prices, w.ModelName)
+	}
+	t.Setenv("MODEL_PRICE_SOURCE", "nebius-list-2026-11")
+	t.Setenv("MODEL_PRICING_BASIS", "Subscription")
+	w, err = paWorkerFromEnv("openai", "pool-token", nil)
+	if err != nil || w.Prices.Source != "nebius-list-2026-11" || w.Prices.Basis != "subscription" {
+		t.Fatalf("set: %+v, %v", w, err)
+	}
+	for _, tc := range []struct{ key, val string }{
+		{"MODEL_PRICE_SOURCE", "has space"},
+		{"MODEL_PRICE_SOURCE", strings.Repeat("a", 65)},
+		{"MODEL_PRICING_BASIS", "actual"},
+		{"MODEL_PRICING_BASIS", "free"},
+	} {
+		paEnv(t)
+		t.Setenv("AGENT_PA_BASE_URL", "https://example.org/")
+		t.Setenv("MODEL_PRICE_SOURCE", "")
+		t.Setenv("MODEL_PRICING_BASIS", "")
+		t.Setenv(tc.key, tc.val)
+		if _, err := paWorkerFromEnv("openai", "pool-token", nil); err == nil || !strings.Contains(err.Error(), tc.key) {
+			t.Errorf("%s=%q: err = %v", tc.key, tc.val, err)
+		}
 	}
 }

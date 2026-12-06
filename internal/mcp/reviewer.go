@@ -53,6 +53,9 @@ const (
 var reviewerWriteRules = map[string]reviewerWriteRule{
 	// Reads.
 	"list_dialogs":                    reviewerRead,
+	"telegram_dashboard":              reviewerRead,
+	"list_dashboard_templates":        reviewerRead,
+	"get_dashboard_template":          reviewerRead,
 	"list_folders":                    reviewerRead,
 	"list_topics":                     reviewerRead,
 	"get_unread_messages":             reviewerRead,
@@ -76,6 +79,9 @@ var reviewerWriteRules = map[string]reviewerWriteRule{
 	// caller's own state on this server. set_send_consent cannot widen the
 	// reviewer: the reviewer rules apply whatever send_enabled says.
 	"prepare_send_message":            reviewerNoTelegramWrite,
+	"prepare_dashboard_action":        reviewerNoTelegramWrite,
+	"save_dashboard_template":         reviewerNoTelegramWrite,
+	"delete_dashboard_template":       reviewerNoTelegramWrite,
 	"set_send_consent":                reviewerNoTelegramWrite,
 	"set_my_notification_preferences": reviewerNoTelegramWrite,
 
@@ -107,23 +113,24 @@ var reviewerWriteRules = map[string]reviewerWriteRule{
 	"delete_fork":    reviewerRefused,
 
 	// Device, operator and broadcast tools: none is part of a review.
-	"revoke_local_bridge_device": reviewerRefused,
-	"list_telegram_identities":   reviewerRefused,
-	"get_user_audit_log":         reviewerRefused,
-	"get_acquisition_report":     reviewerRefused,
-	"set_telegram_access":        reviewerRefused,
-	"set_pa_principal_disabled":  reviewerRefused,
-	"get_pa_principal_status":    reviewerRefused,
-	"set_account_send":           reviewerRefused,
-	"set_account_mode":           reviewerRefused,
-	"provision_local_account":    reviewerRefused,
-	"revoke_telegram_session":    reviewerRefused,
-	"revoke_worker_token":        reviewerRefused,
-	"mint_worker_token":          reviewerRefused,
-	"prepare_broadcast":          reviewerRefused,
-	"list_broadcasts":            reviewerRefused,
-	"get_broadcast":              reviewerRefused,
-	"cancel_broadcast":           reviewerRefused,
+	"revoke_local_bridge_device":  reviewerRefused,
+	"list_telegram_identities":    reviewerRefused,
+	"get_user_audit_log":          reviewerRefused,
+	"get_acquisition_report":      reviewerRefused,
+	"get_connect_audience_report": reviewerRefused,
+	"set_telegram_access":         reviewerRefused,
+	"set_pa_principal_disabled":   reviewerRefused,
+	"get_pa_principal_status":     reviewerRefused,
+	"set_account_send":            reviewerRefused,
+	"set_account_mode":            reviewerRefused,
+	"provision_local_account":     reviewerRefused,
+	"revoke_telegram_session":     reviewerRefused,
+	"revoke_worker_token":         reviewerRefused,
+	"mint_worker_token":           reviewerRefused,
+	"prepare_broadcast":           reviewerRefused,
+	"list_broadcasts":             reviewerRefused,
+	"get_broadcast":               reviewerRefused,
+	"cancel_broadcast":            reviewerRefused,
 }
 
 // reasonReviewerWriteRefused is the write gate's reason when it refuses the

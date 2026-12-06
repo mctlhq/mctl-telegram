@@ -366,6 +366,38 @@ to the Communication Agent: see
 [`docs/reports/mcp-apps-spike.md`](reports/mcp-apps-spike.md) for the
 flag-gated MCP Apps prototype's own technical report.)
 
+**Old updates after switching on or after an outage.** Telegram delivers
+everything past the listener's stored watermark. An incoming message or a
+Saved Messages command sent before the listener was last switched on
+(`agent_profiles.listener_enabled_at`), or older than 24 hours, creates no
+job and runs no command. `/mctl pause`, `/mctl takeover` and `/mctl reject`
+still run when only the 24-hour limit applies, because they can only restrict
+the agent. A profile already listening when the column was added has no
+stamp until its listener is switched off and on; the 24-hour limit covers it.
+
+**New or existing chat.** When the audience setting excludes `new_chats` or
+`existing_chats`, a non-contact conversation first seen after the install is
+checked against Telegram's history before the install time
+(`conversations.prior_message_at`, `history_clear_before`). If the history
+cannot be read, the message is not answered, a Warn line `agent listener:
+chat history unknown` names the conversation id and the cause, and the
+peer's next message tries again. Conversations that predate this check read
+as unknown until their next incoming message: a draft or approval pending
+across the upgrade can be denied with `audience: chat history unknown`.
+
+**A chat that got no reply.** When a job ends with its draft denied, or fails
+for good (`failed`, `dead_letter`), the owner gets a Saved Messages notice
+naming the chat, the conversation id and, for a denial, the policy reason
+(`owner_notifications.kind=unanswered`). It carries no message or draft text
+and repeats for one chat at most once in 6 hours. It stays quiet when a reply
+is sent, approved or waiting for approval, when the job ended without a
+draft, when the conversation is not active or the account is paused or off,
+and for denials the owner caused (blocked sender, an audience exclusion,
+install change, kill switch) or that newer work replaces (edited or deleted
+source). Any audience reason other than an exclusion (`audience: ... are
+excluded`) does raise the notice: a class that could not be told
+(`... unknown`) or an install with no install time.
+
 ### Safe bootstrap and test-window procedure
 
 1. Start dark: server deployed by exact commit SHA with
@@ -426,7 +458,9 @@ New `agent_jobs` status label values: `coalesced` (member of a coalesced turn, t
 | profile `autopilot_paused` | `true` on bootstrap | Per-account pause on autonomous recruiter-facing replies. Does not stop owner-facing notifications (send_owner_summary, request_owner_approval, or the throttled pause alert described above) — issue #581. |
 | profile `mode` | `observe` | `observe` always requires owner approval; `guarded` is production-gated. |
 | worker `AGENT_API_TOKEN` | required | Tenant-scoped bearer capability. Current JWTs are stateless and cannot be revoked individually before expiry. |
-| `MANAGED_RUNTIME_ENABLED` | `false` | Managed runtime (ADR 0008). Mounts `POST /api/agent/pool-token` and accepts the claim-only `aud=agent-pool` credential on `POST /api/agent/v1/jobs/claim`. Off: the mint route is 404 and a pool token is 401; jobs of accounts on `runtime: managed` are not claimed by anyone (own workers never claim them), so they wait, or are routed to the operator after `AGENT_UNCLAIMED_ROUTE_AFTER` when operator routing is on, until the account is switched back to `runtime: own`. The server logs `managed runtime disabled: jobs of managed accounts are paused` with the account count at start. |
+| `MANAGED_RUNTIME_ENABLED` | `false` | Managed runtime (ADR 0008). Mounts `POST /api/agent/pool-token` and accepts the claim-only `aud=agent-pool` credential on `POST /api/agent/v1/jobs/claim`. Off: that route refuses a pool token with 401 and the mint route is 404 unless `PA_ENABLED` is on; jobs of accounts on `runtime: managed` are not claimed by anyone (own workers never claim them), so they wait, or are routed to the operator after `AGENT_UNCLAIMED_ROUTE_AFTER` when operator routing is on, until the account is switched back to `runtime: own`. The server logs `managed runtime disabled: jobs of managed accounts are paused` with the account count at start. |
+| `MANAGED_POOL_NAMES` | `agent-worker-managed,agent-worker-managed-preview` | Pool token names (comma separated) the managed claim route accepts. A set but empty value, an invalid name, or a name that is also in `PA_POOL_NAMES` refuses to start. |
+| `PA_POOL_NAMES` | `agent-worker-pa,agent-worker-pa-preview` | Pool token names the Personal Assistant claim route accepts. Same rules as `MANAGED_POOL_NAMES`. |
 | `MANAGED_RUNTIME_MAX_ACCOUNTS` | `1` | Most accounts that may be on `runtime: managed` at once (>= 0); further switches are refused with `managed_quota`. `MANAGED_RUNTIME_ENABLED=true` requires `AUTH_MODE=local-jwt` with the dedicated `OAUTH_JWT_SIGNING_KEY`; the server refuses to start otherwise (#1351). The pool and managed job tokens are signed and verified with that key only: `OAUTH_JWT_SECRET` (api.mctl.ai's shared secret in `shared-hmac`, the legacy fallback in `local-jwt`) is never accepted for them, because anyone holding it could mint a pool token and claim managed jobs. An `OAUTH_JWT_SIGNING_KEY` equal to `OAUTH_JWT_SECRET` is refused too. Deliberately, `AUTH_MODE=local-dev` (and `cmd/login`, which calls `config.Load`) also refuses to start with the managed runtime on, even with `OAUTH_JWT_SIGNING_KEY` set. |
 | `MANAGED_MAX_INFLIGHT_PER_ACCOUNT` | `1` | Processing jobs a managed account may have at once (>= 1). Enforced inside the claim transaction (a per-account advisory lock on Postgres), so concurrent pool workers cannot exceed it. |
 | `MANAGED_MAX_JOB_COST_USD` | `0.50` | Managed spend: the amount reserved against the budgets for every claimed managed job, and the `max_job_cost_usd` the claim envelope hands the worker (> 0, not above any cap below). ADR 0008 section 5. |
@@ -572,8 +606,14 @@ it can claim the jobs of every managed account. It can call
 and the worker uses that for everything else. Treat it like a signing key:
 it goes straight to Vault and is never pasted into a chat, a ticket or a log.
 
-**Mint.** With an `admin:users` bearer (`$ADMIN_BEARER`), and with
-`MANAGED_RUNTIME_ENABLED` on (otherwise the route is 404):
+**Mint.** With an `admin:users` bearer (`$ADMIN_BEARER`). The route exists
+with `MANAGED_RUNTIME_ENABLED` on (together with `AGENT_ENABLED`), or with
+`PA_ENABLED` on for the Personal Assistant worker; otherwise it is 404. Both
+need the dedicated `OAUTH_JWT_SIGNING_KEY`. The pool name scopes the
+credential to one claim route: the managed route answers only the names in
+`MANAGED_POOL_NAMES`, the PA route only those in `PA_POOL_NAMES`, and a token
+with any other name gets 401 there (the Warn line of the refusal names the
+pool). Keep one token per worker so that each can be revoked alone.
 
 ```sh
 resp=$(curl -fsS -X POST "$TG_BASE/api/agent/pool-token" \
@@ -590,7 +630,9 @@ echoed. Each step runs only if the previous one succeeded, so a failed mint
 (404 with the flag off, 401, a body without `pool_token`) never reaches
 `vault kv put`: during a rotation the working token in Vault is left as it
 was. `pool_name` must match `^[a-z0-9][a-z0-9-]{0,62}$`, and the TTL is
-clamped to the agent-token TTL bounds. The ExternalSecret
+clamped to the agent-token TTL bounds. Mint accepts any valid name; a claim
+route answers only the names on its list, so use one that is on it. The
+ExternalSecret
 `labs-agent-worker-managed-preview-api` maps the Vault property `token` to
 `AGENT_API_TOKEN` of the pool worker.
 
@@ -736,8 +778,9 @@ disappear and no credential outlives the worker:
 3. Revoke the pool token with `revoke_worker_token` by `jti`.
 4. Set `MANAGED_RUNTIME_ENABLED: "false"` on `mctl-telegram-preview`.
 
-With the flag off, the mint route is 404, a pool token is 401, and jobs of
-accounts still on `managed` wait. At the next start the server logs
+With the flag off, a pool token is 401 on the managed claim route, the mint
+route is 404 unless `PA_ENABLED` is on, and jobs of accounts still on
+`managed` wait. At the next start the server logs
 `managed runtime disabled: jobs of managed accounts are paused`.
 
 ### Managed runtime preview soak (A6)
@@ -1245,9 +1288,12 @@ mctl_agent_managed_accounts
 
 ### Symptom
 
-- Alert `MctlAgentManagedPoolWorkerDown` fires when
-  `max(mctl_agent_managed_accounts) > 0` and the `up` series of
-  `labs-agent-worker-managed-preview-base-service` is absent for 10 minutes.
+- Alert `MctlAgentManagedPoolWorkerDown` covers preview. It fires when the
+  preview server reports managed accounts and no `up` series of
+  `labs-agent-worker-managed-preview-base-service` has been positive for 10
+  minutes.
+- Alert `MctlAgentManagedProdWorkerDown` covers production
+  (`labs-agent-worker-managed-base-service`) and also links here.
 - Managed accounts exist but nothing is claiming their jobs; jobs wait.
 
 ### Likely causes
@@ -1262,8 +1308,12 @@ mctl_agent_managed_accounts
 ### Diagnostic queries
 
 ```promql
-max(mctl_agent_managed_accounts)
+# preview
+max(mctl_agent_managed_accounts{namespace="labs", service="labs-mctl-telegram-preview-base-service"})
 up{namespace="labs", service="labs-agent-worker-managed-preview-base-service"}
+# production
+max(mctl_agent_managed_accounts{namespace="labs", service="labs-mctl-telegram-base-service"})
+up{namespace="labs", service="labs-agent-worker-managed-base-service"}
 ```
 
 Check the Argo CD Application, the pod state and the worker log for the
@@ -1278,7 +1328,8 @@ refusal reason. Check the ExternalSecrets for `SecretSynced`.
 
 ### Escalation
 
-- **Warning**: investigate within 1 business day.
+- **Preview (warning)**: investigate within 1 business day.
+- **Production (critical)**: investigate at once; recruiters are not answered.
 
 <a id="mctlagentmanagedaccountmonthcaphit"></a>
 ## MctlAgentManagedAccountMonthCapHit — managed account monthly budget exhausted
@@ -1809,9 +1860,11 @@ ChatGPT got a token and then posted to `/` instead of `/mcp`.
   only separates loopback clients. Rows and series from before this split carry
   `other` for all of these, so compare only `claude` and `chatgpt` across it.
   No client id or user id is ever a label.
-- `outcome="ok"`: a successful call within 5 minutes of the grant.
-- `outcome="none_within_window"`: none within 5 minutes. A call that
-  comes later does not change it.
+- `outcome="ok"`: a successful call within 1 hour of the grant.
+- `outcome="none_within_window"`: none within 1 hour. A call that
+  comes later does not change it. The window was 5 minutes before
+  mctl-telegram#1657: a working client need not call right after it
+  connects, so a short window reported healthy connects.
 - `outcome="unknown"`: the process could not observe the answer, and
   `reason` says why. `insert_error` means the grant's row could not be
   written. `restart` means it was granted before the current process
@@ -1819,26 +1872,35 @@ ChatGPT got a token and then posted to `/` instead of `/mcp`.
   `close_error` means a close failed while the row's window was open.
   `unknown` is never folded into `none_within_window`.
 
-Each grant is a row in `connect_first_call`, so the correlation survives a
+The unit counted is a connection attempt. A re-authorization by the same
+user and client while their earlier grant is still open joins it and adds
+nothing to the counter. The window stays anchored at the first grant, so a
+client that re-authorizes in a loop is still judged once an hour; a call that
+comes more than an hour after that first grant does not close it, however
+recent the last re-authorization was. A grant is never joined to a row from
+before the current process started.
+
+Each attempt is a row in `connect_first_call`, so the correlation survives a
 restart. The first successful call closes it with
 `UPDATE ... WHERE outcome IS NULL RETURNING`, so a concurrent call or a retry
 cannot count twice. A reconciler inside the server runs every minute. It
 classifies rows whose window ended more than a minute ago (the grace for a
 close still in flight) and deletes classified rows after 7 days. The counter
-is incremented once per row, when its outcome is decided. Rows left open
-while the pod was down are classified on the next start, as
-`unknown/restart`. Self-connect (`/telegram/connect`) is not recorded: it is
-the browser's own sign-in, not a connector.
+is incremented once per row, when its outcome is decided. A row left open
+across a restart can still be closed by a call inside its window; otherwise
+it is classified `unknown/restart` once that window has ended. Self-connect
+(`/telegram/connect`) is not recorded: it is the browser's own sign-in, not a
+connector.
 
 `mctl_connect_first_call_errors_total{op}` (`insert`, `close`, `classify`,
 `sweep`) counts store errors. A non-zero `classify` rate means outcomes are
 waiting, not lost: open rows stay open until a pass succeeds.
 
 ```promql
-# Share of grants with no successful call within 5 minutes, per client
-sum by (client) (increase(mctl_connect_first_call_total{outcome="none_within_window"}[1h]))
+# Share of grants with no successful call within 1 hour, per client
+sum by (client) (increase(mctl_connect_first_call_total{outcome="none_within_window"}[6h]))
 /
-sum by (client) (increase(mctl_connect_first_call_total{outcome=~"ok|none_within_window"}[1h]))
+sum by (client) (increase(mctl_connect_first_call_total{outcome=~"ok|none_within_window"}[6h]))
 ```
 
 Unknown outcomes stay out of both sides of that ratio. Watch them separately:
@@ -1848,7 +1910,7 @@ healthy. To find the grants behind a spike, read the table, not the logs:
 ```sql
 SELECT client, outcome, reason, granted_at, classified_at
 FROM connect_first_call
-WHERE granted_at > now() - interval '1 hour'
+WHERE granted_at > now() - interval '6 hours'
 ORDER BY granted_at DESC;
 ```
 
@@ -2374,7 +2436,10 @@ client faults and the JSON-RPC rejections that never resolve a handler.
 `status` is `ok`, `error`, `caller_error` or `no_session`, and only the first
 two enter the SLI) counts only records staged by a handler's own
 `Server.audit` call, and of those not the ones Telegram refused as the
-caller's mistake, which are `caller_error`, nor calls by a user with no
+caller's mistake, which are `caller_error` (as are a peer missing from a
+successfully read dialog list of the 200 most recent chats, a message id that is missing or belongs to
+another chat, and a `file_url` its own server answers with a 4xx), nor calls
+by a user with no
 connected account, which are `no_session`. Records
 synthesized by `flushRecordedCall` — every Rule 1 appended error record, every
 Rule 2 record (a failure that never reached `Server.audit`) and every Rule 3
@@ -4150,6 +4215,12 @@ mctl-gitops vm-rules is part of enabling the PA (#1318).
   15s. On shutdown the server stops serving first and then waits, at most
   20s, for deliveries already started; one still running is abandoned and
   its row becomes `unknown`, never resent.
+- **Fragment format and rollback (#1664).** New conversation fragments are
+  sealed in format v2, which also binds `pa_fragments.after_seq`. v1 rows
+  written before the upgrade stay readable. A release older than this change
+  cannot open v2 rows: after a rollback, a job whose conversation holds one is
+  cancelled as unreadable until that conversation expires
+  (`PA_CONVERSATION_TTL`, at most 24h).
 - **Consent prompt and command answers (#1348).** The conversation's own
   answers -- the consent prompt with its "I agree" button, and the answers
   to `/new`, `/forget`, `/consent`, a pressed button and a refused message
@@ -4281,10 +4352,13 @@ mctl-gitops vm-rules is part of enabling the PA (#1318).
   job id, turns, tool calls and the same durations in milliseconds; it
   carries no principal and no text. `tool` is absent for a run that called
   no tool. The timing is kept in the replica's memory, so a run whose
-  requests reached more than one replica, or that ended without a reply, is
-  not reported at all: a missing sample means "not observed", never "fast".
-  The time between the reply and the message appearing in the chat (the
-  outbox send) is not part of any phase.
+  requests reached more than one replica is not given phase samples: a
+  missing sample means "not observed", never "fast". A run that ended
+  without a reply is observed in `mctl_pa_run_unanswered_seconds{outcome}`,
+  and every terminal run is counted once in
+  `mctl_pa_run_observations_total{completeness,reason}`. The `delivery`
+  phase is the time from the reply being queued to its terminal send
+  outcome. See [PA telemetry inventory](#pa-telemetry-inventory).
   `queue` and `total` start at the job's creation, so a job claimed again
   after a released or expired attempt counts the earlier attempts as wait.
 
@@ -4375,6 +4449,42 @@ not be read; nothing was sent and the rows stay due. `button_expired` and
 and "Reused update id" in the outbox section above. Inspect rows by principal with `Store.PAOutboxRows`;
 rows carry no message text.
 
+## MctlPAWorkerDown — production PA worker down (issue #1539)
+
+### Symptom
+
+- Fewer than 10 of the about 20 expected successful scrapes of
+  `labs-agent-worker-pa-base-service` in the last 10 minutes, for 5 more
+  minutes. Messages to the production bot wait or go unanswered.
+- The alert does not fire for a worker that serves `/metrics` but cannot
+  claim or finish jobs: if the bot is silent without this alert, read the
+  worker log for `pa worker: claim failed` and `pa worker: job finished`.
+
+### Likely causes
+
+- `replicaCount: 0` in `services/labs/agent-worker-pa/values.yaml`
+  (mctl-gitops), for example after a rollback. Silence the alert then.
+- A crash loop: the pool token is expired or revoked (the worker stops when
+  its credential is refused), an env value is refused at startup, or one of
+  the three ExternalSecrets is not synced.
+- The scrape itself is gone: `VMServiceScrape` `mctl-telegram-pa-worker`.
+
+### Diagnostic queries
+
+```promql
+up{namespace="labs", service="labs-agent-worker-pa-base-service"}
+sum(sum_over_time(up{namespace="labs", service="labs-agent-worker-pa-base-service"}[10m]))
+```
+
+### Remediation
+
+- Check the pod state, restart count and last termination reason, then the
+  log of the previous container.
+- Pool token: mint a new one (`POST /api/agent/pool-token`, pool_name
+  `agent-worker-pa`), write it to its Vault path without printing it, wait for
+  the ExternalSecret to sync and restart the pod, because the token is read
+  from the environment at start. Revoke the old token's jti.
+
 ## Personal Assistant: who may use it, and disabling one principal (issue #1318)
 
 Both controls exist only while `PA_ENABLED=true`, and both are checked at
@@ -4418,6 +4528,44 @@ most 60s per connection and authority revision. A pinned tool whose
 descriptor changed or disappeared is denied (`tool_changed`); a tool the pin
 does not know is denied (`not_pinned`) and is not drift. Everything here is
 inert unless `PA_ENABLED` and `PA_EXTERNAL_TOOLS_ENABLED` are both on.
+
+The card emitter asks the server for the tool, uncached, when a write is
+decided, and the write executor once more before it sends an approved or
+lowered write. A call that either listing refuses is
+counted in `mctl_pa_write_listing_refusals_total{server,reason}`: the
+listing could not be read or used (`server_unavailable`, `listing_stale`,
+`internal`), or the tool in it is not the one the pin and the card name
+(`not_pinned`, `no_write_path`, `unknown_server`, `tool_changed`). The same
+refusal is in `mctl_pa_dispatch_total{status="refused"}` under the same
+reason when the executor refused it, where it cannot be told from a refusal
+that asked no listing. `MctlPAWriteListingRefused` reads the counter. It stays
+at 0 while `PA_WRITES_ENABLED` is off.
+
+<a id="mctlpawritelistingrefused"></a>
+### MctlPAWriteListingRefused
+
+A write was refused because of the server's fresh `tools/list`
+(`mctl_pa_write_listing_refusals_total{server,reason}` grew). Nothing was
+sent, and the principal was told.
+
+1. `server_unavailable` or `listing_stale`: check the server and its last
+   release, and `mctl_pa_pin_listing_failures_total`.
+2. `tool_changed` or `not_pinned`: follow `MctlPAPinDrift`.
+3. `no_write_path`, `unknown_server` or `internal`: a wiring defect. Switch
+   writes off (`PA_WRITES_ENABLED=false`) and read the server log.
+
+<a id="mctlpaauditeventsstuck"></a>
+### MctlPAAuditEventsStuck
+
+The minute sweep that appends queued audit events (a permission granted or
+revoked, an approval cancelled) to the per-user audit chain keeps failing.
+`mctl_pa_audit_events_queued` is the queue after the last pass; it is absent
+while the queue cannot be counted.
+
+1. `queue_unreadable`: check the database.
+2. `append_failed`: the log line `pa audit event not appended` names the queue
+   id, the tries and the error. The event stays queued; fix the cause and the
+   next pass appends it. Do not delete the row.
 
 <a id="mctlpapindrift"></a>
 ### MctlPAPinDrift
@@ -4552,3 +4700,159 @@ make is refused), and step 2 sorts it out.
    wrong with the server.
 3. If every connection is refused, treat it like an outage of the server and
    check the token exchange configuration before anything else.
+
+<a id="pa-telemetry-inventory"></a>
+## PA telemetry inventory
+
+Every Personal Assistant (PA) series and log line, so a change to one is made
+knowingly. Correlation, metrics and logs do not depend on an OpenTelemetry
+SDK: they are on whenever `PA_ENABLED` is. The only new per-job state is the
+`pa_jobs.trace_context` column (a server-generated W3C traceparent, empty for
+jobs queued before it existed). Inbound `traceparent`, `tracestate` and
+`baggage` headers are ignored everywhere in the PA.
+
+Server series (`internal/metrics/pa.go`):
+
+| Series | Labels | Notes |
+|---|---|---|
+| `mctl_pa_run_phase_seconds` | `phase` = queue, model, tool, run, total, delivery | Existing semantics kept. `delivery` is new: the reply outbox row's creation to its terminal send outcome. |
+| `mctl_pa_run_unanswered_seconds` | `outcome` = failed, cancelled, lease_expired | New. Claim-to-end of a run that ended without a reply, only when this replica saw the claim. It also includes a claim this request committed and then released terminally before the token was handed out (a conversation read that cannot open, a tool set the pin does not know, a signer outage at the claim-failure cap): that run is observed from the claim time it holds, as complete/none, or partial/unknown_created_at when the creation time is unknown, never partial/timer_missing, and it has no `queue` sample because the claim never reached a worker. A release that puts the job back in the queue records nothing. |
+| `mctl_pa_run_observations_total` | `completeness`, `reason` | New. One count per terminal run, from the process whose conditional terminal update affected the row. Pairs: complete/none, partial/timer_missing, partial/unknown_created_at, missing/no_trace_context. |
+| `mctl_pa_trace_spans_dropped_total` | none | Spans not confirmed exported: queue overflow, a span ended after shutdown, a batch whose export failed or timed out, or spans still held when shutdown's deadline passed. A timed-out batch may still have reached the Collector, so this is an upper bound on loss. Always 0 while tracing is disabled. Present on the server and the worker `/metrics`. |
+| `mctl_pa_job_failures_total` | `reason` | Untouched. |
+| `mctl_pa_updates_total` | `outcome` | Untouched. |
+| `mctl_pa_outbox_total` | `outcome` | Untouched. |
+| `mctl_pa_callback_answers_total` | `outcome` | Untouched. |
+| `mctl_pa_webhook_*` | (see the webhook monitor section) | Untouched. |
+| `mctl_pa_run_settled_usd_total`, `mctl_pa_run_settled_usd`, `mctl_pa_run_usage_reports_total`, `mctl_pa_run_tokens_total` | (usage telemetry, #1446) | Owned by #1446 and untouched by tracing: tracing on or off changes none of them. |
+
+Worker series (the worker's own `/metrics`):
+
+| Series | Labels | Notes |
+|---|---|---|
+| `mctl_pa_worker_model_attempts_total`, `mctl_pa_worker_tokens_total`, `mctl_pa_worker_estimated_cost_usd_total`, `mctl_pa_worker_run_usage_total` | (usage telemetry, #1446) | Owned by #1446 and untouched by tracing. |
+| `mctl_pa_worker_stage_seconds` | `stage` = model_call, tool_call, reply_post; `result` = ok, error, timeout, cancelled, denied, approval_pending | New. `model_call` is the model call alone and differs from the server's `model` phase. A scrape gap loses samples: the per-run totals in the worker log are the durable record, and the histogram is a lower bound. |
+
+The shared `mctl_agent_*` series (the communication-agent and managed
+runtime) are not PA series and are untouched.
+
+Log lines (ids and durations only; no message text, principal, chat or
+prompt):
+
+- `pa run timing` (server, replied runs): `job_id`, `trace_id` (when the job
+  has a parsable context), turns, tool calls and the millisecond totals.
+- `pa run failed` (server, every counted failure): `reason`, `job_id`,
+  `trace_id`.
+- `pa run dropped` (server, a run cancelled because its conversation closed
+  or its principal stopped): `job_id`, `trace_id` when this replica claimed
+  it.
+- `pa worker: job finished` (worker): `job_id`, `attempt`, `outcome`,
+  `trace_id` (from the claim's `trace_parent`), and `model_ms`,
+  `model_calls`, `tool_ms`, `tool_calls` for the stages that happened.
+
+A stage that did not happen (no tool call, no delivery yet, an unknown
+creation time, a boundary held by another replica or lost on restart) leaves
+no sample and no field. It is never recorded as zero.
+
+To follow one run, find its `job_id` in the server log and read `trace_id`
+from the same run's lines; the worker log line of the same attempt carries
+the same `trace_id`.
+
+## Query one PA run
+
+This section follows one Personal Assistant run from a log line to its spans
+and its latency. Every id below is a synthetic placeholder.
+
+Tracing is off by default and this change does not enable it. Spans exist only
+when `PA_TRACING_ENABLED=true` and `OTEL_EXPORTER_OTLP_ENDPOINT` is set (and
+`OTEL_SDK_DISABLED` is not `true`). Without them, the logs and metrics above
+still carry `trace_id`, and nothing here opens a connection.
+
+1. Loki: find the run by its job id and read its trace id.
+
+   ```
+   {app="mctl-telegram"} | json | job_id="1234"
+   ```
+
+   The `pa run timing` or `pa run failed` line carries `trace_id`, for example
+   `0af7651916cd43dd8448eb211c80319c`. The worker line `pa worker: job
+   finished` for the same attempt carries the same `trace_id`.
+
+2. Tempo: open the trace by that id. One sampled run is one trace:
+
+   ```
+   pa.job (root, created to terminal)
+     pa.update         the webhook delivery that queued the run
+     pa.queue          created (or retry) to claim
+     pa.attempt        claim to reply, release or failure
+       pa.turn, pa.tool.dispatch (pa.mcp.call), pa.reply
+       pa.worker.model_call, pa.worker.tool_call, pa.worker.reply_post
+     pa.delivery       reply outbox row to its terminal send outcome
+   ```
+
+   Spans carry ids, closed result labels and attempt numbers only: no message
+   text, principal, chat, token, tool arguments or results, model name, token
+   counts or cost, and no error text. Model, token and cost data stay in the
+   usage series above.
+
+3. PromQL: latency by phase and by worker stage (p50, p95, p99).
+
+   ```
+   histogram_quantile(0.95, sum by (le, phase) (rate(mctl_pa_run_phase_seconds_bucket[5m])))
+   histogram_quantile(0.95, sum by (le, stage) (rate(mctl_pa_worker_stage_seconds_bucket[5m])))
+   ```
+
+   Use 0.5 and 0.99 for p50 and p99. Coverage of the phase series is
+   `sum by (completeness, reason) (rate(mctl_pa_run_observations_total[5m]))`.
+
+Sampling. The ratio `PA_TRACE_SAMPLE_RATIO` (default 1) is applied once, when
+the job is queued, and stored in the flag of the job's trace context. The
+worker's spans follow the flag of the claim's `trace_parent`. Changing the
+ratio affects only new jobs. A job with flag `00`, or queued before the column
+existed, records no span at all.
+
+Absent and partial observations. A stage that did not happen has no span and no
+sample. A `partial` observation (`timer_missing`, `unknown_created_at`) means
+the process that ended the run did not see the claim (a restart or another
+replica) or the creation time is unknown: its `pa.attempt` span has
+`mctl.pa.observation=partial` and starts at its end, and no duration is
+invented. `missing/no_trace_context` is a job with no stored context. The
+`pa.job` span is written once, by the process whose conditional terminal update
+affected the row.
+
+Drops. `rate(mctl_pa_trace_spans_dropped_total[5m])` is the exporter health. A
+slow, unreachable or refusing Collector makes the bounded in-memory queue drop
+spans, and every span is counted exactly once, as exported or as dropped.
+"Dropped" means not confirmed exported: a batch whose export timed out is
+counted although the Collector may have received it, so the counter is an
+upper bound on loss, never an undercount. Export has a 2 s timeout and no
+retry, and no claim, turn, tool, reply or delivery path waits on it: a
+Collector outage never changes a run, only its spans. The one read a span adds
+on a delivery path (the stored context behind `pa.delivery`) is bounded at
+250 ms and skipped on error. Shutdown flushes for at most 2 s; what is left
+then is counted as dropped and never sent.
+
+Destination. Spans go only to the in-cluster Collector:
+`OTEL_EXPORTER_OTLP_ENDPOINT` must be an `http`/`https` URL whose host is a
+`*.svc` or `*.svc.cluster.local` name or loopback, with no user info, query or
+fragment; anything else leaves tracing off and logs `pa tracing disabled:
+setup failed reason=endpoint`. `OTEL_EXPORTER_OTLP_HEADERS`,
+`OTEL_EXPORTER_OTLP_TRACES_HEADERS` and `HTTP(S)_PROXY` are not used by the
+PA exporter, and it follows no redirect (a 3xx answer counts the batch as
+dropped). The short form `otel-collector.monitoring:4318` is not accepted:
+use the full `*.svc.cluster.local` name, as the chart does. Each exported span carries only `service.name` (fixed per
+process: `mctl-telegram` or `agent-worker-pa`; `OTEL_SERVICE_NAME` does not
+change it), `service.namespace` when `OTEL_RESOURCE_ATTRIBUTES` sets a valid
+namespace name, and `mctl.pa.*` attributes; any other resource or span
+attribute is removed before export.
+
+Kill switch. Set `PA_TRACING_ENABLED=false` (or `otel.enabled: false` in
+gitops) and roll out. The provider becomes a no-op; correlation, the metrics and
+the logs stay on. No code change or migration is involved.
+
+Enablement preconditions. Tracing must not be enabled in any environment until
+the retention, RBAC, access isolation and deletion or expiry of the
+`job_id` -> `trace_id` -> Loki and Tempo path have been confirmed for the
+target tenant and recorded here. They are not recorded yet, so tracing stays
+off. Enabling it for the preview is a separate, separately approved gitops
+change.

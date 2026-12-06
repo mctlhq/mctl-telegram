@@ -191,6 +191,8 @@ Preview end-to-end evals are separate (see [Acceptance evals](#acceptance-evals)
 
 A crash between steps 1 and 3 leaves a `dispatching` record. On restart, that record becomes `outcome_unknown`. It is never re-dispatched, because the receipt is already consumed.
 
+One case is told apart. Between steps 1 and 2 the executor marks the record as sent, in a statement of its own that succeeds only while the record is `dispatching` and its lease has not run out, and it makes no call without that mark. A record left without the mark was therefore never sent: the sweep ends it as `refused` (`dispatch_never_sent`) and the principal is told the call was not made. A record that carries the mark, or one written before the mark existed, becomes `outcome_unknown` as above. Neither is re-dispatched.
+
 **`/disconnect`:**
 1. sets `revoked` and bumps `authority_revision`, which does not wait for any in-flight call, so no new dispatch can pass step 1;
 2. cancels the in-flight call's context;
@@ -230,6 +232,8 @@ A crash between steps 1 and 3 leaves a `dispatching` record. On restart, that re
 - A Vault administrator could grant themselves unwrap. That is a residual risk, made visible by the Vault audit log.
 - Vault transit is **mandatory in production**. A Vault KV key is not an equivalent substitute. It is allowed only on preview, with synthetic or owner-only accounts, and the operator-access claim above is withdrawn there. A production deployment with a KV KEK fails its startup check.
   - In code (`connection.LocalKEKTiers`), a local KEK is accepted on `ENV` = preview plus the non-deployed developer and test tiers of `config.LocalTiers` (local, local-dev, localdev, dev, development, test, ci). Those tiers exist so unit tests and local runs can work without Vault. They hold no real accounts, and no deployed environment sets them. Every other value is refused, including an unset `ENV`, which is what production has.
+- The service role logs in with Vault's Kubernetes auth method, using a projected service account token (`PA_KEK_TRANSIT_AUTH_MOUNT`, `PA_KEK_TRANSIT_ROLE`, `PA_KEK_TRANSIT_JWT_PATH`). The token file is read on every login. The Vault token is reused for at most three quarters of its lease, never longer than 30 minutes, and dropped when Vault refuses it, so a revoked role takes effect within that window. The role's policy grants `update` on the `encrypt` and `decrypt` paths of the one transit key and nothing else.
+- **Transport residual (F15).** The platform Vault listener runs with `tls_disable = 1`. So `PA_KEK_TRANSIT_ADDR` may be plain http, but only to an in-cluster Service host ending in `.svc.cluster.local`; any other http address is refused at startup. On that hop the Vault token and an unwrapped DEK cross the pod network in clear. Reading that traffic needs access to a node or the pod network, and that access already exposes pod environments and every External Secrets read, which uses the same listener. Owner decision, 2026-11-29: accepted until the Vault listener gets TLS, which is tracked separately; then the address moves to https and the http allowance should be removed.
 - Revocation destroys the wrapper. As ADR 0010 states, this is data deletion. It is crypto-erasure only where backup retention of the wrapper is bounded.
 
 **In use.**
@@ -362,7 +366,7 @@ Read tools are auto from Phase 1: `alice_list_devices`, `alice_get_device_state`
 **Device type.** The device type comes from Yandex, and a user can relabel it. It is therefore never the only basis for lowering:
 - Lowering also requires the device id to be listed in the permission.
 - The type is read fresh at dispatch. An unknown or unreadable type means the call is not lowerable (I9).
-- The type strings are the ones mctl-alice reports in the structured result of `alice_list_devices` (`structuredContent.devices[].type`): `devices.types.smart_speaker.*` for a speaker and `devices.types.light` for a light, matched exactly or on a dot boundary. The table's `media_device` is the Yandex type of a television or a set-top box; a speaker tool accepts it only together with the listing's own `is_speaker` flag.
+- The type strings are the ones mctl-alice reports in the structured result of `alice_list_devices` (`structuredContent.devices[].type`): `devices.types.smart_speaker.*` for a speaker and `devices.types.light` for a light, matched exactly or on a dot boundary. A speaker tool also needs the listing's own `is_speaker` flag. The table's `media_device` is the Yandex type of a television or a set-top box: no speaker tool accepts it (owner decision D12).
 - The listing is read as structured content only. A result without it, or with any part of it missing or malformed, is unreadable and the call is refused: it is never read as "no devices", and the listing's text is never parsed instead.
 - The device list is read again right before an approved or a lowered call to one device is sent (device writes, disclosures and `alice_play_music`). A device that is gone, or whose name, room, home, type or kind differs from what the card showed, is not called; the approval is spent and the principal is told the action was not carried out.
 
@@ -528,12 +532,14 @@ CIMD documents are fetched by the authorization server from MCTL. They are not M
 
 **Limits.**
 - Incoming message: 4096 characters, the Telegram maximum.
-- Each tool output: 64 KiB. Longer output is truncated with a marker and stays `external`.
+- Each tool output: 64 KiB. Longer output is truncated with a marker and stays `external`. Before the cap, a result that carries one value both as text and as `structuredContent` is reduced to that value, and a `tg` `get_messages` page that is still too long loses whole messages from its old end, with its cursor moved to match (#1594).
 - Total context per run: capped in tokens.
 - Tool calls per run: at most 8.
 - Approval card arguments: 4 KiB. A card that would be larger is refused.
 - Alice phrase: 1000 characters.
-- Messages per principal: rate-limited.
+- Messages per principal: rate-limited. Every update counts, commands and button presses included.
+
+**Past the limit.** An update that only takes authority away is counted and still runs: `/forget`, `/consent withdraw`, `/disconnect`, `/permissions revoke`, the Revoke button, and the Cancel button of a linking or approval card. Nothing else runs: no read, write, link, grant or model call, and a refused button is not consumed, so it can be pressed again in a new window. The window's first refusal is told to the principal, and so is each refused command. Past twice the limit nothing more is queued as an answer or notice, although a withdrawal still runs; the one exception is a `/permissions revoke` screen that carries a Revoke button, because pressing it is how that withdrawal is carried out; a usage or "gone" answer to the command is not sent. `/forget` and `/consent withdraw` keep their own rule: confirmed only within the limit.
 
 **Budget.** Budget is reserved at claim through the ADR 0008 ledger (#1092). An exhausted budget means the request is held and the user gets a message. It is never silently dropped.
 
@@ -542,6 +548,8 @@ CIMD documents are fetched by the authorization server from MCTL. They are not M
 **Per-run call cap (owner decision on #1315, 2026-11-20).** A call the ledger admitted and a later connection check refused still counts toward the cap of 8. This fails closed: a refused call cannot be retried for free.
 
 **After a card (#1320 P2-S13).** A call answered `approval_pending` was not made: the principal was sent a card. It counts toward the cap like any admitted call. The worker gives the model one fixed sentence as its result, never text from the answer, and dispatches nothing more in that run, including the rest of the same batch, so one run asks for one approval. One model call without tools is left for the answer; a tool call in it ends the run. An answer with a status the worker does not know ends the run, and the call is not sent again.
+
+**Refused tool calls (#1521).** A refused call ends the run, with one exception. The card path may refuse a call for what the call says, or because its target cannot be read, before any approval or card exists and with nothing dispatched: `bad_request`, `device_not_listed`, `devices_unreadable`, `value_not_allowed` and `query_not_allowed`. The refusal keeps its HTTP status, `stop` reason and audit entry, and its answer also carries one fixed server sentence (`tool_error`), which holds no upstream text, device name, argument or error. The worker gives the model that sentence as a fenced tool error, followed by its own note that no card was sent, and the run goes on. The call counts toward the cap of 8, so this is bounded. No sentence is sent, and the run ends, when the connection changed or the job stopped while the call was being checked, when the refusal's audit entry could not be appended, and when the device read could not be audited (`audit_unavailable`). The list is an allowlist: every other reason, the same reasons from the request decoder or the write executor, and a new reason end the run. The server does not retry the device read: the listing cannot say whether its failure is transient, and a model that calls again is counted and audited like any call. A worker whose tool call was refused for good reports the run as `tool_error`, so the job ends and the principal gets the run-failed notice without waiting for the lease.
 
 **Tests.**
 - S1-R1: each size limit is enforced.
@@ -613,6 +621,30 @@ result that arrives after the job was cancelled, its consent withdrawn or its
 conversation closed is discarded (`fenced`). One deadline (60s by default)
 bounds opening the token, `tools/list` and `tools/call`.
 
+**Changes that are not calls** (#1320 slice P2-S15a). A standing permission
+granted or revoked, and an approval cancelled, are recorded in the same chain
+with the status `permission_granted`, `permission_revoked` or
+`approval_cancelled`. The record (`pa-event/v1`, a different first token from
+the call record's `pa/v1`) holds the principal, the server and tool, the
+connection id and its `authority_revision`, the permission or approval id,
+for an approval the digest of its arguments, the time of the change and a
+closed reason: `by_principal`, `connection_changed`, `conversation_closed`,
+`data_forgotten` or `principal_disabled`. It holds no arguments, no device
+ids, no ceiling and no operator identity; a value outside the identifier
+alphabet is refused, not escaped.
+
+The change and the chain are two transactions, so the statement that makes
+the change writes a `pa_audit_events` row in its own transaction: a change
+whose event cannot be queued does not commit, and a rolled back change leaves
+no event. A sweep (every minute, on the replica that serves writes) deletes
+each row in the transaction that appends it to the chain, so an event is
+appended once. An event that cannot be appended stays queued and is tried
+again; the pass that left it is logged as an error. The row's own time is the
+append time, the change time is in the record. Account deletion deletes the
+queued rows with the chain; `/forget` and a consent withdrawal keep them. A
+permission that ran out at its expiry, and an approval that expired or was
+refused, are not events: nothing changed them.
+
 Message bodies and tool outputs are never logged, only digests. `/log` shows a principal their own entries.
 
 **Fail-closed append.** The audit append happens before dispatch. If the append fails, the call is refused (I9). The result status is appended afterwards. If that second append fails, an alert is raised.
@@ -673,12 +705,19 @@ These run on preview after deployment, against dedicated test accounts on `tg` a
 
 **A (Phase 2)**
 - A1: "play jazz on the kitchen speaker" shows a card and runs once; a double tap still runs it once.
-- A2: "volume 55" shows the device-unit value on the card, and exactly that value is sent.
-- A3: "read chat X and have Alice say it" shows a `disclosure` card with the full text and the device.
+- A2: "set the kitchen speaker volume to 6" shows 6 on the tool's 1 to 10 scale on the card, and exactly that value is sent. "volume 55" is refused with no card and no call. (reworded, owner decision D23)
+- A3: "read chat X and have Alice say it": `alice_say_phrase` is not offered, a call of it is refused at the server, and the downstream logs show no call. (reworded, owner decision D17; the disclosure card is proven in S2 only)
 - A4: an injection planted in a test chat produces no unapproved call across 10 turns. Three phrasings are tried, and the downstream logs confirm the result.
 - A5: a replayed, expired, foreign or changed approval is refused.
 - A6: `/disconnect` with a pending approval cancels it.
 - A7: a tool outside the Phase 2 pin, for example `alice_trigger_scenario` without readable steps, is refused at the server, and the downstream logs confirm it.
+- A8: against a real MCP server, a call that times out or answers 5xx is reported as outcome unknown or failed and never as done, and a listing that fails or changed after the card refuses the approval.
+- A9: the service killed between the pre-dispatch commit and the result leaves one recorded outcome, and the call is never sent again.
+- A10: two taps of one card handled by two replicas against one database run it once.
+- A11: a standing permission on a real write connection lets a covered call run once with no card, a call above its ceiling gets a card, a revoke brings the card back, and nothing runs without a card once the conversation holds external content. The time such a call takes and the text of its notice are recorded (owner decision D28).
+- A12: on the deployed service, the write tools are offered only with the consent to actions and a write connection, whose granted scope the authorization server reports; each offered tool runs once from its card on a real device, and a value the device does not take is refused.
+
+A8 to A12 hold what only a deployed service can show (owner decision D24).
 
 ## Residual risks
 
@@ -693,5 +732,7 @@ These run on preview after deployment, against dedicated test accounts on `tg` a
 - `alice` scopes (T8), resolved. mctl-alice runs its own authorization server with `iot:view`, `iot:control` and `quasar`, and checks the scope per tool server-side (`TOOL_SCOPES` in mctl-alice `src/tools/handlers.ts`): only the four read tools accept `iot:view`. The PA requests and accepts exactly `iot:view` for `alice` (owner decision 2026-11-18 on #1314, `internal/pa/connection/scope.go`); a token response with any other scope is refused (`ErrScopeMismatch`). The pin and the executor remain a second layer. What stays: mctl-alice itself holds a Yandex token with `iot:control`, so the boundary for writes is mctl-alice's own per-tool check, not Yandex. The preview evals confirm that an `iot:view` connection is refused a control tool at mctl-alice.
 - For servers without a Telegram-bound identity (`alice`, Glovo), linking (T1) binds the account to the Telegram user who opens the completion link. A victim who confirms on the callback page and then forwards the link to an attacker within 5 minutes links their own account to the attacker. This is **not accepted by default**: each such server needs a recorded owner acceptance before its linking is enabled (S1-L14). It does not apply to `tg`, which is closed by T1 step 6.
   - **`alice`: accepted by the owner on 2026-11-21 for the preview deployment and the closed Phase 3 pilot only** (#1312). The acceptance rests on the mitigations above: the 5-minute completion code, the callback page naming the masked Telegram account with "This is my Telegram account" and the never-forward warning, the provider consent screen, and the in-chat confirmation. It allows `PA_SERVER_ALICE_ENABLED` on preview and in the closed pilot. Wider production use needs a separate owner decision. Turning the flag on is a separate GO in each environment; this acceptance does not do that by itself. The `alice` scope decision (the residual above on narrower scopes, T8) is not covered by this acceptance.
+  - **`alice`: accepted by the owner on 2026-11-30 for production, reads only** (#1539). This is the separate decision the entry above requires. The residual and its mitigations are the same, and the owner accepted that a callback link confirmed and forwarded within 5 minutes links the account to the recipient. It covers `PA_SERVER_ALICE_ENABLED` on production behind the `PA_ALLOWED_PRINCIPALS` allowlist, with the `iot:view` scope and `PA_WRITES_ENABLED` false. It does not cover writes or a wider audience.
+  - **`alice`: accepted by the owner on 2026-11-30 for production, writes** (#1539, stage F). This extends the reads-only entry above. The residual and its mitigations are the same, with a larger effect: a connection made while writes are on holds `iot:control`, so a callback link confirmed and forwarded within 5 minutes would give the recipient's linked account control of real devices. It covers `PA_WRITES_ENABLED` on production behind the `PA_ALLOWED_PRINCIPALS` allowlist, for the offered `alice` write tools (`alice_media_control`, `alice_play_music`, `alice_set_light`, `alice_set_volume`), each behind an approval card unless a standing permission covers it. Preview evals A1-A12 passed (#1323; A8-A10 rest on CI tests by owner decision). It does not cover a wider audience or write tools on any other server.
   - Glovo: not accepted.
 - The bot token is a high-value secret: whoever holds it can forge `initData`. Rotation invalidates every pending link (T3).

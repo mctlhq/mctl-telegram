@@ -100,7 +100,8 @@ func TestPAWebhookGauges_Problems(t *testing.T) {
 func TestPACounters_PreCreated(t *testing.T) {
 	f := paFamilies(t, New())
 	if f["mctl_pa_outbox_total"] != len(PAOutboxOutcomes) || f["mctl_pa_updates_total"] != len(PAUpdateOutcomes) ||
-		f["mctl_pa_callback_answers_total"] != len(PACallbackAnswerOutcomes) {
+		f["mctl_pa_callback_answers_total"] != len(PACallbackAnswerOutcomes) ||
+		f["mctl_pa_job_failures_total"] != len(PAFailureReasons) {
 		t.Fatalf("families %v", f)
 	}
 }
@@ -140,6 +141,37 @@ func TestPARunPhase_ClosedLabelSet(t *testing.T) {
 	r := New()
 	r.ObservePARunPhase("model", 3*time.Second)
 	r.ObservePARunPhase("nonsense", time.Second)
+	if n := testutil.CollectAndCount(r.pa.phases); n != 1 {
+		t.Fatalf("phase series = %d, want 1", n)
+	}
+}
+
+// TestPARunObservation_ClosedLabelSets: the unanswered, observation and
+// worker-stage families are pre-registered where bounded, and a value
+// outside a closed set creates no series.
+func TestPARunObservation_ClosedLabelSets(t *testing.T) {
+	r := New()
+	if n := testutil.CollectAndCount(r.pa.observed); n != len(PARunObservations) {
+		t.Fatalf("observation series = %d, want %d", n, len(PARunObservations))
+	}
+	r.CountPARunObservation("complete", "none")
+	r.CountPARunObservation("complete", "timer_missing") // not a valid pair
+	r.CountPARunObservation("bogus", "none")
+	if n := testutil.CollectAndCount(r.pa.observed); n != len(PARunObservations) {
+		t.Fatalf("observation series after bad pairs = %d, want %d", n, len(PARunObservations))
+	}
+	r.ObservePARunUnanswered("failed", time.Second)
+	r.ObservePARunUnanswered("nonsense", time.Second)
+	if n := testutil.CollectAndCount(r.pa.unanswered); n != 1 {
+		t.Fatalf("unanswered series = %d, want 1", n)
+	}
+	r.ObservePAWorkerStage("model_call", "ok", time.Second)
+	r.ObservePAWorkerStage("model_call", "nonsense", time.Second)
+	r.ObservePAWorkerStage("nonsense", "ok", time.Second)
+	if n := testutil.CollectAndCount(r.pa.workerStage); n != 1 {
+		t.Fatalf("worker stage series = %d, want 1", n)
+	}
+	r.ObservePARunPhase("delivery", time.Second)
 	if n := testutil.CollectAndCount(r.pa.phases); n != 1 {
 		t.Fatalf("phase series = %d, want 1", n)
 	}

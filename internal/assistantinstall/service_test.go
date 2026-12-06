@@ -45,10 +45,15 @@ func newTestService(t *testing.T) (*Service, int64) {
 
 func hrInstall(t *testing.T, mode string) json.RawMessage {
 	t.Helper()
+	return hrInstallOf(t, "0.1.0", mode)
+}
+
+func hrInstallOf(t *testing.T, version, mode string) json.RawMessage {
+	t.Helper()
 	raw, err := json.Marshal(map[string]any{
 		"apiVersion": "assistants.mctl.ai/v1alpha1", "kind": "AssistantInstall",
 		"spec": map[string]any{
-			"assistant": map[string]any{"name": "hr-recruiter", "version": "0.1.0"},
+			"assistant": map[string]any{"name": "hr-recruiter", "version": version},
 			"mode":      mode,
 			"values":    map[string]any{"name": "Alice", "role": "Engineer"},
 		},
@@ -108,5 +113,42 @@ func TestCurrent_FreshAccountReportsTheStartingRevision(t *testing.T) {
 	}
 	if _, err := svc.Apply(ctx, uid, hrInstall(t, "observe"), CommitOptions{ExpectedRevision: &rev, SelfService: true}); err != nil {
 		t.Fatalf("install at the reported revision: %v", err)
+	}
+}
+
+// hr-recruiter@0.1.2 has visibility admin: a self-service install of it is
+// unknown to an ordinary caller and offered to one that holds admin:users.
+func TestSelfService_AdminVisibilityNeedsTheAdminCatalog(t *testing.T) {
+	svc, uid := newTestService(t)
+	ctx := context.Background()
+	var ie *Error
+	_, err := svc.Apply(ctx, uid, hrInstallOf(t, "0.1.2", "observe"), CommitOptions{SelfService: true})
+	if !errors.As(err, &ie) || ie.Kind != KindNotFound {
+		t.Fatalf("ordinary self-service install of an admin-visibility version: err = %v, want not found", err)
+	}
+	if _, err := svc.Apply(ctx, uid, hrInstallOf(t, "0.1.2", "observe"), CommitOptions{SelfService: true, AdminCatalog: true}); err != nil {
+		t.Fatalf("admin self-service install: %v", err)
+	}
+}
+
+// PatchWithConsentAs forwards admin to the catalog check: a patch that
+// switches to an admin-visibility version is unknown without it.
+func TestPatchWithConsentAs_AdminOffersAdminVisibility(t *testing.T) {
+	svc, uid := newTestService(t)
+	ctx := context.Background()
+	if _, err := svc.Apply(ctx, uid, hrInstall(t, "observe"), CommitOptions{SelfService: true}); err != nil {
+		t.Fatal(err)
+	}
+	cur, err := svc.Current(ctx, uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	patch := json.RawMessage(`{"assistant":{"name":"hr-recruiter","version":"0.1.2"}}`)
+	var ie *Error
+	if _, err := svc.PatchWithConsentAs(ctx, uid, patch, cur.InstallRevision, "", false); !errors.As(err, &ie) || ie.Kind != KindNotFound {
+		t.Fatalf("patch without admin: err = %v, want not found", err)
+	}
+	if _, err := svc.PatchWithConsentAs(ctx, uid, patch, cur.InstallRevision, "", true); err != nil {
+		t.Fatalf("patch with admin: %v", err)
 	}
 }

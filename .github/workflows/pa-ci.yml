@@ -1,0 +1,67 @@
+name: pa-ci
+
+# Path-filtered checks for the pa-server image (cmd/pa-server, Dockerfile.pa-server).
+# The Personal Assistant's Go tests are not here: they run as the `test-pa` shard
+# of the required `test` check in build.yml, on every PR. A path filter cannot
+# stand in for them, because the PA packages import about sixty of the module's
+# packages, so a change outside the PA paths can break them. This workflow is
+# additive and NOT a required check: it only builds the image and runs its
+# smoke checks when something that goes into it changed.
+#
+# A path filter can only hide a run, never fail one, so it is safe to be
+# narrow here: a PR that touches none of these paths simply gets no pa-ci run.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "internal/pa/**"
+      - "internal/paserver/**"
+      - "cmd/pa-server/**"
+      - "internal/agentworker/**"
+      - "internal/db/pa_*.go"
+      - "docs/agent-runtime/**"
+      - "docs/pa_*.go"
+      - "Dockerfile.pa-server"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/pa-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pa-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pa-server-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile.pa-server
+          push: false
+          load: true
+          tags: pa-server:ci
+          cache-from: type=gha,scope=pa-server
+          cache-to: type=gha,mode=max,scope=pa-server
+      - name: Image runs as non-root
+        run: |
+          user="$(docker image inspect pa-server:ci --format '{{.Config.User}}')"
+          echo "image user: ${user}"
+          case "${user}" in ""|0|0:*|root|root:*) echo "image must not run as root"; exit 1 ;; esac
+      # cmd/pa-server refuses to start without PA_ENABLED=true. Proves the
+      # image's entrypoint is the PA binary and that the guard is wired.
+      - name: Refuses to start without PA_ENABLED
+        run: |
+          set +e
+          out="$(docker run --rm -e PA_ENABLED=false pa-server:ci 2>&1)"
+          rc=$?
+          set -e
+          echo "${out}"
+          if [ "${rc}" -eq 0 ]; then echo "pa-server started without PA_ENABLED"; exit 1; fi
+          echo "${out}" | grep -q "PA_ENABLED is not true"

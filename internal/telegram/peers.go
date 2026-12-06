@@ -107,9 +107,29 @@ func isNumeric(s string) bool {
 
 // ResolvePeerCached resolves a peer using the provided PeerCache to avoid
 // repeated ContactsResolveUsername calls for the same (userID, peerSpec) pair.
-// When cache is nil or userID is 0, it falls through to ResolvePeer directly.
+// When cache is nil or userID is 0 nothing is cached.
 // The resolved InputPeerClass is stored in the cache on success.
+//
+// A numeric user or channel spec carries no access_hash, so on a cache miss it
+// is looked up in the account's recent dialog list (issue #1536). A peer that
+// is not in that list is returned with a zero hash, which Telegram refuses; a
+// list that could not be read is an error, never "not in the list".
 func ResolvePeerCached(ctx context.Context, c *telegram.Client, peerSpec string, cache *PeerCache, userID int64) (tg.InputPeerClass, error) {
+	resolve := func(ctx context.Context) (tg.InputPeerClass, error) {
+		return ResolvePeer(ctx, c, peerSpec)
+	}
+	var api *tg.Client
+	if c != nil {
+		api = c.API()
+	}
+	return resolvePeerCachedWith(ctx, api, resolve, peerSpec, cache, userID)
+}
+
+// resolvePeerCachedWith is ResolvePeerCached over an explicit API client and
+// direct resolver, so tests can run it without a live MTProto client. A nil
+// api means no dialog lookup: get_messages passes it, having just scanned the
+// list itself, so an unknown id does not cost another getDialogs (issue #995).
+func resolvePeerCachedWith(ctx context.Context, api *tg.Client, resolve func(context.Context) (tg.InputPeerClass, error), peerSpec string, cache *PeerCache, userID int64) (tg.InputPeerClass, error) {
 	if cache != nil && userID != 0 {
 		if peer, ok := cache.Get(userID, peerSpec); ok {
 			// A cached resolution is checked like a fresh one: the dialog
@@ -120,14 +140,71 @@ func ResolvePeerCached(ctx context.Context, c *telegram.Client, peerSpec string,
 			return peer, nil
 		}
 	}
-	peer, err := ResolvePeer(ctx, c, peerSpec)
+	peer, err := resolve(ctx)
 	if err != nil {
 		return nil, err
+	}
+	// resolve has already refused a hidden peer, so no dialog list is read
+	// for one.
+	if lacksAccessHash(peer) {
+		if api == nil {
+			return peer, nil
+		}
+		found, err := peerFromDialogs(ctx, api, peer, cache, userID)
+		if err != nil {
+			return nil, fmt.Errorf("look up access hash: %w", err)
+		}
+		if found == nil {
+			// Not cached: the dialog may appear before the entry expires.
+			return peer, nil
+		}
+		peer = found
 	}
 	if cache != nil && userID != 0 {
 		cache.Set(userID, peerSpec, peer)
 	}
 	return peer, nil
+}
+
+// lacksAccessHash reports whether peer is a user or channel that Telegram
+// would refuse for want of an access_hash. Basic groups need none.
+func lacksAccessHash(peer tg.InputPeerClass) bool {
+	switch p := peer.(type) {
+	case *tg.InputPeerUser:
+		return p.AccessHash == 0
+	case *tg.InputPeerChannel:
+		return p.AccessHash == 0
+	}
+	return false
+}
+
+// peerFromDialogs returns the hash-bearing form of peer from the account's
+// recent dialog list, or nil when the list does not hold one. A miss in a
+// cached snapshot gets one live re-fetch, so a dialog opened since the
+// snapshot is still found. Min entities are skipped: their hash does not work
+// for messages.* requests (see seedPeerCache).
+func peerFromDialogs(ctx context.Context, api *tg.Client, peer tg.InputPeerClass, cache *PeerCache, userID int64) (tg.InputPeerClass, error) {
+	for fresh := false; ; fresh = true {
+		res, cached, err := cache.recentDialogs(ctx, api, userID, fresh)
+		if err != nil {
+			return nil, err
+		}
+		users, chats, _ := decodeDialogsResult(res)
+		seedPeerCache(cache, userID, users, chats)
+		switch p := peer.(type) {
+		case *tg.InputPeerUser:
+			if u := users[p.UserID]; u != nil && !u.Min && u.AccessHash != 0 {
+				return &tg.InputPeerUser{UserID: u.ID, AccessHash: u.AccessHash}, nil
+			}
+		case *tg.InputPeerChannel:
+			if ch, ok := chats[p.ChannelID].(*tg.Channel); ok && !ch.Min && ch.AccessHash != 0 {
+				return &tg.InputPeerChannel{ChannelID: ch.ID, AccessHash: ch.AccessHash}, nil
+			}
+		}
+		if !cached {
+			return nil, nil
+		}
+	}
 }
 
 // PeerLimitKey returns a canonical key for the recipient a peer spec names,

@@ -329,6 +329,8 @@ type ActionResult struct {
 	Reasons      []string `json:"reasons,omitempty"`
 	Status       string   `json:"status,omitempty"`
 	ApprovalCode string   `json:"approval_code,omitempty"`
+	// Next is the server's instruction on what the job may still do (#1646).
+	Next string `json:"next,omitempty"`
 }
 
 // ProposeReply calls POST /actions/propose_reply. Deliberately no peer

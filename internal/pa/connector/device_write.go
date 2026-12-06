@@ -54,6 +54,7 @@ import (
 
 	"github.com/mctlhq/mctl-telegram/internal/pa/catalog"
 	"github.com/mctlhq/mctl-telegram/internal/pa/output/safetext"
+	"github.com/mctlhq/mctl-telegram/internal/pa/permissions"
 )
 
 // ReasonValueNotAllowed: a value of a device write is not one the pin
@@ -250,6 +251,13 @@ func (c *Cards) readDevices(ctx context.Context, req CardRequest, light bool) ([
 		AuthorityRevision: req.AuthorityRevision, Server: req.Server, Token: req.Token,
 	}
 	unreadable := &refusal{ReasonDevicesUnreadable, http.StatusServiceUnavailable}
+	// As in listedSpeaker: an audit failure is not an unreadable list.
+	failed := func(err error) *refusal {
+		if errors.Is(err, ErrAuditUnavailable) {
+			return &refusal{ReasonAuditUnavailable, http.StatusServiceUnavailable}
+		}
+		return unreadable
+	}
 	var out []detailSpeaker
 	if light {
 		reader := c.cfg.Lights[req.Server]
@@ -261,7 +269,7 @@ func (c *Cards) readDevices(ctx context.Context, req CardRequest, light bool) ([
 			return nil, &refusal{ReasonDeviceNotListed, http.StatusUnprocessableEntity}
 		}
 		if err != nil {
-			return nil, unreadable
+			return nil, failed(err)
 		}
 		for _, l := range lights {
 			out = append(out, detailSpeaker{ID: l.ID, Name: l.Name, Room: l.Room, Home: l.Home, Type: l.Type, Kind: detailKindLight})
@@ -276,7 +284,7 @@ func (c *Cards) readDevices(ctx context.Context, req CardRequest, light bool) ([
 			return nil, &refusal{ReasonDeviceNotListed, http.StatusUnprocessableEntity}
 		}
 		if err != nil {
-			return nil, unreadable
+			return nil, failed(err)
 		}
 		for _, s := range speakers {
 			out = append(out, detailSpeaker{ID: s.ID, Name: s.Name, Room: s.Room, Home: s.Home, Type: s.Type, Kind: detailKindSpeaker})
@@ -315,6 +323,9 @@ func (c *Cards) deviceWriteTarget(ctx context.Context, req CardRequest, call dev
 	if target == nil {
 		return w, nil, &refusal{ReasonDeviceNotListed, http.StatusUnprocessableEntity}
 	}
+	if !switchCallAllowed(call, target.Type) {
+		return w, nil, &refusal{ReasonValueNotAllowed, http.StatusUnprocessableEntity}
+	}
 	detail, err := json.Marshal(writeDetail{Device: target})
 	if err != nil {
 		return w, nil, &refusal{ReasonInternal, http.StatusInternalServerError}
@@ -343,8 +354,26 @@ func deviceWriteOf(tool string, pinned catalog.PinnedTool, args, detail []byte) 
 	if wd.Device.ID != call.device || wd.Device.Name == "" || wd.Device.Kind != detailKindOf(call.spec.light) {
 		return safetext.DeviceWrite{}, errors.New("pa card: device write detail does not match the arguments")
 	}
+	if !switchCallAllowed(call, wd.Device.Type) {
+		return safetext.DeviceWrite{}, errors.New("pa card: a switch takes on/off only")
+	}
 	return safetext.DeviceWrite{
 		Light: call.spec.light, Home: wd.Device.Home, Room: wd.Device.Room, Name: wd.Device.Name, ID: call.device,
 		Values: call.values,
 	}, nil
+}
+
+// switchCallAllowed reports whether call may go to a device of deviceType:
+// a switch takes the light card's "state" alone, because it has no
+// brightness, color or scene and the card must not show a value that is
+// not set. Any other device type is not limited here.
+func switchCallAllowed(call deviceWriteCall, deviceType string) bool {
+	if !permissions.TypeHasPrefix(deviceType, permissions.TypeSwitch) {
+		return true
+	}
+	if !call.spec.light || len(call.values) != 1 {
+		return false
+	}
+	_, ok := call.strs["state"]
+	return ok && len(call.ints) == 0
 }

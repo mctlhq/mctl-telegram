@@ -46,6 +46,7 @@ import (
 	"github.com/mctlhq/mctl-telegram/internal/acquisition"
 	"github.com/mctlhq/mctl-telegram/internal/auth/localjwt"
 	"github.com/mctlhq/mctl-telegram/internal/auth/telegramoidc"
+	"github.com/mctlhq/mctl-telegram/internal/canaryguard"
 	"github.com/mctlhq/mctl-telegram/internal/connectfunnel"
 	"github.com/mctlhq/mctl-telegram/internal/db"
 	"github.com/mctlhq/mctl-telegram/internal/notify"
@@ -86,6 +87,9 @@ type Server struct {
 	codes   map[string]*authCode      // keyed by the authorization_code value
 	clients map[string]*clientReg     // keyed by client_id
 	enables map[string]*enableSession // keyed by the "es" token of an enable_access flow
+	// enablesDone holds finished enable_access tokens for CodeTTL, so a
+	// stale page re-submitted after success is answered as completed.
+	enablesDone map[string]consumedEnable
 	// jtis records client assertion jtis already used by private_key_jwt
 	// CIMD clients when Postgres is not in use, keyed by client_id NUL jti,
 	// with the time the record may be dropped.
@@ -242,6 +246,22 @@ type metricsIface interface {
 	// CountLoginCallbackRejected counts one rejected OIDC browser return:
 	// route is callbackRoute here, reason one of the reason* constants.
 	CountLoginCallbackRejected(route, reason string)
+	// CountConnectAudienceWriteError records one completed sign-in that the
+	// audience counters missed.
+	CountConnectAudienceWriteError()
+	// CountOAuthCIMDUnavailable counts one retryable (503) refusal of a CIMD
+	// client: route is tokenRoute or authorizeRoute, cause (the reason
+	// label) one of the cimdCause* constants.
+	CountOAuthCIMDUnavailable(route, cause string)
+	// CountOAuthCIMDStaleServed counts one request served from a stale CIMD
+	// document after a transient refetch failure; where (the stage label) is
+	// the resolve site: authorize, display_name, token_code or token_refresh.
+	CountOAuthCIMDStaleServed(where string)
+	// InitOAuthCIMDSeries exports every route x cause and stage series of
+	// the two CIMD counters at zero, so a release that has them is told
+	// apart from one that does not: an absent series then means "not
+	// observed", never "observed zero".
+	InitOAuthCIMDSeries(routes, causes, stages []string)
 }
 
 // WithMetrics wires a metrics registry so oauth.Server can update the
@@ -249,6 +269,9 @@ type metricsIface interface {
 // Returns the receiver for chaining.
 func (s *Server) WithMetrics(m metricsIface) *Server {
 	s.metrics = m
+	if m != nil {
+		m.InitOAuthCIMDSeries(cimdCounterRoutes, cimdCauses, cimdStages)
+	}
 	return s
 }
 
@@ -457,6 +480,10 @@ type Config struct {
 	// client without a ceiling keeps today's grant. New refuses a ceiling
 	// that names a scope this server can never grant.
 	ClientProfiles toolprofile.Bindings
+	// EndpointScopeCeiling bounds all grants when a deployment has a
+	// restricted purpose, including clients without a per-client ceiling.
+	EndpointScopeCeiling []string
+	EndpointTelegramID   int64 // Zero leaves the existing identity policy in place.
 	// CIMD resolves an https URL client_id as an OAuth Client ID Metadata
 	// Document (mctl-telegram#773). Nil (the default) means CIMD is off and a
 	// URL client_id is handled like any other unregistered client_id. When
@@ -656,6 +683,10 @@ type Config struct {
 	DemoReviewerUsername string
 	DemoReviewerPassword string // compared in constant time, never logged
 	DemoReviewerTGID     int64
+
+	// CanaryTelegramIDs are the monitoring canary accounts. Their sign-ins
+	// are left out of the connect audience counters.
+	CanaryTelegramIDs canaryguard.Set
 
 	// EnableAccessQREnabled turns on the web QR login in enable_access
 	// (#901): a "Sign in with a QR code" button on the phone step for desktop
@@ -868,6 +899,7 @@ func New(ctx context.Context, cfg Config, store *db.Store) (*Server, error) {
 		codes:                 map[string]*authCode{},
 		clients:               map[string]*clientReg{},
 		enables:               map[string]*enableSession{},
+		enablesDone:           map[string]consumedEnable{},
 		jtis:                  map[string]time.Time{},
 		activations:           map[string]*localBridgeActivation{},
 		activationsByState:    map[string]*localBridgeActivation{},
@@ -1276,6 +1308,11 @@ func (s *Server) sweep(now time.Time) {
 			}
 		}
 	}
+	for k, d := range s.enablesDone {
+		if now.Sub(d.at) > s.cfg.CodeTTL {
+			delete(s.enablesDone, k)
+		}
+	}
 	// Local Bridge activations. ActivationTTL is measured from createdAt for
 	// both abandoned and resolved activations — dropActivation (not
 	// unindexActivation) is correct here because the activation is genuinely
@@ -1331,6 +1368,10 @@ func cancelEnableFlow(e *enableSession) bool {
 	return false
 }
 
+func (s *Server) endpointIdentityAllowed(tgID int64) bool {
+	return s.cfg.EndpointTelegramID == 0 || tgID == s.cfg.EndpointTelegramID
+}
+
 // ResolveScopes maps a Telegram identity to a scope set. Four tiers, checked
 // in this order:
 //   - admins (TG_LOGIN_ADMINS env) → platform-admins: full telegram:* plus
@@ -1354,6 +1395,9 @@ func cancelEnableFlow(e *enableSession) bool {
 // client send. A DB error resolving the client tier is returned so the caller
 // fails the token issuance rather than silently under-granting.
 func (s *Server) ResolveScopes(ctx context.Context, tgID int64) (groups, scopes []string, err error) {
+	if !s.endpointIdentityAllowed(tgID) {
+		return nil, nil, nil
+	}
 	if s.cfg.AdminTelegramIDs[tgID] {
 		granted := []string{
 			"telegram:dialogs:read",
@@ -1642,6 +1686,7 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, errCIMDUnavailable) {
 			// Retryable, like the token endpoint's answer to the same
 			// condition: nothing about the client was observed.
+			s.countCIMDUnavailable(authorizeRoute, err)
 			w.Header().Set("Retry-After", "30")
 			s.writeAuthorizeErrorStatus(w, "temporarily_unavailable", err.Error(), http.StatusServiceUnavailable)
 			return
@@ -2044,6 +2089,11 @@ func (s *Server) handleTelegramCallback(w http.ResponseWriter, r *http.Request) 
 		// and is not handled here — fail loudly rather than mint a token for an
 		// unresolved identity.
 		http.Error(w, "telegram id_token carried no usable Telegram user id", http.StatusUnauthorized)
+		return
+	}
+
+	if !s.endpointIdentityAllowed(identity.TelegramID) {
+		http.Error(w, "Telegram account is not permitted on this endpoint", http.StatusForbidden)
 		return
 	}
 
@@ -2458,6 +2508,7 @@ func (s *Server) mintAuthCode(w http.ResponseWriter, r *http.Request, oc oauthCt
 		q.Set("state", oc.ClientState)
 	}
 	u.RawQuery = q.Encode()
+	s.countAudience(r, oc.TelegramID)
 	return u, true
 }
 
@@ -2572,7 +2623,7 @@ func (s *Server) handleTokenAuthCode(w http.ResponseWriter, r *http.Request) {
 			err = s.validateCIMDRedirect(doc, redirectURI)
 		}
 		if err != nil {
-			writeCIMDTokenError(w, err)
+			s.writeCIMDTokenError(w, err)
 			return
 		}
 	}
@@ -2879,7 +2930,7 @@ func (s *Server) handleTokenRefresh(w http.ResponseWriter, r *http.Request) {
 	// RFC 7523 requires a fresh jti per assertion, and a conformant client
 	// that mints one per attempt still reaches the grace path.
 	if _, isCIMD, err := s.authenticateCIMDClient(r, clientID, "token_refresh"); isCIMD && err != nil {
-		writeCIMDTokenError(w, err)
+		s.writeCIMDTokenError(w, err)
 		return
 	}
 	rt, err := s.store.LookupRefreshToken(r.Context(), refreshTok)
@@ -3234,7 +3285,12 @@ func writeRevokeSuccess(w http.ResponseWriter) {
 // would mint a token wider than its client's ceiling, so the mint refuses
 // it with errScopeCeilingViolated instead (#1326).
 func (s *Server) mintAccessToken(origin tokenOrigin, tgID int64, tgUsername string, groups, scopes []string) (string, error) {
-	if ceiling, ok := s.cfg.ClientProfiles.ScopeCeilingFor(origin.ClientID, origin.RedirectURI); ok && !withinScopeCeiling(ceiling, groups, scopes) {
+	if !s.endpointIdentityAllowed(tgID) {
+		return "", errors.New("oauth: Telegram account is not permitted on this endpoint")
+	}
+	ceiling, hasClientCeiling := s.cfg.ClientProfiles.ScopeCeilingFor(origin.ClientID, origin.RedirectURI)
+	if (hasClientCeiling && !withinScopeCeiling(ceiling, groups, scopes)) ||
+		(s.cfg.EndpointScopeCeiling != nil && !withinScopeCeiling(s.cfg.EndpointScopeCeiling, groups, scopes)) {
 		s.logger().Error("oauth: refusing to mint a token wider than its client's scope ceiling",
 			"client_id", origin.ClientID, "scopes", strings.Join(scopes, " "), "groups", len(groups))
 		return "", errScopeCeilingViolated
@@ -3274,16 +3330,54 @@ const ceilingLeavesNoScopeDescription = "this account holds no scope within this
 func (s *Server) applyClientScopeCeiling(clientID, redirectURI string, groups, scopes []string) (outGroups, outScopes []string, applied bool) {
 	ceiling, ok := s.cfg.ClientProfiles.ScopeCeilingFor(clientID, redirectURI)
 	outGroups, outScopes = applyScopeCeiling(ceiling, ok, groups, scopes)
-	if !ok && s.cimdEnabled() && cimd.IsCIMDURL(clientID) {
+	if !ok && ((s.cimdEnabled() && cimd.IsCIMDURL(clientID)) ||
+		(isDynamicClientID(clientID) && !isLoopbackRedirectURI(redirectURI))) {
 		// A CIMD client reaches this server on the strength of a document
-		// the operator did not author, so membership scopes (admin:users,
-		// admin:users:read, admin:broadcast) and tier groups reach it only
-		// through a scope_ceiling that names them (#1414). narrowGrant keeps
-		// those scopes because a client cannot ask for them; without this a
-		// client that requested one read scope still held admin:users.
+		// the operator did not author, and a dynamically registered client
+		// (RFC 7591: tgmcp_ random, tgdcr_ pinned) on a registration anyone
+		// can make. Neither is a client the operator vetted, so membership
+		// scopes (admin:users, admin:users:read, admin:broadcast) and tier
+		// groups reach it only through a scope_ceiling that names them
+		// (#1414). narrowGrant keeps those scopes because a client cannot
+		// ask for them; without this a client that requested one read scope
+		// still held admin:users, and a DCR client signed in by an admin
+		// inherited the admin's whole entitlement. A loopback redirect (RFC
+		// 8252 §7.3) is the one exception: the client is a program on the
+		// signed-in user's own machine, such as the admin CLI or a coding
+		// agent, whose port changes on every run so no record can name it.
+		// The built-in self-connect
+		// client and preregistered clients are neither CIMD nor dynamic, so
+		// they are untouched.
 		outGroups, outScopes = withoutMembership(scopes)
 	}
-	return outGroups, outScopes, ok
+	endpointCeiling := s.cfg.EndpointScopeCeiling
+	outGroups, outScopes = applyScopeCeiling(endpointCeiling, endpointCeiling != nil, outGroups, outScopes)
+	return outGroups, outScopes, ok || endpointCeiling != nil
+}
+
+// dynamicClientIDPrefix starts every client_id the server draws for a
+// random RFC 7591 registration; a pinned registration starts
+// db.PinnedClientIDPrefix instead.
+const dynamicClientIDPrefix = "tgmcp_"
+
+// isDynamicClientID reports whether clientID was issued by /oauth/register.
+// internal/oauth refuses a preregistered client_id with the pinned prefix, so
+// neither prefix can be carried by a static client or by mctl_self_connect.
+func isDynamicClientID(clientID string) bool {
+	return strings.HasPrefix(clientID, dynamicClientIDPrefix) ||
+		strings.HasPrefix(clientID, db.PinnedClientIDPrefix)
+}
+
+// isLoopbackRedirectURI reports whether raw is an http redirect to a loopback
+// host (RFC 8252 section 7.3) with no userinfo, the only shape a program on the
+// user's own machine uses. A redirect that does not parse, or that is not
+// plainly loopback, is not: "could not tell" must never read as "local".
+func isLoopbackRedirectURI(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "http" || u.User != nil {
+		return false
+	}
+	return isLoopbackHost(u.Hostname())
 }
 
 // cimdClientMapped reports whether MCP_CLIENT_PROFILES names this CIMD client:
@@ -3505,7 +3599,7 @@ func (s *Server) handleClientRegistration(w http.ResponseWriter, r *http.Request
 			}
 		}
 	}
-	clientID := "tgmcp_" + randomToken(16)
+	clientID := dynamicClientIDPrefix + randomToken(16)
 	if pinned {
 		req.RedirectURIs = canonicalRedirectSet(req.RedirectURIs)
 		clientID = pinnedClientID(req.RedirectURIs)

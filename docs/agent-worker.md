@@ -33,7 +33,8 @@ account-scoped `aud=agent` token (`POST /api/agent/token`), and gets a
 job-bound `aud=agent-job` token in each claim where the server has a signer.
 The managed runtime (#1089-#1092, ADR 0008) is implemented behind
 `MANAGED_RUNTIME_ENABLED`. Its worker holds a claim-only `aud=agent-pool`
-credential (`POST /api/agent/pool-token`) and then uses the `aud=agent-job`
+credential (`POST /api/agent/pool-token`, also mounted with `PA_ENABLED` for
+the Personal Assistant worker) and then uses the `aud=agent-job`
 token of each claim for every per-job call; see [Pool mode](#pool-mode-managed-runtime-1090).
 It changes nothing for an own runtime. The worker never holds a Telegram
 credential, and every effect still goes through server-side policy and the
@@ -119,6 +120,7 @@ send gate.
 | `MODEL_OUTPUT_USD_PER_MTOK` | `openai` only | Output list price in USD per million tokens; finite and non-negative. |
 | `AGENT_MAX_TURNS` | no | `openai` runner: maximum provider turns per job (default `12`). |
 | `AGENT_OPENAI_MAX_OUTPUT_TOKENS` | no | `openai` runner: sent as `max_tokens` on every turn (unset: omitted). The job budget is checked after a turn, so this bounds the cost of the turn that passes it. |
+| `AGENT_OPENAI_EXTRA_BODY` | no | `openai` runner and PA mode: a JSON object whose top-level keys are merged into every chat/completions body, streaming or not (unset: nothing added). Validated at startup; invalid JSON, a non-object, an empty key or a worker-controlled key (`model`, `messages`, `tools`, `tool_choice`, `stream`, `stream_options`, `max_tokens`, matched case-insensitively) refuses to start, naming the variable. The tool set and the budget caps come from the signed claim and worker config, so they cannot be overridden. Only the key names are logged, never the values. Example for Claude through the AI Gateway `/compat` route: `{"reasoning_effort":"low"}` or `{"thinking":{"type":"disabled"}}`. Caveat: `/compat` is a compatibility layer and is not guaranteed to forward unknown fields to the provider; verify on preview that latency and `reasoning_tokens` change before relying on it (#1612). |
 | `AGENT_OPENAI_MIN_INTERVAL` | no | `openai` runner: minimum interval between provider requests, as a Go duration such as `2s`. State on the single `OpenAIRunner` instance (shared by all concurrent jobs), not a package global. `6s` keeps within Hetzner's limit of 10 requests per 60 s (ADR 0008); the labs pool worker uses `6s`. |
 
 `AGENT_JOB_ID`, `AGENT_JOB_ATTEMPT`, `AGENT_JOB_EVENT_ID`, `AGENT_JOB_CONV_ID`
@@ -162,9 +164,12 @@ the durable terminal-state verification. Unset `AGENT_RUNNER` is exactly the
   is logged and no cost is reported rather than a fabricated $0. If only some
   turns omit usage, the reported `cost_usd` is a lower bound (a warning is
   logged at report time).
-- **Provider errors.** A non-2xx response is represented by HTTP status and
-  `Retry-After` only. The body is drained but never retained, returned or
-  logged, because it can echo message or tool content. 429 and 5xx are retried
+- **Provider errors.** A non-2xx response is represented by HTTP status,
+  `Retry-After` and a short excerpt of the provider's RESPONSE body (at most
+  512 bytes, one line, control characters stripped), so a 4xx is diagnosable
+  from the worker log `err`. The excerpt is never built from the request:
+  request bodies, headers and the API key are not logged. A provider can echo
+  request text in its error message, which is why the excerpt is bounded. 429 and 5xx are retried
   with `Retry-After` or bounded exponential backoff; a wait that does not fit
   in the remaining job deadline is not slept through, the provider error is
   returned at once. Spend from turns already paid for is still reported when
@@ -184,9 +189,13 @@ only answers PA claims when `PA_ENABLED` is set there.
 | `AGENT_WORKER_PA` | no | `true` selects the PA loop. Anything but `true`/`false` refuses to start. |
 | `AGENT_PA_BASE_URL` | in PA mode | mctl-telegram origin (`https://host`, no path); the PA routes are `/api/pa/v1/jobs/{claim,turn,reply}`. Plain `http` only for a cluster-local host (`*.svc`, `*.svc.cluster.local`) or loopback: the pool credential and job tokens travel to it. |
 | `AGENT_PA_STREAMING` | no | `true` lets the worker stream a job's model calls and post the growing answer to `/api/pa/v1/jobs/draft` (#1431). It only takes effect for a job whose claim says `"streaming": true`, which the server sends while its own `PA_STREAMING_ENABLED` is on. Anything but `true`/`false` refuses to start. A draft is presentation only: a failed or refused draft never changes a run, and a `404` from the draft route ends streaming for that job. |
+| `PA_TRACING_ENABLED` | no | `true` records PA trace spans for jobs whose claim carries a sampled `trace_parent`, and only when `OTEL_EXPORTER_OTLP_ENDPOINT` is also set and `OTEL_SDK_DISABLED` is not `true`. Default off. An invalid value disables tracing with a warning and never stops the worker. The worker follows the sampled flag of the claim and does not read the sample ratio. Spans carry ids and closed labels only (see "Query one PA run" in the runbook). |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | no | Base URL of the OTLP/HTTP Collector (`/v1/traces` is appended). Read only while `PA_TRACING_ENABLED=true`; empty keeps tracing off. Export has a 2 s timeout, no retry and a bounded queue; dropped spans are counted in `mctl_pa_trace_spans_dropped_total`. |
 | `AGENT_RUNNER` | `openai` | The PA mode runs the model in-process with no tools; `claude` is refused. |
 | `AGENT_OPENAI_MAX_OUTPUT_TOKENS` | in PA mode | Bounds what the last model call can add past the job's cost limit. |
 | `MODEL_INPUT_USD_PER_MTOK`, `MODEL_OUTPUT_USD_PER_MTOK` | positive in PA mode | A zero price would report every run as free. |
+| `MODEL_PRICE_SOURCE` | no | PA mode: free-form label of where the list prices come from (for example `nebius-list-2026-11`), `[A-Za-z0-9._:-]{1,64}`; unset is `env`. Telemetry only. |
+| `MODEL_PRICING_BASIS` | no | PA mode: `token` (default) or `subscription`; anything else refuses to start. It only labels the cost telemetry; `cost_usd` is the same list-price estimate under either. See [PA usage telemetry](agent-runtime/pa-usage-telemetry.md). |
 
 `AGENT_API_TOKEN` is the pool credential for the claim; the turn and reply
 routes use the per-job token the claim returns. The loop:
@@ -197,9 +206,28 @@ routes use the per-job token the claim returns. The loop:
    size (bytes / 4); a provider 429 or 5xx is retried (at most 4 attempts),
    each attempt behind its own `/turn`, so every call the provider may bill
    was admitted first. Any refusal ends the run; `503` is retried until the
-   run's deadline, which is 20 seconds before the lease ends.
-3. The worker's own ceilings apply on top of the claim's limits: at most 8
-   tool calls and 32,000 context tokens. The tool cap is inclusive, as on
+   run's deadline, which is 20 seconds before the lease ends. A refused
+   tool call ends the run too, and the worker reports it (`fail_reason`
+   `tool_error`) so that the server ends the job and tells the principal at
+   once. The exception is a `/tool` refusal that carries a `tool_error`
+   sentence (#1521): the model reads it as the result of the call, with a
+   note that no approval card was sent, and the run goes on. The call
+   counts toward the tool cap. During a rollout, an older worker ignores
+   the sentence, ends the run and leaves the job to its lease; a newer
+   worker gets no sentence from an older server, ends the run and reports
+   it.
+3. A tool result that carries one value both as text and as
+   `structuredContent` reaches the worker once, and a `get_messages` page that
+   does not fit the 64 KiB output cap is shortened by whole messages, with
+   `next_before_id` continuing from the last one kept (#1594). The worker's own
+   ceilings apply on top of the claim's limits: at most 8
+   tool calls and 64,000 context tokens. A tool output that would pass the
+   context ceiling is cut to fit, no further tool is offered or dispatched,
+   and the model answers from what it has (#1585). The note it gets names the
+   size of the conversation as the cause and asks it to tell the user about
+   `/new`. The server gives the
+   stored conversation at most half the ceiling, dropping the tool results
+   of earlier turns first. The tool cap is inclusive, as on
    the server: a cap of N allows N tool calls. No tools are offered to the model
    until the server-side executor exists (#1315); a tool call is answered
    with "no tools" and counts toward the cap. A further model call is made
@@ -419,6 +447,16 @@ copy the file to the worker host and record the installed hash:
 ```sh
 shasum -a 256 ~/agent-worker/system-prompt.txt
 ```
+
+## Redrafting after a denial (#1646)
+
+A job holds one `propose_reply` decision. Two denials concern only the text of
+the draft, `reply_too_long` and `reply_contains_url`: after either, the next
+call in the same job replaces the denied action and is judged on its own. Every
+other denial, and a reply parked for approval, is final for the job. The
+response's `next` field tells the worker which case it is, and the server logs
+each decision with its deny code, never the text. With operator routing on, a
+redraftable denial is forwarded only if the job ends with it still in place.
 
 ## Edited and deleted source messages (#949, #950)
 
