@@ -1,6 +1,7 @@
 package config
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/mctlhq/mctl-telegram/internal/canaryguard"
 	"github.com/mctlhq/mctl-telegram/internal/oauth/cimd"
+	"github.com/mctlhq/mctl-telegram/internal/pa/jobs"
 	"github.com/mctlhq/mctl-telegram/internal/toolprofile"
 )
 
@@ -42,6 +44,9 @@ const (
 // MinHumanInputPollInterval is the floor for HUMAN_INPUT_POLL_INTERVAL.
 const MinHumanInputPollInterval = 10 * time.Second
 
+// TelegramWorkspaceReadOnly is the isolated MCP Apps registration profile.
+const TelegramWorkspaceReadOnly = "telegram-workspace-read-only"
+
 type Config struct {
 	Addr          string
 	PublicBaseURL string
@@ -65,11 +70,16 @@ type Config struct {
 	// tier (see localEnvNames there) makes an insecure-auth or
 	// missing-encryption-key boot fatal regardless of the configured listen
 	// address.
-	Environment      string
-	DatabaseURL      string
-	OAUTHJWTSecret   string // HS256 signing key; see OAUTH_JWT_SIGNING_KEY
-	OAUTHJWTAudience string // expected `aud` claim; empty disables the check
-	OAUTHJWTAudReq   bool   // when true, tokens without aud are rejected
+	Environment    string
+	DatabaseURL    string
+	OAUTHJWTSecret string // HS256 signing key; see OAUTH_JWT_SIGNING_KEY
+	// OAUTHJWTSecretDedicated is true when OAUTHJWTSecret is mctl-telegram's
+	// own OAUTH_JWT_SIGNING_KEY in local-jwt mode, not a secret another
+	// service also holds (shared-hmac's OAUTH_JWT_SECRET or its legacy
+	// fallback). The PA requires it (#1349 review).
+	OAUTHJWTSecretDedicated bool
+	OAUTHJWTAudience        string // expected `aud` claim; empty disables the check
+	OAUTHJWTAudReq          bool   // when true, tokens without aud are rejected
 	// WorkerTokenRevocationCacheTTL bounds how long a worker-token jti
 	// denylist check may serve a stale in-memory snapshot before refreshing
 	// from worker_token_revocations. <=0 falls back to
@@ -126,9 +136,21 @@ type Config struct {
 	// turn it on only once the allowlist covers every CIMD client in use
 	// (mctl-telegram#773).
 	OAUTHCIMDAdvertise bool
+	// OAUTHCIMDUnmappedPolicy is what /oauth/authorize does with an admitted
+	// CIMD client that no MCP_CLIENT_PROFILES record names by client_id
+	// (OAUTH_CIMD_UNMAPPED_POLICY): "default-scope" (default, the client gets
+	// the unprofiled scope surface) or "refuse" (invalid_client, the reason
+	// only in the WARN log). Independent of the policy, an unmapped CIMD
+	// client never receives membership scopes such as admin:users
+	// (mctl-telegram#1414).
+	OAUTHCIMDUnmappedPolicy string
+	// AgentsPodiumPartnerURL (AGENTSPODIUM_PARTNER_URL) is the partner link
+	// the landing page's hosted-agent card points at. Empty hides the card.
+	// It must be https on an AgentsPodium host.
+	AgentsPodiumPartnerURL string
 	// OAUTHCIMDAllowedHosts is the mandatory host allowlist for CIMD
-	// client_ids (OAUTH_CIMD_ALLOWED_HOSTS): exact host names or ".suffix"
-	// entries. Required and non-empty when OAUTHCIMDAccept is true.
+	// client_ids (OAUTH_CIMD_ALLOWED_HOSTS): exact host names, ".suffix"
+	// entries, or "host/path-prefix/" entries scoped to one path prefix. Required and non-empty when OAUTHCIMDAccept is true.
 	OAUTHCIMDAllowedHosts []string
 	// AllowSharedHMACLegacy opts in to AUTH_MODE=shared-hmac-legacy. The
 	// alias is gated off by default: it is the audit-2026-08 leftover that
@@ -140,9 +162,11 @@ type Config struct {
 	OAUTHRegisterRatePerMin int
 	// OAUTHAllowedImplicitHosts is the redirect_uri hostname allowlist applied
 	// both to unregistered client_ids and to every redirect_uri supplied at
-	// RFC 7591 dynamic registration. Empty ⇒ the built-in default in
-	// internal/oauth (claude.ai, claude.com, chatgpt.com, localhost,
-	// 127.0.0.1) applies, so an unset variable changes nothing.
+	// RFC 7591 dynamic registration. Entries may include a path prefix
+	// ("host/path-prefix") to restrict multi-tenant redirect hosts to specific
+	// namespaces. Empty ⇒ the built-in default in internal/oauth (claude.ai,
+	// claude.com, chatgpt.com, localhost, 127.0.0.1) applies, so an unset
+	// variable changes nothing.
 	//
 	// Configurable because onboarding a new MCP client (an AI assistant with
 	// its own hosted callback domain) is otherwise a code change and a
@@ -326,9 +350,13 @@ type Config struct {
 	// ClientProfiles binds OAuth clients to restricted tool profiles
 	// (docs/design/core-profiles.md), from MCP_CLIENT_PROFILES: a JSON array
 	// of {"client_id","profile"} and {"redirect_uri","profile"} records,
-	// each matched exactly. Empty (the default) restricts no client. A
-	// malformed table or an unknown profile aborts startup
-	// (toolprofile.ParseBindings).
+	// each matched exactly. A client_id record may also carry a
+	// "scope_ceiling" list, with or without a profile: the allowlist of
+	// scopes that client's tokens may carry (#1326). Empty (the default)
+	// restricts no client. A malformed table, an unknown profile or a
+	// malformed ceiling aborts startup (toolprofile.ParseBindings; a
+	// ceiling naming a scope the server never grants is refused by
+	// oauth.New).
 	ClientProfiles toolprofile.Bindings
 	// MediaDownloadMaxBytes caps get_media downloads. 0 means no cap (use with
 	// care). Default 20 MiB. Set via MEDIA_DOWNLOAD_MAX_BYTES.
@@ -403,6 +431,11 @@ type Config struct {
 	// it, with no redeploy of this repository required beyond the env change.
 	// Set via MCP_APPS_ENABLED.
 	AppsEnabled bool
+	// AppsWorkspaceOnly publishes only the read-only Apps, Workspace and the
+	// admin sign-in audience report, when Apps are enabled.
+	AppsWorkspaceOnly bool // MCP_APPS_WORKSPACE_ONLY
+	// AppsPilot exposes Workspace to existing OAuth accounts in CanaryTelegramIDs.
+	AppsPilot bool // MCP_APPS_PILOT
 	// BroadcastContentEnabled lets the content tools return broadcast
 	// channel posts, with the channel's official sponsored messages attached
 	// (Telegram API terms §3.3). On by default. Turning it off restores the
@@ -496,14 +529,24 @@ type Config struct {
 	// stops the jobs of every account that runs a fork. Deleting a fork
 	// stays possible. Set via ASSISTANT_FORKS_ENABLED.
 	AssistantForksEnabled bool
+	// AssistantForkEvalEnabled is the P4.3 S2 switch for fork eval runs
+	// (docs/assistants/adr-forks.md). Off by default; nothing reads it yet
+	// beyond the startup log. Set via ASSISTANT_FORK_EVAL_ENABLED.
+	AssistantForkEvalEnabled bool
 	// ManagedRuntimeEnabled lets an account choose runtime "managed" for its
 	// assistant (ADR 0008). Off by default: switching to managed is then
-	// refused. Set via MANAGED_RUNTIME_ENABLED.
+	// refused. Set via MANAGED_RUNTIME_ENABLED. On, Load requires
+	// AUTH_MODE=local-jwt with a dedicated OAUTH_JWT_SIGNING_KEY (#1351).
 	ManagedRuntimeEnabled bool
 	// ManagedRuntimeMaxAccounts caps how many accounts may be managed at
 	// once; 0 means none may become managed. Set via
 	// MANAGED_RUNTIME_MAX_ACCOUNTS.
 	ManagedRuntimeMaxAccounts int
+	// ManagedPoolNames and PAPoolNames are the pool token names each claim
+	// route accepts: MANAGED_POOL_NAMES and PA_POOL_NAMES. The lists never
+	// share a name (#1644).
+	ManagedPoolNames []string
+	PAPoolNames      []string
 	// ManagedMaxInflightPerAccount is parsed only in this slice. Set via
 	// MANAGED_MAX_INFLIGHT_PER_ACCOUNT.
 	ManagedMaxInflightPerAccount int
@@ -518,7 +561,8 @@ type Config struct {
 	ManagedBudgetUSDPerAccountMonth float64
 	// ManagedClaimNotAfter (MANAGED_CLAIM_NOT_AFTER, RFC 3339, optional) ends
 	// managed claims at that instant, so a time-boxed run stops spending without
-	// depending on anyone being there to stop it. Zero means no cutoff.
+	// depending on anyone being there to stop it. Zero means no cutoff. It
+	// ends PA claims too (PABudget; owner decision 2026-11-19).
 	ManagedClaimNotAfter      time.Time
 	ManagedBudgetUSDGlobalDay float64
 	// WorkItemTenant is the single configured mctl-api tenant every
@@ -536,6 +580,216 @@ type Config struct {
 	// per enrolled actor. Default 30s, minimum 10s. Set via
 	// HUMAN_INPUT_POLL_INTERVAL.
 	HumanInputPollInterval time.Duration
+	// PAEnabled is the Personal Assistant master kill switch (issue #1313,
+	// threat model T11). Fail-closed: unset, empty or unparseable means off,
+	// and with it off no PA route is registered, no PA bot token is read and
+	// nothing PA-related starts. Set via PA_ENABLED.
+	PAEnabled bool
+	// PATracingEnabled lets new PA jobs be sampled for spans
+	// (PA_TRACING_ENABLED). Default false; the correlation context, metrics
+	// and logs do not depend on it. Read only when PAEnabled.
+	PATracingEnabled bool
+	// PATraceSampleRatio is the share of jobs sampled when tracing is
+	// enabled (PA_TRACE_SAMPLE_RATIO), in [0,1]. Default 1.
+	PATraceSampleRatio float64
+	// PABotToken is the dedicated PA Bot API token (PA_BOT_TOKEN). It has no
+	// default, is read only when PAEnabled is true, and must belong to a
+	// different bot than TELEGRAM_LOGIN_BOT_TOKEN: the PA bot is its own
+	// trust boundary (ADR 0011).
+	PABotToken string
+	// PAWebhookSecret is the secret_token Telegram echoes in
+	// X-Telegram-Bot-Api-Secret-Token on every webhook delivery
+	// (PA_WEBHOOK_SECRET). No default; read only when PAEnabled is true.
+	PAWebhookSecret string
+	// PAWebhookURL is the public URL the webhook is registered at
+	// (PA_WEBHOOK_URL): https, path /pa/bot/webhook, no userinfo, query or
+	// fragment. Required when PAEnabled; the getWebhookInfo monitor alerts
+	// when Telegram reports any other URL (T4). Read only when PAEnabled.
+	PAWebhookURL string
+	// PAAllowedPrincipals is the preview allowlist (PA_ALLOWED_PRINCIPALS,
+	// config_pa_allowlist.go): the only Telegram user ids the PA serves.
+	// Read only when PAEnabled; empty allows nobody.
+	PAAllowedPrincipals []int64
+	// PAConversationTTL is the PA conversation lifetime, anchored at
+	// creation (PA_CONVERSATION_TTL, default 24h, at most 24h because the
+	// consent text promises it). Read only when PAEnabled is true; an
+	// unparseable or out-of-range value refuses to start.
+	PAConversationTTL time.Duration
+	// PA run-loop limits (issue #1313 slice d1; owner decisions
+	// 2026-11-18). Read only when PAEnabled is true; an unparseable or
+	// non-positive value refuses to start instead of falling back to a
+	// default, because a limit that silently reverted is not a limit.
+	//   PA_RATE_MESSAGES per PA_RATE_WINDOW per principal (20 per 1h; the
+	//   window counts consent prompts and commands too);
+	//   PA_MAX_CONTEXT_TOKENS (64000);
+	//   PA_BUDGET_USD_JOB / _DAY / _MONTH (0.25 / 2 / 20), the per-run
+	//   reservation and the per-principal caps. The platform-wide daily cap
+	//   is MANAGED_BUDGET_USD_GLOBAL_DAY, shared with the managed runtime;
+	//   PA_MIN_TURN_COST_USD (0.005), the settlement floor per model turn.
+	// Active jobs per principal (1) and tool calls per run (8) are fixed.
+	PARateMessages     int
+	PARateWindow       time.Duration
+	PAMaxContextTokens int
+	PABudgetUSDJob     float64
+	PABudgetUSDDay     float64
+	PABudgetUSDMonth   float64
+	PAMinTurnUSD       float64
+}
+
+// PALimits is the PA run loop's per-principal limits: the rate window and
+// context bound from PA_RATE_* and PA_MAX_CONTEXT_TOKENS, and the fixed
+// per-run tool-call cap.
+func (c *Config) PALimits() jobs.Limits {
+	return jobs.Limits{
+		RateMessages: c.PARateMessages, RateWindow: c.PARateWindow,
+		MaxToolCalls: jobs.DefaultMaxToolCalls, MaxContextTokens: c.PAMaxContextTokens,
+	}
+}
+
+// PABudget is the PA run loop's budget: the PA caps, the global day shared
+// with the managed runtime, and MANAGED_CLAIM_NOT_AFTER, which ends PA
+// claims as it ends managed ones.
+func (c *Config) PABudget() jobs.Budget {
+	return jobs.Budget{
+		PerJobUSD: c.PABudgetUSDJob, PrincipalDayUSD: c.PABudgetUSDDay, PrincipalMonthUSD: c.PABudgetUSDMonth,
+		GlobalDayUSD: c.ManagedBudgetUSDGlobalDay, MinTurnUSD: c.PAMinTurnUSD, ClaimNotAfter: c.ManagedClaimNotAfter,
+	}
+}
+
+// MinPAWebhookSecretLen is the shortest PA_WEBHOOK_SECRET Load accepts.
+// Telegram allows 1-256 characters; anything short enough to guess is
+// refused at boot rather than accepted on the public webhook.
+const MinPAWebhookSecretLen = 32
+
+// paBotTokenFormat is the shape of a Bot API token: numeric bot id, a colon,
+// and a secret half of at least 30 URL-safe characters.
+var paBotTokenFormat = regexp.MustCompile(`^[0-9]+:[A-Za-z0-9_-]{30,}$`)
+
+// paWebhookSecretChars is Telegram's documented secret_token alphabet.
+var paWebhookSecretChars = regexp.MustCompile(`^[A-Za-z0-9_-]{1,256}$`)
+
+// ValidPAWebhookSecret reports whether s is a PA_WEBHOOK_SECRET Load
+// accepts: MinPAWebhookSecretLen to 256 characters of Telegram's
+// secret_token alphabet. pa.SetWebhook checks the same rule.
+func ValidPAWebhookSecret(s string) bool {
+	return len(s) >= MinPAWebhookSecretLen && paWebhookSecretChars.MatchString(s)
+}
+
+// loadPA reads the PA settings. With PA_ENABLED off it reads nothing else, so
+// a stray PA_BOT_TOKEN in an environment that has not enabled the PA cannot
+// be picked up by anything. Errors never contain the token or the secret.
+func loadPA(c *Config) error {
+	c.PAEnabled = envBool("PA_ENABLED", false)
+	if !c.PAEnabled {
+		return nil
+	}
+	c.PABotToken = os.Getenv("PA_BOT_TOKEN")
+	c.PAWebhookSecret = os.Getenv("PA_WEBHOOK_SECRET")
+	paID, ok := BotIDFromToken(c.PABotToken)
+	if !ok || !paBotTokenFormat.MatchString(c.PABotToken) {
+		return errors.New("PA_ENABLED=true requires PA_BOT_TOKEN to be a Bot API token")
+	}
+	if loginID, ok := BotIDFromToken(c.TelegramLoginBotToken); ok && loginID == paID {
+		return errors.New("PA_BOT_TOKEN must belong to a different bot than TELEGRAM_LOGIN_BOT_TOKEN")
+	}
+	if !ValidPAWebhookSecret(c.PAWebhookSecret) {
+		return fmt.Errorf("PA_ENABLED=true requires PA_WEBHOOK_SECRET of %d-256 characters from [A-Za-z0-9_-]", MinPAWebhookSecretLen)
+	}
+	c.PAWebhookURL = os.Getenv("PA_WEBHOOK_URL")
+	if err := validatePAWebhookURL(c.PAWebhookURL); err != nil {
+		return fmt.Errorf("PA_ENABLED=true requires PA_WEBHOOK_URL: %w", err)
+	}
+	c.PAConversationTTL = 24 * time.Hour
+	if v := os.Getenv("PA_CONVERSATION_TTL"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < time.Minute || d > 24*time.Hour {
+			return errors.New("PA_CONVERSATION_TTL must be a duration between 1m and 24h")
+		}
+		c.PAConversationTTL = d
+	}
+	if err := loadPAAllowlist(c); err != nil {
+		return err
+	}
+	if err := loadPATracing(c); err != nil {
+		return err
+	}
+	return loadPALimits(c)
+}
+
+// loadPATracing reads PA_TRACING_ENABLED (default false) and
+// PA_TRACE_SAMPLE_RATIO (default 1, within [0,1]). An unusable value is
+// refused rather than defaulted.
+func loadPATracing(c *Config) error {
+	c.PATracingEnabled = false
+	if v := os.Getenv("PA_TRACING_ENABLED"); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return errors.New("PA_TRACING_ENABLED must be true or false")
+		}
+		c.PATracingEnabled = b
+	}
+	c.PATraceSampleRatio = 1
+	if v := os.Getenv("PA_TRACE_SAMPLE_RATIO"); v != "" {
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil || math.IsNaN(f) || f < 0 || f > 1 {
+			return errors.New("PA_TRACE_SAMPLE_RATIO must be a number between 0 and 1")
+		}
+		c.PATraceSampleRatio = f
+	}
+	return nil
+}
+
+func loadPALimits(c *Config) error {
+	c.PARateMessages, c.PARateWindow = jobs.DefaultRateMessages, jobs.DefaultRateWindow
+	c.PAMaxContextTokens = jobs.DefaultMaxContextTokens
+	c.PABudgetUSDJob, c.PABudgetUSDDay, c.PABudgetUSDMonth = jobs.DefaultBudgetJobUSD, jobs.DefaultBudgetDayUSD, jobs.DefaultBudgetMonthUSD
+	c.PAMinTurnUSD = jobs.DefaultMinTurnUSD
+	for _, iv := range []struct {
+		key string
+		dst *int
+	}{{"PA_RATE_MESSAGES", &c.PARateMessages}, {"PA_MAX_CONTEXT_TOKENS", &c.PAMaxContextTokens}} {
+		if v := os.Getenv(iv.key); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n <= 0 {
+				return fmt.Errorf("%s must be a positive integer", iv.key)
+			}
+			*iv.dst = n
+		}
+	}
+	if v := os.Getenv("PA_RATE_WINDOW"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < time.Minute || d > 24*time.Hour {
+			return errors.New("PA_RATE_WINDOW must be a duration between 1m and 24h")
+		}
+		c.PARateWindow = d
+	}
+	for _, fv := range []struct {
+		key string
+		dst *float64
+	}{{"PA_BUDGET_USD_JOB", &c.PABudgetUSDJob}, {"PA_BUDGET_USD_DAY", &c.PABudgetUSDDay}, {"PA_BUDGET_USD_MONTH", &c.PABudgetUSDMonth},
+		{"PA_MIN_TURN_COST_USD", &c.PAMinTurnUSD}} {
+		if v := os.Getenv(fv.key); v != "" {
+			f, err := strconv.ParseFloat(v, 64)
+			if err != nil || !(f > 0) || math.IsInf(f, 0) {
+				return fmt.Errorf("%s must be a positive number", fv.key)
+			}
+			*fv.dst = f
+		}
+	}
+	if c.PABudgetUSDJob > c.PABudgetUSDDay || c.PABudgetUSDDay > c.PABudgetUSDMonth {
+		return errors.New("PA budgets must satisfy PA_BUDGET_USD_JOB <= PA_BUDGET_USD_DAY <= PA_BUDGET_USD_MONTH")
+	}
+	// The global day window is MANAGED_BUDGET_USD_GLOBAL_DAY, shared with
+	// the managed runtime; a PA job dearer than it would be held forever.
+	if c.PABudgetUSDJob > c.ManagedBudgetUSDGlobalDay {
+		return errors.New("PA_BUDGET_USD_JOB must not exceed MANAGED_BUDGET_USD_GLOBAL_DAY")
+	}
+	// The floor of a run at its turn cap (one turn per tool call plus the
+	// answer) must fit the reservation it is settled against.
+	if c.PAMinTurnUSD*float64(jobs.DefaultMaxToolCalls+1) > c.PABudgetUSDJob+1e-9 {
+		return fmt.Errorf("PA_MIN_TURN_COST_USD x %d turns must not exceed PA_BUDGET_USD_JOB", jobs.DefaultMaxToolCalls+1)
+	}
+	return nil
 }
 
 func Load() (*Config, error) {
@@ -550,6 +804,7 @@ func Load() (*Config, error) {
 		Environment:                     envOr("ENV", ""),
 		DatabaseURL:                     envOr("DATABASE_URL", "file:mctl-telegram.db?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"),
 		OAUTHJWTSecret:                  jwtSigningKey(authMode),
+		OAUTHJWTSecretDedicated:         strings.EqualFold(authMode, "local-jwt") && os.Getenv("OAUTH_JWT_SIGNING_KEY") != "",
 		OAUTHJWTAudience:                os.Getenv("OAUTH_JWT_AUDIENCE"),
 		OAUTHJWTAudReq:                  envBool("OAUTH_JWT_AUDIENCE_REQUIRED", false),
 		WorkerTokenRevocationCacheTTL:   envDuration("WORKER_TOKEN_REVOCATION_CACHE_TTL", 10*time.Second),
@@ -567,6 +822,8 @@ func Load() (*Config, error) {
 		AgentEnabled:                    envBool("AGENT_ENABLED", false),
 		AgentKillSwitch:                 envBool("AGENT_KILL_SWITCH", false),
 		AppsEnabled:                     envBool("MCP_APPS_ENABLED", false),
+		AppsWorkspaceOnly:               envBool("MCP_APPS_WORKSPACE_ONLY", false),
+		AppsPilot:                       envBool("MCP_APPS_PILOT", false),
 		BroadcastContentEnabled:         broadcastContentFromEnv(),
 		EventsValkeyURL:                 os.Getenv("EVENTS_VALKEY_URL"),
 		EventsValkeyPassword:            os.Getenv("EVENTS_VALKEY_PASSWORD"),
@@ -594,6 +851,8 @@ func Load() (*Config, error) {
 		OAUTHAllowImplicitClient:        envBool("OAUTH_ALLOW_IMPLICIT_CLIENT", false),
 		OAUTHCIMDAccept:                 envBool("OAUTH_CIMD_ACCEPT", false),
 		OAUTHCIMDAdvertise:              envBool("OAUTH_CIMD_ADVERTISE", false),
+		OAUTHCIMDUnmappedPolicy:         envOr("OAUTH_CIMD_UNMAPPED_POLICY", "default-scope"),
+		AgentsPodiumPartnerURL:          strings.TrimSpace(os.Getenv("AGENTSPODIUM_PARTNER_URL")),
 		AllowSharedHMACLegacy:           envBool("AUTH_ALLOW_SHARED_HMAC_LEGACY", false),
 		OAUTHRegisterRatePerMin:         envInt("OAUTH_REGISTER_RATE_PER_MIN", 10),
 		AutoApproveClients:              envBool("AUTO_APPROVE_CLIENTS", false),
@@ -610,6 +869,7 @@ func Load() (*Config, error) {
 		WorkContextEnabled:              envBool("WORK_CONTEXT_ENABLED", false),
 		AssistantRegistryEnabled:        envBool("ASSISTANT_REGISTRY_ENABLED", false),
 		AssistantForksEnabled:           envBool("ASSISTANT_FORKS_ENABLED", false),
+		AssistantForkEvalEnabled:        envBool("ASSISTANT_FORK_EVAL_ENABLED", false),
 		ManagedRuntimeEnabled:           envBool("MANAGED_RUNTIME_ENABLED", false),
 		ManagedRuntimeMaxAccounts:       envInt("MANAGED_RUNTIME_MAX_ACCOUNTS", 1),
 		ManagedMaxInflightPerAccount:    envInt("MANAGED_MAX_INFLIGHT_PER_ACCOUNT", 1),
@@ -653,6 +913,9 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("CANARY_TELEGRAM_IDS: %w", err)
 	}
 	c.CanaryTelegramIDs = canaryIDs
+	if c.AppsPilot && (c.AppsEnabled || !c.AuthRequired || c.AuthMode != "local-jwt" || len(canaryIDs) == 0) {
+		return nil, fmt.Errorf("MCP_APPS_PILOT requires MCP_APPS_ENABLED=false, authenticated local-jwt and CANARY_TELEGRAM_IDS")
+	}
 	if err := loadK8sSA(c); err != nil {
 		return nil, err
 	}
@@ -758,9 +1021,27 @@ func Load() (*Config, error) {
 			return nil, fmt.Errorf("HUMAN_INPUT_POLL_INTERVAL must be at least %s, got %s", MinHumanInputPollInterval, c.HumanInputPollInterval)
 		}
 	}
+	if err := loadPA(c); err != nil {
+		return nil, err
+	}
 	c.ToolFilter = envOr("MCP_TOOL_FILTER", "all")
 	if c.OAUTHCIMDAdvertise && !c.OAUTHCIMDAccept {
 		return nil, fmt.Errorf("OAUTH_CIMD_ADVERTISE=true requires OAUTH_CIMD_ACCEPT=true: advertising documents the server would refuse leaves CIMD clients with no DCR fallback")
+	}
+	switch c.OAUTHCIMDUnmappedPolicy {
+	case "default-scope", "refuse":
+	default:
+		return nil, fmt.Errorf("OAUTH_CIMD_UNMAPPED_POLICY must be \"default-scope\" or \"refuse\", got %q", c.OAUTHCIMDUnmappedPolicy)
+	}
+	if c.AgentsPodiumPartnerURL != "" {
+		u, err := url.Parse(c.AgentsPodiumPartnerURL)
+		host := ""
+		if err == nil {
+			host = u.Hostname()
+		}
+		if err != nil || u.Scheme != "https" || u.User != nil || (host != "agentspodium.com" && host != "www.agentspodium.com") {
+			return nil, fmt.Errorf("AGENTSPODIUM_PARTNER_URL must be an https URL on agentspodium.com")
+		}
 	}
 	if c.OAUTHCIMDAccept {
 		hosts, err := cimd.ParseAllowedHosts(os.Getenv("OAUTH_CIMD_ALLOWED_HOSTS"))
@@ -769,8 +1050,20 @@ func Load() (*Config, error) {
 		}
 		c.OAUTHCIMDAllowedHosts = hosts
 	}
-	if c.ToolFilter != "all" && c.ToolFilter != "read-only" {
-		return nil, fmt.Errorf("MCP_TOOL_FILTER must be \"all\" or \"read-only\", got %q", c.ToolFilter)
+	switch c.ToolFilter {
+	case "all", "read-only":
+	case TelegramWorkspaceReadOnly:
+		if !c.AppsEnabled || c.AllowSend || !c.AuthRequired || !strings.EqualFold(c.AuthMode, "local-jwt") {
+			return nil, errors.New("telegram-workspace-read-only requires MCP_APPS_ENABLED=true, ALLOW_SEND=false, AUTH_REQUIRED=true and AUTH_MODE=local-jwt")
+		}
+		if !c.OAUTHJWTSecretDedicated || !c.OAUTHJWTAudReq || c.OAUTHJWTAudience == "" || c.K8sSASubject != "" {
+			return nil, errors.New("telegram-workspace-read-only requires a dedicated OAuth signing key and mandatory audience, with Kubernetes ServiceAccount authentication disabled")
+		}
+		if c.PAEnabled || c.ManagedRuntimeEnabled || c.DemoReviewerEnabled {
+			return nil, errors.New("telegram-workspace-read-only requires PA, managed runtime and reviewer login disabled")
+		}
+	default:
+		return nil, fmt.Errorf("MCP_TOOL_FILTER must be \"all\", \"read-only\" or %q, got %q", TelegramWorkspaceReadOnly, c.ToolFilter)
 	}
 	// MCPPath must be an absolute path below the origin. A root value would
 	// shadow the landing page and the root MCP alias: cmd/server/main.go
@@ -850,6 +1143,19 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("MCP_CLIENT_PROFILES: %w", err)
 	}
 	c.ClientProfiles = *profiles
+	// A client_id_prefix ceiling bounds CIMD clients only, so a prefix no
+	// OAUTH_CIMD_ALLOWED_HOSTS entry admits bounds nobody. That is a typo
+	// of the host or path the operator meant, and it would leave those
+	// clients without their ceiling, so it stops the server. With CIMD off
+	// no client is below any prefix and the table is left alone: turning
+	// OAUTH_CIMD_ACCEPT off must stay possible without editing it.
+	if c.OAUTHCIMDAccept {
+		for prefix := range c.ClientProfiles.ScopeCeilingByClientIDPrefix {
+			if !cimd.AdmitsBelow(c.OAUTHCIMDAllowedHosts, prefix) {
+				return nil, fmt.Errorf("MCP_CLIENT_PROFILES: client_id_prefix %q can never match: no OAUTH_CIMD_ALLOWED_HOSTS entry admits a client_id below it", prefix)
+			}
+		}
+	}
 	c.AllowedOrigins = parseStringCSV(os.Getenv("ALLOWED_ORIGINS"))
 	if len(c.AllowedOrigins) == 0 {
 		if origin := originOf(c.PublicBaseURL); origin != "" {
@@ -864,6 +1170,10 @@ func Load() (*Config, error) {
 	c.SessionTTLExemptTGIDs = parseInt64CSV(os.Getenv("SESSION_TTL_EXEMPT_TG_IDS"))
 	c.TGLoginClients = parseInt64CSV(os.Getenv("TG_LOGIN_CLIENTS"))
 	c.TGLoginLookupAdmins = parseInt64CSV(os.Getenv("TG_LOGIN_LOOKUP_ADMINS"))
+	if c.ToolFilter == TelegramWorkspaceReadOnly && (c.AutoApproveClients || len(c.TGLoginClients) != 1 ||
+		c.TGLoginClients[0] <= 0 || len(c.TGLoginAdmins) != 0 || len(c.TGLoginLookupAdmins) != 0) {
+		return nil, errors.New("telegram-workspace-read-only requires exactly one isolated TG_LOGIN_CLIENTS identity, with auto-approval and admin tiers disabled")
+	}
 	c.BroadcastOperators = parseInt64CSV(os.Getenv("BROADCAST_OPERATORS"))
 	c.TelegramOIDCSigningAlgs = parseStringCSV(os.Getenv("TELEGRAM_OIDC_SIGNING_ALGS"))
 
@@ -885,8 +1195,71 @@ func Load() (*Config, error) {
 		}
 		c.EncryptionKey = decoded
 	}
+	if err := validatePAWiring(c); err != nil {
+		return nil, err
+	}
+	if err := loadPoolNames(c); err != nil {
+		return nil, err
+	}
+	if err := validateManagedRuntimeKey(c); err != nil {
+		return nil, err
+	}
 
 	return c, nil
+}
+
+// validateManagedRuntimeKey refuses MANAGED_RUNTIME_ENABLED=true unless the
+// key that signs and verifies its tokens is mctl-telegram's own (issue
+// #1351). The managed runtime trusts two credentials: the claim-only
+// agent-pool token, which claims jobs across every managed account, and the
+// agent-job tokens a pool claim mints for those accounts. Both are signed with
+// OAUTHJWTSecret. In shared-hmac that is api.mctl.ai's shared
+// OAUTH_JWT_SECRET, and in local-jwt without OAUTH_JWT_SIGNING_KEY it is the
+// legacy OAUTH_JWT_SECRET, historically that same shared value: either way a
+// holder of the other service's secret could mint a pool token. The same rule
+// as validatePAWiring; names the variables, never a value. With the managed
+// runtime off nothing changes.
+//
+// OAUTHJWTSecretDedicated records where the key came from, not what it is,
+// so a dedicated OAUTH_JWT_SIGNING_KEY that merely repeats the value of
+// OAUTH_JWT_SECRET (the shared secret, copied over in a migration) is
+// refused too. The comparison is constant-time and nothing is printed.
+func validateManagedRuntimeKey(c *Config) error {
+	if !c.ManagedRuntimeEnabled {
+		return nil
+	}
+	if c.OAUTHJWTSecret == "" || !c.OAUTHJWTSecretDedicated {
+		return errors.New("MANAGED_RUNTIME_ENABLED=true requires AUTH_MODE=local-jwt with OAUTH_JWT_SIGNING_KEY set: it signs the agent-pool and managed agent-job tokens, and no other service may hold that key (OAUTH_JWT_SECRET is not accepted)")
+	}
+	if legacy := os.Getenv("OAUTH_JWT_SECRET"); legacy != "" &&
+		subtle.ConstantTimeCompare([]byte(legacy), []byte(c.OAUTHJWTSecret)) == 1 {
+		return errors.New("MANAGED_RUNTIME_ENABLED=true requires OAUTH_JWT_SIGNING_KEY to differ from OAUTH_JWT_SECRET: an equal value is the shared secret under another name")
+	}
+	return nil
+}
+
+// validatePAWiring refuses an enabled PA without the two server secrets its
+// run loop is built from (#1343): ENCRYPTION_KEY keys the conversation-state
+// sealer (its own HKDF info keeps it apart from the session keys) and the
+// OAuth signing key signs and verifies the pool and pa-job tokens. It runs
+// after both are parsed, and names the variable, never its value. With the
+// PA off neither is required by this check.
+func validatePAWiring(c *Config) error {
+	if !c.PAEnabled {
+		return nil
+	}
+	if len(c.EncryptionKey) != 32 {
+		return errors.New("PA_ENABLED=true requires ENCRYPTION_KEY (64 hex chars): it keys the PA conversation state")
+	}
+	// The PA's pool and pa-job tokens unlock principals' conversations, so
+	// they must be signed with a key only this service holds: the dedicated
+	// OAUTH_JWT_SIGNING_KEY in local-jwt mode. shared-hmac signs with
+	// api.mctl.ai's shared secret, and local-jwt's legacy OAUTH_JWT_SECRET
+	// fallback was historically that same secret.
+	if c.OAUTHJWTSecret == "" || !c.OAUTHJWTSecretDedicated {
+		return errors.New("PA_ENABLED=true requires AUTH_MODE=local-jwt with OAUTH_JWT_SIGNING_KEY set: it signs the PA worker and job tokens, and no other service may hold that key")
+	}
+	return nil
 }
 
 // jwtSigningKey resolves the HS256 key for OAuth/MCP JWTs, honouring AUTH_MODE.
@@ -1369,5 +1742,35 @@ func loadK8sSA(c *Config) error {
 		return fmt.Errorf("MCP_K8S_SA_TELEGRAM_ID %d must be listed in CANARY_TELEGRAM_IDS", id)
 	}
 	c.K8sSATelegramID = id
+	return nil
+}
+
+// PAWebhookPath is pa.WebhookPath. config does not import internal/pa
+// (internal/pa imports config for ValidPAWebhookSecret);
+// pa.TestWebhookPathMatchesConfig keeps the two equal.
+const PAWebhookPath = "/pa/bot/webhook"
+
+// validatePAWebhookURL accepts an absolute https URL with a host, the PA
+// webhook path, and no userinfo, query or fragment. The value is never
+// echoed in the error.
+func validatePAWebhookURL(raw string) error {
+	if raw == "" {
+		return errors.New("not set")
+	}
+	u, err := url.Parse(raw)
+	switch {
+	case err != nil:
+		return errors.New("not a url")
+	case u.Scheme != "https":
+		return errors.New("must be https")
+	case u.Hostname() == "":
+		return errors.New("no host")
+	case u.User != nil:
+		return errors.New("userinfo is not allowed")
+	case u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.ContainsAny(raw, "?#"):
+		return errors.New("query and fragment are not allowed")
+	case u.Path != PAWebhookPath:
+		return errors.New("path must be " + PAWebhookPath)
+	}
 	return nil
 }

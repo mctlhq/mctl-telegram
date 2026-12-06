@@ -362,7 +362,7 @@ Errors are JSON: {error, message, retryable, current_revision?}. error is one of
 			hintReason(ctx, ReasonInvalidArgument)
 			return mcplib.NewToolResultError("arguments do not encode as an install"), nil
 		}
-		res, err := s.Assistants.Apply(ctx, id.UserID, raw, assistantinstall.CommitOptions{ExpectedRevision: expected, SelfService: true})
+		res, err := s.Assistants.Apply(ctx, id.UserID, raw, assistantinstall.CommitOptions{ExpectedRevision: expected, SelfService: true, AdminCatalog: id.HasScope("admin:users")})
 		if err != nil {
 			s.audit(ctx, id, "install_assistant", "", errors.New(assistantErrCode(err)), startedAt)
 			return s.assistantErrResult(ctx, "install_assistant", err)
@@ -429,7 +429,7 @@ Output: same as install_assistant. Errors: same JSON envelope (including managed
 			return mcplib.NewToolResultError("patch does not encode as JSON"), nil
 		}
 		consent, _ := args["consent"].(string)
-		res, err := s.Assistants.PatchWithConsent(ctx, id.UserID, raw, *expected, consent)
+		res, err := s.Assistants.PatchWithConsentAs(ctx, id.UserID, raw, *expected, consent, id.HasScope("admin:users"))
 		if err != nil {
 			s.audit(ctx, id, "update_install", "", errors.New(assistantErrCode(err)), startedAt)
 			return s.assistantErrResult(ctx, "update_install", err)

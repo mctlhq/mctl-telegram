@@ -80,3 +80,51 @@ func TestLoadOAuthCIMDRefusesURLShapedPreregisteredClient(t *testing.T) {
 		t.Fatalf("CIMD on: Load() = %v, want an OAUTH_PREREGISTERED_CLIENTS refusal", err)
 	}
 }
+
+// TestLoadOAuthCIMDUnmappedPolicy pins OAUTH_CIMD_UNMAPPED_POLICY (#1414):
+// default-scope by default, refuse on request, anything else refuses to start.
+func TestLoadOAuthCIMDUnmappedPolicy(t *testing.T) {
+	for _, tc := range []struct{ env, want string }{{"", "default-scope"}, {"default-scope", "default-scope"}, {"refuse", "refuse"}} {
+		t.Run("value "+tc.env, func(t *testing.T) {
+			if tc.env != "" {
+				t.Setenv("OAUTH_CIMD_UNMAPPED_POLICY", tc.env)
+			}
+			cfg, err := Load()
+			if err != nil || cfg.OAUTHCIMDUnmappedPolicy != tc.want {
+				t.Fatalf("policy = %q, err %v; want %q", cfg.OAUTHCIMDUnmappedPolicy, err, tc.want)
+			}
+		})
+	}
+	t.Run("unknown value", func(t *testing.T) {
+		t.Setenv("OAUTH_CIMD_UNMAPPED_POLICY", "allow")
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "OAUTH_CIMD_UNMAPPED_POLICY") {
+			t.Fatalf("Load() = %v, want a refusal naming OAUTH_CIMD_UNMAPPED_POLICY", err)
+		}
+	})
+}
+
+// TestLoadAgentsPodiumPartnerURL: empty by default, accepts https on an
+// AgentsPodium host, refuses to start on anything else.
+func TestLoadAgentsPodiumPartnerURL(t *testing.T) {
+	t.Run("default empty", func(t *testing.T) {
+		cfg, err := Load()
+		if err != nil || cfg.AgentsPodiumPartnerURL != "" {
+			t.Fatalf("Load() = %q, %v; want empty, nil", cfg.AgentsPodiumPartnerURL, err)
+		}
+	})
+	t.Run("valid", func(t *testing.T) {
+		t.Setenv("AGENTSPODIUM_PARTNER_URL", "https://agentspodium.com/?ref=TESTREF")
+		cfg, err := Load()
+		if err != nil || cfg.AgentsPodiumPartnerURL != "https://agentspodium.com/?ref=TESTREF" {
+			t.Fatalf("Load() = %q, %v", cfg.AgentsPodiumPartnerURL, err)
+		}
+	})
+	for _, bad := range []string{"http://agentspodium.com/", "https://agentspodium.com.evil.example/", "https://evil.example/", "https://u:p@agentspodium.com/", "::"} {
+		t.Run("refuses "+bad, func(t *testing.T) {
+			t.Setenv("AGENTSPODIUM_PARTNER_URL", bad)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), "AGENTSPODIUM_PARTNER_URL") {
+				t.Fatalf("Load() = %v, want a refusal naming AGENTSPODIUM_PARTNER_URL", err)
+			}
+		})
+	}
+}

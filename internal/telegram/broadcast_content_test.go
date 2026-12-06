@@ -47,6 +47,7 @@ type fakeMTProto struct {
 	viewed       [][]byte
 	viewErr      error
 
+	byID    []tg.MessageClass      // messages.getMessages reply
 	filters []tg.DialogFilterClass // messages.getDialogFilters answer
 	archive *tg.MessagesDialogs    // the folder_id=1 list; nil = empty
 }
@@ -120,7 +121,7 @@ func (f *fakeMTProto) Invoke(_ context.Context, input bin.Encoder, output bin.De
 		res = &tg.MessagesMessages{}
 	case *tg.MessagesGetMessagesRequest:
 		f.calls = append(f.calls, "getMessages")
-		res = &tg.MessagesMessages{}
+		res = &tg.MessagesMessages{Messages: f.byID}
 	default:
 		return fmt.Errorf("fakeMTProto: unexpected request %T", input)
 	}

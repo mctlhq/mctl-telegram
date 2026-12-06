@@ -309,6 +309,12 @@ type CommitOptions struct {
 	// the name@version the account already runs, which it may keep
 	// reconfiguring. The admin route installs anything in the catalog.
 	SelfService bool
+	// AdminCatalog is set with SelfService when the caller holds the
+	// admin:users scope: definitions with visibility admin are offered to
+	// it as well, so a pilot version that the public catalog hides can be
+	// installed on an admin's own account. It widens nothing for anyone
+	// else, and a draft is still refused.
+	AdminCatalog bool
 }
 
 // Result is a committed install.
@@ -361,7 +367,8 @@ func (s *Service) Commit(ctx context.Context, userID int64, p *Prepared, opts Co
 		keeps = current.Installed && !switching
 	} else if opts.SelfService && !keeps {
 		meta := p.entry.Definition.Metadata
-		if meta.Visibility != "public" || meta.Status == "draft" {
+		offered := meta.Visibility == "public" || (opts.AdminCatalog && meta.Visibility == "admin")
+		if !offered || meta.Status == "draft" {
 			return nil, fail(KindNotFound, "unknown assistant "+ref)
 		}
 	}
@@ -517,6 +524,13 @@ func (s *Service) Patch(ctx context.Context, userID int64, patch json.RawMessage
 // this call, outside the merge patch. A consent inside the patch is also
 // honoured; the top-level one wins.
 func (s *Service) PatchWithConsent(ctx context.Context, userID int64, patch json.RawMessage, expected int64, consent string) (*Result, error) {
+	return s.PatchWithConsentAs(ctx, userID, patch, expected, consent, false)
+}
+
+// PatchWithConsentAs is PatchWithConsent for a caller that may hold the
+// admin:users scope: with admin set, admin-visibility definitions are
+// offered too (CommitOptions.AdminCatalog).
+func (s *Service) PatchWithConsentAs(ctx context.Context, userID int64, patch json.RawMessage, expected int64, consent string, admin bool) (*Result, error) {
 	var patchObj map[string]any
 	if err := json.Unmarshal(patch, &patchObj); err != nil || patchObj == nil {
 		return nil, fail(KindInvalid, "patch must be a JSON object")
@@ -558,7 +572,7 @@ func (s *Service) PatchWithConsent(ctx context.Context, userID int64, patch json
 	if err != nil {
 		return nil, internal("failed to encode patched install", err)
 	}
-	return s.Apply(ctx, userID, raw, CommitOptions{ExpectedRevision: &expected, SelfService: true})
+	return s.Apply(ctx, userID, raw, CommitOptions{ExpectedRevision: &expected, SelfService: true, AdminCatalog: admin})
 }
 
 // mergePatch is RFC 7396: an object patch merges member by member, a null

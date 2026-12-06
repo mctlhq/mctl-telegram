@@ -35,10 +35,13 @@ type PublicStats struct {
 // call. connect:* rows are login steps, local_bridge_* rows are the daemon's
 // keepalive (one device produced ~10k of them in a week), and "POST /..."
 // rows are web form submissions recorded through the same audit path.
+// pa:* rows are the Personal Assistant's connector audit (internal/pa/connector):
+// a PA read of tg is already counted by tg's own row for that call.
 const publicToolFilter = `status = 'ok'
 	   AND tool_name NOT LIKE 'connect%'
 	   AND tool_name NOT LIKE 'local_bridge%'
-	   AND tool_name NOT LIKE 'POST %'`
+	   AND tool_name NOT LIKE 'POST %'
+	   AND tool_name NOT LIKE 'pa:%'`
 
 // PublicStatsQuery runs the aggregate queries behind PublicStats.
 //
@@ -82,7 +85,8 @@ func (s *Store) PublicStatsQuery(ctx context.Context, canaryTelegramIDs []int64)
 	if err := s.DB.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM users
 		  WHERE telegram_login_id IS NOT NULL
-		    AND account_deleted_at IS NULL`+notCanary("id"),
+		    AND account_deleted_at IS NULL
+		    AND provider <> '`+PAProvider+`'`+notCanary("id"),
 		canaryArgs...,
 	).Scan(&out.AccountsTotal); err != nil {
 		return PublicStats{}, fmt.Errorf("public stats: accounts: %w", err)

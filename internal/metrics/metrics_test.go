@@ -19,6 +19,7 @@ var expectedMetricNames = []string{
 	"mctl_events_published_total",
 	"mctl_events_publish_failures_total",
 	"mctl_events_outbox_backlog",
+	"mctl_worker_token_revocation_refresh_failures_total",
 	"mctl_auth_failures_total",
 	"mctl_rate_limit_events_total",
 	"mctl_tool_invocations_total",
@@ -744,5 +745,95 @@ func TestNew_RegistersUsageLedgerMetrics(t *testing.T) {
 	}
 	if UsageRunner("claude") != "claude" || UsageRunner("x") != "other" {
 		t.Error("UsageRunner clamp wrong")
+	}
+}
+
+// boundedLabelNames are label names whose values are drawn from a closed set
+// (enums, route patterns, tool names, model ids). A label not in this set, and
+// not in reviewedIdentifierLabels, fails TestMetricLabelNamesAreAllowlisted.
+var boundedLabelNames = map[string]bool{
+	"basis": true, "class": true, "client": true, "completeness": true, "coverage": true, "direction": true, "event": true,
+	"identity_kind": true, "kind": true, "method": true, "model": true,
+	"op": true, "outcome": true, "phase": true, "returned": true, "usage": true, "problem": true, "provider": true,
+	"reason": true, "result": true, "route": true, "runner": true,
+	"scope": true, "server": true, "stage": true, "status": true, "status_code": true,
+	"surface": true, "tool": true, "traffic": true, "ua_family": true,
+}
+
+// reviewedIdentifierLabels are labels that carry an identifier rather than an
+// enum. Each is pinned to the single metric it was reviewed on, so reusing the
+// same label name on a new metric still fails. user_id is the internal
+// users.id surrogate key, never a Telegram id, handle or phone number
+// (mctl-telegram#560). Metric labels are an egress path into shared,
+// long-retained storage: do not add a Telegram id, handle or phone number.
+var reviewedIdentifierLabels = map[string]string{
+	"user_id":    "mctl_bridge_connections_total",
+	"replica_id": "mctl_telegram_replica_id",
+	"domain_id":  "mctl_agent_credential_domain",
+}
+
+var variableLabelsRE = regexp.MustCompile(`fqName: "([^"]+)".*variableLabels: \{([^}]*)\}`)
+
+// TestMetricLabelNamesAreAllowlisted fails when any registered collector
+// carries a label name that has not been reviewed. Labels are read from the
+// collector descriptors, so vectors with no children yet are covered too. A
+// descriptor that cannot be parsed is a failure, never "no labels".
+func TestMetricLabelNamesAreAllowlisted(t *testing.T) {
+	reg := New()
+	ch := make(chan *prometheus.Desc, 1024)
+	reg.Prometheus.Describe(ch)
+	close(ch)
+
+	seen := 0
+	for d := range ch {
+		seen++
+		m := variableLabelsRE.FindStringSubmatch(d.String())
+		if m == nil {
+			t.Errorf("cannot parse descriptor %q: label set unknown, not assumed empty", d.String())
+			continue
+		}
+		name := m[1]
+		if m[2] == "" {
+			continue
+		}
+		for _, l := range strings.Split(m[2], ",") {
+			l = strings.TrimSpace(l)
+			if boundedLabelNames[l] {
+				continue
+			}
+			if owner, ok := reviewedIdentifierLabels[l]; ok && owner == name {
+				continue
+			}
+			t.Errorf("metric %s has unreviewed label %q: labels must be bounded enums; "+
+				"never a Telegram id, handle or phone number (see AGENTS.md, Safety rules). "+
+				"Add it to boundedLabelNames only if its values are a closed set", name, l)
+		}
+	}
+	if seen == 0 {
+		t.Fatal("no collector descriptors observed: cannot verify labels")
+	}
+}
+
+// The CIMD counters are exported at zero for every label combination, so
+// an absent series means an older release, never "no refusals"
+// (mctl-telegram#1675).
+func TestOAuthCIMDSeriesExportedAtZero(t *testing.T) {
+	reg := New()
+	if n := testutil.CollectAndCount(reg.OAuthCIMDUnavailableTotal); n != 0 {
+		t.Fatalf("before init: %d series", n)
+	}
+	reg.InitOAuthCIMDSeries([]string{"/oauth/token", "/oauth/authorize"}, []string{"document_fetch", "jwks_fetch"}, []string{"token_refresh"})
+	if n := testutil.CollectAndCount(reg.OAuthCIMDUnavailableTotal); n != 4 {
+		t.Fatalf("unavailable series = %d, want 4", n)
+	}
+	if n := testutil.CollectAndCount(reg.OAuthCIMDStaleServedTotal); n != 1 {
+		t.Fatalf("stale series = %d, want 1", n)
+	}
+	if got := testutil.ToFloat64(reg.OAuthCIMDUnavailableTotal.WithLabelValues("/oauth/token", "jwks_fetch")); got != 0 {
+		t.Fatalf("initial value %v, want 0", got)
+	}
+	reg.CountOAuthCIMDUnavailable("/oauth/token", "document_fetch")
+	if got := testutil.ToFloat64(reg.OAuthCIMDUnavailableTotal.WithLabelValues("/oauth/token", "document_fetch")); got != 1 {
+		t.Fatalf("after one refusal %v, want 1", got)
 	}
 }

@@ -20,6 +20,14 @@ Hetzner), #1094 CI image (#1114), mctlhq/mctl-gitops#2345 deployment
 (mctlhq/mctl-gitops#2376, inert at `replicaCount: 0`). Activation is a
 separate owner decision; see the runbook.
 
+Model amendment (owner, 2026-11-05; recorded 2026-11-21): the managed pool runs
+`zai-org/GLM-5.3-Flash` on Nebius through `custom-nebius`, at 0.15 / 0.50 USD
+per MTok (Nebius catalog). GLM-5.1 hung on Nebius and left Nebius Serverless on
+2026-11-09 (decision D4 in `docs/plans/gate-889-managed-soak.md`). Flash failed
+C1 in #1093, so it is not yet accepted as a production model: production still
+needs two clean C1 passes on the current prompt version. The GLM-5.1 figures
+below are the state when this ADR was written.
+
 ## Context
 
 An installed assistant only works while something claims its jobs. Today that
@@ -55,7 +63,7 @@ Facts the decision rests on:
   `NewWorker(client, runner)`.
 - The Anthropic organisation is disabled (29.10). The platform's model path
   is Cloudflare AI Gateway with custom providers `nebius` (GLM-5.1, 1.40 /
-  4.40 USD per MTok) and `hetzner` (Qwen, free while experimental, 10
+  4.40 USD per MTok at the time; now GLM-5.3-Flash, see the amendment above) and `hetzner` (Qwen, free while experimental, 10
   requests per 60 s per key, not for production). Both speak the OpenAI
   chat-completions format. The gateway is BYOK, logs off; it reports cost 0
   for custom providers, so cost accounting has to live in mctl.
@@ -108,7 +116,12 @@ a confirmed operation:
 - Minted by `POST /api/agent/pool-token` (scope `admin:users`, body
   `{pool_name, ttl_hours}`, TTL 30 d default, 90 d cap, same constants as
   the account token), mounted only under the flag (`managedPoolEnabled` also requires the JWT
-  signing secret). It is not an MCP tool:
+  signing secret to be the dedicated `OAUTH_JWT_SIGNING_KEY` in
+  `AUTH_MODE=local-jwt`, and `config.Load` refuses the flag without it:
+  a key api.mctl.ai also holds would let it mint pool tokens, #1351; a
+  signing key equal to `OAUTH_JWT_SECRET` is refused as well, and
+  `AUTH_MODE=local-dev`, including `cmd/login`, deliberately cannot run with
+  the flag on even when the key is set). It is not an MCP tool:
   one mint per environment per rotation. The value lives in Vault and
   reaches the worker as `AGENT_API_TOKEN` through an ExternalSecret.
 - A pool identity may call exactly one route: `POST /jobs/claim`. A new

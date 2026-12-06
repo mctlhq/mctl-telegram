@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
-	_ "github.com/jackc/pgx/v5/stdlib"
-	_ "modernc.org/sqlite"
+	"github.com/jackc/pgx/v5/stdlib"
+	"modernc.org/sqlite"
 )
 
 // driverFor inspects the DSN scheme and returns the database/sql driver name
@@ -73,14 +73,43 @@ func Open(ctx context.Context, dsn string, maxOpenConns, maxIdleConns int) (*sql
 //
 // Passing no ids re-arms every NULL row, which is exactly how an identity
 // dropped from the exemption list gets its TTL back.
+//
+// On Postgres every step runs on one connection that holds the
+// session-level advisory lock migrateLockKey (migrate_lock.go), so two
+// replicas starting together migrate one after the other.
 func Migrate(ctx context.Context, dbConn *sql.DB, ttlExemptTelegramIDs ...int64) error {
-	// We re-probe by issuing one driver-specific NOOP. SQLite parses `SELECT 1`
-	// fine on both; we detect Postgres by `current_database()` which only
-	// exists there. Cleaner than threading the driver name through callers.
-	var pg bool
-	if err := dbConn.QueryRowContext(ctx, "SELECT 1 FROM pg_catalog.pg_database WHERE datname = current_database()").Scan(new(int)); err == nil {
-		pg = true
+	pg, err := dialectOf(dbConn)
+	if err != nil {
+		return err
 	}
+	if !pg {
+		// SQLite serves one process (MaxOpenConns 1): nothing to race.
+		return migrate(ctx, dbConn, false, ttlExemptTelegramIDs)
+	}
+	return withMigrateLock(ctx, dbConn, func(conn migrateDB) error {
+		return migrate(ctx, conn, true, ttlExemptTelegramIDs)
+	})
+}
+
+// dialectOf reports whether dbConn is a Postgres pool, from the driver Open
+// registered it with. It does no I/O, so it cannot mistake a failed read for
+// "not Postgres": an earlier SQL probe did, and a transient error on
+// Postgres then skipped the migration lock and ran the SQLite DDL. A driver
+// that is neither is an error, never a guess.
+func dialectOf(dbConn *sql.DB) (pg bool, err error) {
+	switch d := dbConn.Driver().(type) {
+	case *stdlib.Driver:
+		return true, nil
+	case *sqlite.Driver:
+		return false, nil
+	default:
+		return false, fmt.Errorf("migrate: unsupported database driver %T", d)
+	}
+}
+
+// migrate applies the schema on dbConn: the pool on SQLite, the locked
+// connection on Postgres.
+func migrate(ctx context.Context, dbConn migrateDB, pg bool, ttlExemptTelegramIDs []int64) error {
 	var stmts []string
 	if pg {
 		stmts = pgSchema()
@@ -99,6 +128,12 @@ func Migrate(ctx context.Context, dbConn *sql.DB, ttlExemptTelegramIDs ...int64)
 		time.Now().UTC(),
 	); err != nil {
 		return fmt.Errorf("migrate: stamp acquisition epoch: %w", err)
+	}
+	if _, err := dbConn.ExecContext(ctx,
+		`INSERT INTO connect_audience_epoch(id, enabled_at) VALUES(1, $1) ON CONFLICT DO NOTHING`,
+		time.Now().UTC(),
+	); err != nil {
+		return fmt.Errorf("migrate: stamp connect audience epoch: %w", err)
 	}
 	// oauth_pending_auth is only present at this point of the migration on
 	// Postgres (UseDBForOAuth is Postgres-only; on SQLite pending state is
@@ -526,6 +561,43 @@ func Migrate(ctx context.Context, dbConn *sql.DB, ttlExemptTelegramIDs ...int64)
 	if err := ensureCampaignSourceDigestFK(ctx, dbConn, pg); err != nil {
 		return err
 	}
+	// Personal Assistant connections (issue #1314); DDL in pa_connections.go.
+	if err := migratePAConnections(ctx, dbConn, pg); err != nil {
+		return err
+	}
+	// Personal Assistant linking secrets (issue #1314); DDL in pa_linking.go.
+	if err := migratePALinking(ctx, dbConn, pg); err != nil {
+		return err
+	}
+	// Personal Assistant consent and conversation state (issue #1313
+	// slice b); DDL in pa_convo.go.
+	if err := migratePAConvo(ctx, dbConn, pg); err != nil {
+		return err
+	}
+	// Personal Assistant run-loop queue, ledger and rate window (issue
+	// #1313 slice d1); DDL in pa_jobs.go. After pa_convo: it adds a
+	// column to pa_updates.
+	if err := migratePAJobs(ctx, dbConn, pg); err != nil {
+		return err
+	}
+	if err := migratePAOutbox(ctx, dbConn, pg); err != nil {
+		return err
+	}
+	// Personal Assistant approval and dispatch ledger (issue #1320 slice
+	// P2-S2); DDL in pa_approvals.go.
+	if err := migratePAApprovals(ctx, dbConn, pg); err != nil {
+		return err
+	}
+	// Personal Assistant standing permissions (issue #1320 slice P2-S10);
+	// DDL in pa_permissions.go.
+	if err := migratePAPermissions(ctx, dbConn, pg); err != nil {
+		return err
+	}
+	// Queue of Personal Assistant audit events that are not tool calls
+	// (issue #1320 slice P2-S15a); DDL in pa_audit_events.go.
+	if err := migratePAAuditEvents(ctx, dbConn, pg); err != nil {
+		return err
+	}
 	return dropLegacyColumns(ctx, dbConn, pg)
 }
 
@@ -553,14 +625,14 @@ func Migrate(ctx context.Context, dbConn *sql.DB, ttlExemptTelegramIDs ...int64)
 // already answered, so it goes instead. Dropping rather than leaving it is the
 // point: DESIGN.md described it as load-bearing, which is a live trap for the
 // next reader.
-func dropLegacyColumns(ctx context.Context, dbConn *sql.DB, pg bool) error {
+func dropLegacyColumns(ctx context.Context, dbConn migrateDB, pg bool) error {
 	return dropColumnIfPresent(ctx, dbConn, pg, "telegram_accounts", "bridge_token_hash")
 }
 
 // columnExists reports whether table already has column, in whichever dialect
 // is in play. Both catalogs are ordinary reads that take no table lock:
 // pg_attribute for Postgres and the pragma table for SQLite.
-func columnExists(ctx context.Context, dbConn *sql.DB, pg bool, table, column string) (bool, error) {
+func columnExists(ctx context.Context, dbConn migrateDB, pg bool, table, column string) (bool, error) {
 	q := `SELECT count(*) FROM pragma_table_info(?) WHERE name = ?`
 	if pg {
 		// Resolved through to_regclass so the lookup lands on exactly the
@@ -610,7 +682,7 @@ func columnExists(ctx context.Context, dbConn *sql.DB, pg bool, table, column st
 // lock: two pods can boot together, both read "present", and both issue the
 // drop, and IF EXISTS is what makes the loser a no-op instead of an error that
 // crashloops it.
-func dropColumnIfPresent(ctx context.Context, dbConn *sql.DB, pg bool, table, column string) error {
+func dropColumnIfPresent(ctx context.Context, dbConn migrateDB, pg bool, table, column string) error {
 	present, err := columnExists(ctx, dbConn, pg, table, column)
 	if err != nil {
 		return err
@@ -633,7 +705,7 @@ func dropColumnIfPresent(ctx context.Context, dbConn *sql.DB, pg bool, table, co
 // natively; SQLite needs us to inspect pragma_table_info first and skip the
 // ALTER when the column is there. Used by Migrate() to fold post-launch
 // schema additions into a single idempotent pass.
-func addColumnIfMissing(ctx context.Context, dbConn *sql.DB, pg bool, table, column, pgType, sqliteType string) error {
+func addColumnIfMissing(ctx context.Context, dbConn migrateDB, pg bool, table, column, pgType, sqliteType string) error {
 	if pg {
 		stmt := fmt.Sprintf(
 			`ALTER TABLE %s ADD COLUMN IF NOT EXISTS %s %s`,
@@ -689,7 +761,7 @@ func addColumnIfMissing(ctx context.Context, dbConn *sql.DB, pg bool, table, col
 // sqliteSourceDigestReferenced, which isSourceDigestFKViolation matches; the completeness trigger raises "CHECK
 // constraint failed", which nothing maps -- a half-set source_ref is a
 // programming error, not an operator refusal.
-func ensureCampaignSourceDigestFK(ctx context.Context, dbConn *sql.DB, pg bool) error {
+func ensureCampaignSourceDigestFK(ctx context.Context, dbConn migrateDB, pg bool) error {
 	var stmts []string
 	if pg {
 		stmts = []string{`DO $$
@@ -960,6 +1032,17 @@ func sqliteSchema() []string {
 			outcome TEXT NOT NULL DEFAULT ''
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_updates_pending ON bot_updates(update_id) WHERE processed_at IS NULL`,
+		// Personal Assistant bot webhook deliveries (issue #1313, threat
+		// model T4). A separate table from bot_updates because the PA is a
+		// different bot and update_id is only unique per bot. The primary key
+		// is the deduplication: a Telegram retry of an update that was
+		// already handled hits ON CONFLICT DO NOTHING and never causes a
+		// second run or a second budget charge. Only the id and the time are
+		// stored -- no chat id, no principal, no content.
+		`CREATE TABLE IF NOT EXISTS pa_updates (
+			update_id INTEGER PRIMARY KEY,
+			received_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
 		// Broadcast campaigns (issue-439). One row per prepared broadcast;
 		// the row is also the approval record. content_hash and
 		// selector_hash are what a human approval is bound to -- see
@@ -1106,6 +1189,22 @@ func sqliteSchema() []string {
 			id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
 			enabled_at DATETIME NOT NULL
 		)`,
+		// Connect audience counters: monthly counts of completed sign-ins by
+		// country and, separately, by language. Deliberately no account,
+		// client, or timestamp; see connect_audience.go.
+		`CREATE TABLE IF NOT EXISTS connect_audience_monthly (
+			month TEXT NOT NULL,
+			dimension TEXT NOT NULL CHECK (dimension IN ('country','language')),
+			value TEXT NOT NULL,
+			count BIGINT NOT NULL,
+			PRIMARY KEY (month, dimension, value)
+		)`,
+		// When counting began, so an earlier month reads as not collected
+		// and never as zero.
+		`CREATE TABLE IF NOT EXISTS connect_audience_epoch (
+			id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+			enabled_at DATETIME NOT NULL
+		)`,
 		// Dialogs hidden from every connected client (mctl-telegram#1152);
 		// see hidden_dialogs.go.
 		`CREATE TABLE IF NOT EXISTS hidden_dialogs (
@@ -1114,6 +1213,19 @@ func sqliteSchema() []string {
 			title TEXT NOT NULL DEFAULT '',
 			hidden_at DATETIME NOT NULL,
 			PRIMARY KEY (user_id, peer)
+		)`,
+		// Dashboard templates (MCP Apps). One row per custom template for
+		// one account. The body is the validated tg-dashboard/v1 document.
+		// Built-in templates are not stored here. No message text is copied
+		// into this table by the server; the body is the template the
+		// account author saved.
+		`CREATE TABLE IF NOT EXISTS dashboard_templates (
+			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			template_id TEXT NOT NULL,
+			title TEXT NOT NULL,
+			body TEXT NOT NULL,
+			updated_at TEXT NOT NULL,
+			PRIMARY KEY (user_id, template_id)
 		)`,
 	}
 }
@@ -1317,6 +1429,12 @@ func pgSchema() []string {
 			outcome TEXT NOT NULL DEFAULT ''
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_updates_pending ON bot_updates(update_id) WHERE processed_at IS NULL`,
+		// PA bot webhook deliveries (issue #1313) -- see the sqliteSchema
+		// comment on this table.
+		`CREATE TABLE IF NOT EXISTS pa_updates (
+			update_id BIGINT PRIMARY KEY,
+			received_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`,
 		// Broadcast campaigns (issue-439) -- see the sqliteSchema comment on
 		// this table for why the row is also the approval record.
 		`CREATE TABLE IF NOT EXISTS broadcast_campaigns (
@@ -1428,6 +1546,22 @@ func pgSchema() []string {
 			id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
 			enabled_at TIMESTAMPTZ NOT NULL
 		)`,
+		// Connect audience counters: monthly counts of completed sign-ins by
+		// country and, separately, by language. Deliberately no account,
+		// client, or timestamp; see connect_audience.go.
+		`CREATE TABLE IF NOT EXISTS connect_audience_monthly (
+			month TEXT NOT NULL,
+			dimension TEXT NOT NULL CHECK (dimension IN ('country','language')),
+			value TEXT NOT NULL,
+			count BIGINT NOT NULL,
+			PRIMARY KEY (month, dimension, value)
+		)`,
+		// When counting began, so an earlier month reads as not collected
+		// and never as zero.
+		`CREATE TABLE IF NOT EXISTS connect_audience_epoch (
+			id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+			enabled_at TIMESTAMPTZ NOT NULL
+		)`,
 		// Dialogs hidden from every connected client (mctl-telegram#1152) --
 		// see the sqliteSchema comment on this table.
 		`CREATE TABLE IF NOT EXISTS hidden_dialogs (
@@ -1436,6 +1570,15 @@ func pgSchema() []string {
 			title TEXT NOT NULL DEFAULT '',
 			hidden_at TIMESTAMPTZ NOT NULL,
 			PRIMARY KEY (user_id, peer)
+		)`,
+		// Dashboard templates (MCP Apps). See the sqliteSchema comment.
+		`CREATE TABLE IF NOT EXISTS dashboard_templates (
+			user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			template_id TEXT NOT NULL,
+			title TEXT NOT NULL,
+			body TEXT NOT NULL,
+			updated_at TEXT NOT NULL,
+			PRIMARY KEY (user_id, template_id)
 		)`,
 	}
 }

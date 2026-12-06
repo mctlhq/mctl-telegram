@@ -11,7 +11,7 @@ func newPoolFixture(t *testing.T) (*PoolProvider, *Issuer, *RevocationCache) {
 	t.Helper()
 	store := newTestLocaljwtStore(t)
 	cache := NewRevocationCache(store, time.Minute)
-	p, err := NewPoolProvider(PoolProviderConfig{Secret: testSecret, ExpectedIssuer: testIssuer, RevocationCache: cache})
+	p, err := NewPoolProvider(PoolProviderConfig{Secret: testSecret, ExpectedIssuer: testIssuer, RevocationCache: cache, Names: []string{"main"}})
 	if err != nil {
 		t.Fatalf("new pool provider: %v", err)
 	}
@@ -22,6 +22,22 @@ func newPoolFixture(t *testing.T) (*PoolProvider, *Issuer, *RevocationCache) {
 func TestNewPoolProvider_RefusesNilRevocationCache(t *testing.T) {
 	if _, err := NewPoolProvider(PoolProviderConfig{Secret: testSecret, ExpectedIssuer: testIssuer}); err == nil {
 		t.Fatal("a pool provider without a revocation cache must not exist")
+	}
+}
+
+// A provider with no accepted names, or with a name no token can carry, must
+// not exist: the route would otherwise look wired while refusing every token.
+func TestNewPoolProvider_RefusesMissingOrInvalidNames(t *testing.T) {
+	cache := NewRevocationCache(newTestLocaljwtStore(t), time.Minute)
+	for label, names := range map[string][]string{
+		"nil":     nil,
+		"empty":   {},
+		"invalid": {"main", "Bad_Name"},
+	} {
+		cfg := PoolProviderConfig{Secret: testSecret, ExpectedIssuer: testIssuer, RevocationCache: cache, Names: names}
+		if p, err := NewPoolProvider(cfg); err == nil || p != nil {
+			t.Errorf("%s names: built = %t, err = %v, want an error and no provider", label, p != nil, err)
+		}
 	}
 }
 
@@ -98,7 +114,7 @@ func TestPoolProvider_RevokedJtiRejected_BlanketDoesNotRevokePool(t *testing.T) 
 	store := newTestLocaljwtStore(t)
 	ctx := context.Background()
 	cache := NewRevocationCache(store, time.Minute)
-	p, err := NewPoolProvider(PoolProviderConfig{Secret: testSecret, ExpectedIssuer: testIssuer, RevocationCache: cache})
+	p, err := NewPoolProvider(PoolProviderConfig{Secret: testSecret, ExpectedIssuer: testIssuer, RevocationCache: cache, Names: []string{"main"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +151,7 @@ func TestPoolProvider_RevokedJtiRejected_BlanketDoesNotRevokePool(t *testing.T) 
 func TestPoolProvider_ColdCacheErrorFailsClosed(t *testing.T) {
 	broken := newBrokenLocaljwtStore(t, "poolbroken")
 	cache := NewRevocationCache(broken, time.Minute)
-	p, _ := NewPoolProvider(PoolProviderConfig{Secret: testSecret, ExpectedIssuer: testIssuer, RevocationCache: cache})
+	p, _ := NewPoolProvider(PoolProviderConfig{Secret: testSecret, ExpectedIssuer: testIssuer, RevocationCache: cache, Names: []string{"main"}})
 	iss, _ := NewIssuer(testSecret, testIssuer)
 	tok, _ := iss.Mint(Claims{Subject: "pool:main", Audience: []string{PoolAudience}, Jti: "pj"}, time.Hour)
 	r := httptest.NewRequest("POST", "/", nil)
