@@ -166,6 +166,23 @@ func migrateAgent(ctx context.Context, dbConn migrateDB, pg bool) error {
 	if err := addColumnIfMissing(ctx, dbConn, pg, "agent_profiles", "assistant_installed_at", "TIMESTAMPTZ", "DATETIME"); err != nil {
 		return err
 	}
+	// agent_profiles.listener_enabled_at: when the listener was last switched
+	// on. Updates Telegram dates before it are a replay of an earlier period
+	// and never become jobs or commands (#1647). NULL for a profile that was
+	// already listening when the column appeared.
+	if err := addColumnIfMissing(ctx, dbConn, pg, "agent_profiles", "listener_enabled_at", "TIMESTAMPTZ", "DATETIME"); err != nil {
+		return err
+	}
+	// conversations.prior_message_at and history_clear_before (#1647): what
+	// Telegram's own history said about the chat. The first is the date of a
+	// message found before the assistant install, the second the moment
+	// before which the history was read and held nothing. Both NULL means
+	// never observed.
+	for _, col := range []string{"prior_message_at", "history_clear_before"} {
+		if err := addColumnIfMissing(ctx, dbConn, pg, "conversations", col, "TIMESTAMPTZ", "DATETIME"); err != nil {
+			return err
+		}
+	}
 	// Managed runtime (ADR 0008): which worker runs the account's jobs, and
 	// the consent the owner gave to the managed data flow.
 	if err := addColumnIfMissing(ctx, dbConn, pg, "agent_profiles", "runtime",
@@ -193,6 +210,11 @@ func migrateAgent(ctx context.Context, dbConn migrateDB, pg bool) error {
 	// agent_jobs.runtime: the runtime the job was last claimed under
 	// (own|managed). NULL means never claimed since the column existed.
 	if err := addColumnIfMissing(ctx, dbConn, pg, "agent_jobs", "runtime", "TEXT", "TEXT"); err != nil {
+		return err
+	}
+	// conversations.unanswered_alert_at (#1646): when the owner was last told
+	// this chat got no reply.
+	if err := addColumnIfMissing(ctx, dbConn, pg, "conversations", "unanswered_alert_at", "TIMESTAMPTZ", "DATETIME"); err != nil {
 		return err
 	}
 	// conversations.peer_contact: whether the peer was in the owner's

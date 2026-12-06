@@ -35,6 +35,9 @@ type account struct {
 	senderAllowlist map[int64]struct{}
 	mgr             *updates.Manager
 	savedCommandMu  sync.Mutex
+	// history reads chat history over the account's live client, nil until
+	// RunFor attaches one. Guarded by Listener.mu.
+	history historyAPI
 }
 
 type sentMessageKey struct {
@@ -238,7 +241,9 @@ func (l *Listener) RunFor(ctx context.Context, userID int64, c *gotdtelegram.Cli
 // and finishRun revokes the session row. Without this a dead key was polled
 // every savedHistoryInterval until something else noticed (about 49k
 // rejected calls over three days on preview, 2026-10-24..26).
-func (l *Listener) runWithPoller(ctx context.Context, a *account, api savedHistoryAPI, run func(context.Context) error) error {
+func (l *Listener) runWithPoller(ctx context.Context, a *account, api historyAPI, run func(context.Context) error) error {
+	l.setHistory(a, api)
+	defer l.setHistory(a, nil)
 	runCtx, cancelRun := context.WithCancel(ctx)
 	defer cancelRun()
 	pollCtx, cancelPoll := context.WithCancel(ctx)
@@ -422,6 +427,9 @@ func (l *Listener) persistExtracted(ctx context.Context, acct *account, ex Extra
 }
 
 func (l *Listener) persist(ctx context.Context, acct *account, ex Extracted) error {
+	if skip, err := l.skipReplayed(ctx, acct, ex); err != nil || skip {
+		return err
+	}
 	switch ex.Event.Kind {
 	case db.EventKindPrivateMessage, db.EventKindMessageEdit:
 		username, displayName := senderIdentityFromMeta(ex.Event.Meta)
@@ -450,6 +458,11 @@ func (l *Listener) persist(ctx context.Context, acct *account, ex Extracted) err
 			return fmt.Errorf("load profile for audience: %w", err)
 		}
 		if err == nil {
+			if policy.NeedsHistoryCheck(*profile, *conv) {
+				if err := l.checkHistory(ctx, acct, *profile, conv, ex.SenderAccessHash); err != nil {
+					return err
+				}
+			}
 			if reason, out := policy.AudienceExcluded(*profile, *conv); out {
 				slog.Debug("agent listener: outside the assistant's audience", "user_id", acct.userID, "conversation_id", conv.ID, "reason", reason)
 				return nil

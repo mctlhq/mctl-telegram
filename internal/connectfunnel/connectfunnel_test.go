@@ -83,7 +83,7 @@ type faultStore struct {
 	hangInsert   bool
 }
 
-func (f *faultStore) InsertConnectGrant(ctx context.Context, userID int64, clientID, client string, grantedAt time.Time) error {
+func (f *faultStore) InsertConnectGrant(ctx context.Context, userID int64, clientID, client string, grantedAt, joinSince time.Time) error {
 	f.mu.Lock()
 	fail, hang := f.failInsert, f.hangInsert
 	f.mu.Unlock()
@@ -94,7 +94,7 @@ func (f *faultStore) InsertConnectGrant(ctx context.Context, userID int64, clien
 		<-ctx.Done()
 		return ctx.Err()
 	}
-	return f.Store.InsertConnectGrant(ctx, userID, clientID, client, grantedAt)
+	return f.Store.InsertConnectGrant(ctx, userID, clientID, client, grantedAt, joinSince)
 }
 
 func (f *faultStore) CloseConnectGrants(ctx context.Context, userID int64, clientID string, callAt time.Time, window time.Duration, now time.Time) ([]string, error) {
@@ -253,6 +253,94 @@ func TestNoCallCountsNoneOnceAfterWindow(t *testing.T) {
 	tr.Reconcile(ctx)
 	tr.Reconcile(ctx)
 	assertCounts(t, f.m, map[string]int{"chatgpt/none_within_window/": 1})
+}
+
+// The 2026-12-05 false page (issue #1657): a first call 51 minutes after the
+// grant. The durations are literal so that shrinking Window fails here.
+func TestSlowFirstCallStillCountsOk(t *testing.T) {
+	f := newFixture(t)
+	tr := f.tracker()
+	ctx := context.Background()
+
+	tr.Granted(ctx, f.alice, chatgptClient, "", chatgptRedir)
+	f.clock.advance(30 * time.Minute)
+	tr.Reconcile(ctx)
+	f.clock.advance(21 * time.Minute)
+	tr.Called(ctx, f.alice, chatgptClient)
+
+	assertCounts(t, f.m, map[string]int{"chatgpt/ok/": 1})
+}
+
+// One user authorizing twice is one attempt, whether or not a call follows.
+func TestReauthorizationJoinsTheOpenGrant(t *testing.T) {
+	for want, call := range map[string]bool{"chatgpt/none_within_window/": false, "chatgpt/ok/": true} {
+		t.Run(want, func(t *testing.T) {
+			f := newFixture(t)
+			tr := f.tracker()
+			ctx := context.Background()
+
+			tr.Granted(ctx, f.alice, chatgptClient, "", chatgptRedir)
+			f.clock.advance(27 * time.Second)
+			tr.Granted(ctx, f.alice, chatgptClient, "", chatgptRedir)
+			if call {
+				tr.Called(ctx, f.alice, chatgptClient)
+			}
+			f.clock.advance(pastJudgement)
+			tr.Reconcile(ctx)
+
+			assertCounts(t, f.m, map[string]int{want: 1})
+		})
+	}
+}
+
+// Joining is per user and client.
+func TestReauthorizationDoesNotJoinAnotherPair(t *testing.T) {
+	f := newFixture(t)
+	tr := f.tracker()
+	ctx := context.Background()
+
+	tr.Granted(ctx, f.alice, chatgptClient, "", chatgptRedir)
+	tr.Granted(ctx, f.bob, chatgptClient, "", chatgptRedir)
+	tr.Granted(ctx, f.alice, claudeClient, "", claudeRedir)
+	f.clock.advance(pastJudgement)
+	tr.Reconcile(ctx)
+
+	assertCounts(t, f.m, map[string]int{"chatgpt/none_within_window/": 2, "claude/none_within_window/": 1})
+}
+
+// A client that keeps re-authorizing and never calls is the broken connector
+// the funnel exists for: joining must not push its judgement away for good.
+func TestReauthorizationLoopIsStillJudged(t *testing.T) {
+	f := newFixture(t)
+	tr := f.tracker()
+	ctx := context.Background()
+
+	for elapsed := time.Duration(0); elapsed < 3*Window; elapsed += 10 * time.Minute {
+		tr.Granted(ctx, f.alice, chatgptClient, "", chatgptRedir)
+		f.clock.advance(10 * time.Minute)
+		tr.Reconcile(ctx)
+	}
+
+	if got := f.m.snapshot()["chatgpt/none_within_window/"]; got < 2 {
+		t.Fatalf("none_within_window = %d, want at least 2 after %v of re-authorizing: %v", got, 3*Window, f.m.snapshot())
+	}
+}
+
+// A grant made after a restart is its own attempt: joined to the row from
+// before it, it would be judged unknown/restart and never observed.
+func TestReauthorizationAfterRestartIsNotAbsorbed(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+
+	f.tracker().Granted(ctx, f.alice, chatgptClient, "", chatgptRedir)
+	f.clock.advance(time.Minute)
+	next := f.tracker()
+	f.clock.advance(time.Minute)
+	next.Granted(ctx, f.alice, chatgptClient, "", chatgptRedir)
+	f.clock.advance(pastJudgement)
+	next.Reconcile(ctx)
+
+	assertCounts(t, f.m, map[string]int{"chatgpt/unknown/restart": 1, "chatgpt/none_within_window/": 1})
 }
 
 func TestCallAfterWindowDoesNotCountOk(t *testing.T) {

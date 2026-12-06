@@ -8,6 +8,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -306,7 +307,7 @@ func TestS2I6_ToolResultStoredAndTaints(t *testing.T) {
 		if !h.tainted(aliceID, conv) {
 			t.Fatal("a tool result did not taint")
 		}
-		frags, err := h.loop.loadFragments(context.Background(), aliceID, conv)
+		frags, err := h.loop.loadFragments(context.Background(), aliceID, conv, math.MaxInt64)
 		if err != nil {
 			t.Fatal(err)
 		}

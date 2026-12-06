@@ -18,6 +18,7 @@ func TestOnMessage_ProgrammaticSendEchoDoesNotTriggerTakeover(t *testing.T) {
 
 	l.MarkSent(acct.userID, 777)
 	echo := &tg.Message{
+		Date:    recent(),
 		ID:      777,
 		Out:     true,
 		PeerID:  &tg.PeerUser{UserID: recruit},
@@ -56,6 +57,7 @@ func TestOnMessage_ProgrammaticSendMarkerSurvivesListenerRestart(t *testing.T) {
 	l.MarkSent(acct.userID, 779)
 	restarted := New(store, l.Queue, nil, nil)
 	echo := &tg.Message{
+		Date:    recent(),
 		ID:      779,
 		Out:     true,
 		PeerID:  &tg.PeerUser{UserID: recruit},
@@ -82,6 +84,7 @@ func TestOnMessage_UnmarkedOwnerOutgoingStillTriggersTakeover(t *testing.T) {
 	}
 
 	human := &tg.Message{
+		Date:    recent(),
 		ID:      778,
 		Out:     true,
 		PeerID:  &tg.PeerUser{UserID: recruit},
@@ -112,11 +115,12 @@ func TestOnMessage_OwnerEditOfAgentSendTriggersTakeover(t *testing.T) {
 
 	l.MarkSent(acct.userID, 780)
 	edit := &tg.Message{
+		Date:     recent(),
 		ID:       780,
 		Out:      true,
 		PeerID:   &tg.PeerUser{UserID: recruit},
 		Message:  "agent reply, corrected by the owner",
-		EditDate: 1_700_000_000,
+		EditDate: recent(),
 	}
 	if err := l.onMessage(ctx, acct, ents(), edit, true); err != nil {
 		t.Fatalf("owner edit: %v", err)
@@ -148,7 +152,7 @@ func TestOnMessage_HiddenEditOfAgentSendDoesNotTakeOver(t *testing.T) {
 		EditHide: true,
 		PeerID:   &tg.PeerUser{UserID: recruit},
 		Message:  "agent reply with a link preview",
-		Date:     1_700_000_000,
+		Date:     recent(),
 	}
 	if err := l.onMessage(ctx, acct, ents(), hidden, true); err != nil {
 		t.Fatalf("hidden edit: %v", err)
@@ -180,8 +184,8 @@ func TestOnMessage_EditedAgentSendDeliveredAsNewTriggersTakeover(t *testing.T) {
 		Out:      true,
 		PeerID:   &tg.PeerUser{UserID: recruit},
 		Message:  "agent reply, corrected by the owner",
-		Date:     1_700_000_000,
-		EditDate: 1_700_000_060,
+		Date:     recent(),
+		EditDate: recent() + 60,
 	}
 	if err := l.onMessage(ctx, acct, ents(), recovered, false); err != nil {
 		t.Fatalf("recovered edit: %v", err)
@@ -212,8 +216,8 @@ func TestOnMessage_HiddenEditedAgentSendDeliveredAsNewIsEcho(t *testing.T) {
 		EditHide: true,
 		PeerID:   &tg.PeerUser{UserID: recruit},
 		Message:  "agent reply with a link preview",
-		Date:     1_700_000_000,
-		EditDate: 1_700_000_060,
+		Date:     recent(),
+		EditDate: recent() + 60,
 	}
 	if err := l.onMessage(ctx, acct, ents(), recovered, false); err != nil {
 		t.Fatalf("hidden recovered edit: %v", err)
