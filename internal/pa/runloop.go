@@ -1357,7 +1357,7 @@ func (l *RunLoop) AdmitToolCall(ctx context.Context, job PAJob, server, tool str
 			if isStale(err) {
 				res = ResultFenced
 			}
-			l.spans.step(job.ref.JobID, "", job.ref.Attempt, SpanTool, began, l.now(), new(runAttrs).result(res).tool(name, l.toolKnown(name)), false)
+			l.spans.step(job.ref.JobID, "", job.ref.Attempt, SpanTool, began, l.now(), new(runAttrs).result(res).tool(name, l.toolKnown(name)), res == ResultDenied)
 		}
 		l.typing.stop(job.ref.JobID)
 		l.endRun(job.ref, err)
