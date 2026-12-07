@@ -110,6 +110,20 @@ func refusals() []refusal {
 		{name: "list cursor with enum", rule: "selector_missing_field", mutate: func(d, _ m) {
 			tool(d, 0)["inputSchema"].(m)["properties"].(m)["cursor"] = m{"type": "string", "enum": []any{"x"}}
 		}},
+		// The list output must carry the cursor and may omit it on the last page.
+		{name: "list output without nextCursor", rule: "selector_missing_field", mutate: func(d, _ m) {
+			delete(tool(d, 0)["outputSchema"].(m)["properties"].(m), "nextCursor")
+		}},
+		{name: "list nextCursor required", rule: "selector_missing_field", mutate: func(d, _ m) {
+			o := tool(d, 0)["outputSchema"].(m)
+			o["required"] = append(o["required"].([]any), "nextCursor")
+		}},
+		{name: "list nextCursor too short", rule: "selector_missing_field", mutate: func(d, _ m) {
+			tool(d, 0)["outputSchema"].(m)["properties"].(m)["nextCursor"] = m{"type": "string", "maxLength": 20.0}
+		}},
+		{name: "list nextCursor with pattern", rule: "selector_missing_field", mutate: func(d, _ m) {
+			tool(d, 0)["outputSchema"].(m)["properties"].(m)["nextCursor"] = m{"type": "string", "maxLength": 128.0, "pattern": "^a+$"}
+		}},
 		{name: "onOversize truncate", rule: "on_oversize_not_refuse", mutate: func(d, _ m) { spec(d)["limits"].(m)["onOversize"] = "truncate" }},
 		{name: "content digest mismatch", rule: "content_digest_mismatch", opt: fixture.Options{KeepContentDigest: true},
 			mutate: func(_, s m) { projectsOf(s)[0].(m)["title"] = "Alpha changed" }},

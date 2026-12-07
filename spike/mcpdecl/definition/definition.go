@@ -709,7 +709,7 @@ func checkSelector(t *Tool, cols map[string][]map[string]any, path string) error
 		if inputHasOtherThanCursor(t.Input) {
 			return refuse(RuleSelectorMissingField, ptr(path, "op"))
 		}
-		if !acceptsCursors(t.Input) {
+		if !acceptsCursors(t.Input, "cursor") {
 			return refuse(RuleSelectorMissingField, ptr(path, "op"))
 		}
 		it := t.Output.Property2("items")
@@ -720,7 +720,7 @@ func checkSelector(t *Tool, cols map[string][]map[string]any, path string) error
 		if itemSchema.Type() != "object" {
 			return refuse(RuleSelectorMissingField, ptr(path, "op"))
 		}
-		if nc := t.Output.Property2("nextCursor"); nc != nil && nc.Type() != "string" {
+		if !acceptsCursors(t.Output, "nextCursor") {
 			return refuse(RuleSelectorMissingField, ptr(path, "op"))
 		}
 	case "getByKey":
@@ -759,13 +759,14 @@ var (
 	maxCursorLen = base64.RawURLEncoding.EncodedLen(binary.MaxVarintLen64 + CursorMACLen)
 )
 
-// acceptsCursors reports whether a list input schema accepts every cursor the
-// resolver can emit and allows the first call without one. Otherwise a
-// client receives a nextCursor it cannot send back, and the rest of the
-// collection is unreachable.
-func acceptsCursors(in *schema.Schema) bool {
-	c := in.Property2("cursor")
-	if c == nil || c.Type() != "string" || in.RequiredProperty("cursor") {
+// acceptsCursors reports whether property name of obj accepts every cursor
+// the resolver can emit and may be absent. On the input side the first call
+// has no cursor; on the output side the final page has none. Otherwise a
+// client receives a nextCursor it cannot send back, or a page fails output
+// validation, and the rest of the collection is unreachable.
+func acceptsCursors(obj *schema.Schema, name string) bool {
+	c := obj.Property2(name)
+	if c == nil || c.Type() != "string" || obj.RequiredProperty(name) {
 		return false
 	}
 	minLen, maxLen, hasMax, restricted := c.StringConstraints()
