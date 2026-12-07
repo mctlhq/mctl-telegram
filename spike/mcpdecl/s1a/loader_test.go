@@ -97,6 +97,19 @@ func refusals() []refusal {
 		{name: "zero effective page size", rule: "limit_out_of_range", mutate: func(d, _ m) {
 			tool(d, 0)["outputSchema"].(m)["properties"].(m)["items"].(m)["maxItems"] = 0.0
 		}},
+		// A list tool must accept the nextCursor it returns.
+		{name: "list input without cursor", rule: "selector_missing_field", mutate: func(d, _ m) {
+			delete(tool(d, 0)["inputSchema"].(m)["properties"].(m), "cursor")
+		}},
+		{name: "list cursor required", rule: "selector_missing_field", mutate: func(d, _ m) {
+			tool(d, 0)["inputSchema"].(m)["required"] = []any{"cursor"}
+		}},
+		{name: "list cursor too short", rule: "selector_missing_field", mutate: func(d, _ m) {
+			tool(d, 0)["inputSchema"].(m)["properties"].(m)["cursor"] = m{"type": "string", "maxLength": 20.0}
+		}},
+		{name: "list cursor with enum", rule: "selector_missing_field", mutate: func(d, _ m) {
+			tool(d, 0)["inputSchema"].(m)["properties"].(m)["cursor"] = m{"type": "string", "enum": []any{"x"}}
+		}},
 		{name: "onOversize truncate", rule: "on_oversize_not_refuse", mutate: func(d, _ m) { spec(d)["limits"].(m)["onOversize"] = "truncate" }},
 		{name: "content digest mismatch", rule: "content_digest_mismatch", opt: fixture.Options{KeepContentDigest: true},
 			mutate: func(_, s m) { projectsOf(s)[0].(m)["title"] = "Alpha changed" }},

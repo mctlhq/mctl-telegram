@@ -2,6 +2,8 @@
 package definition
 
 import (
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -707,6 +709,9 @@ func checkSelector(t *Tool, cols map[string][]map[string]any, path string) error
 		if inputHasOtherThanCursor(t.Input) {
 			return refuse(RuleSelectorMissingField, ptr(path, "op"))
 		}
+		if !acceptsCursors(t.Input) {
+			return refuse(RuleSelectorMissingField, ptr(path, "op"))
+		}
 		it := t.Output.Property2("items")
 		if it == nil || it.Type() != "array" {
 			return refuse(RuleSelectorMissingField, ptr(path, "op"))
@@ -742,6 +747,29 @@ func checkSelector(t *Tool, cols map[string][]map[string]any, path string) error
 		}
 	}
 	return nil
+}
+
+// CursorMACLen is the length of the HMAC tag in a list cursor. A cursor is
+// base64url (no padding) of a uvarint offset followed by the tag, so its
+// length lies between the two bounds below.
+const CursorMACLen = 16
+
+var (
+	minCursorLen = base64.RawURLEncoding.EncodedLen(1 + CursorMACLen)
+	maxCursorLen = base64.RawURLEncoding.EncodedLen(binary.MaxVarintLen64 + CursorMACLen)
+)
+
+// acceptsCursors reports whether a list input schema accepts every cursor the
+// resolver can emit and allows the first call without one. Otherwise a
+// client receives a nextCursor it cannot send back, and the rest of the
+// collection is unreachable.
+func acceptsCursors(in *schema.Schema) bool {
+	c := in.Property2("cursor")
+	if c == nil || c.Type() != "string" || in.RequiredProperty("cursor") {
+		return false
+	}
+	minLen, maxLen, hasMax, restricted := c.StringConstraints()
+	return !restricted && hasMax && maxLen >= maxCursorLen && minLen <= minCursorLen
 }
 
 func inputHasOtherThanCursor(s *schema.Schema) bool {

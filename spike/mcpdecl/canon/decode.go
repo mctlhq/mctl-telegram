@@ -319,7 +319,7 @@ func hex4(data []byte, at int) (rune, bool) {
 	if at+4 > len(data) {
 		return 0, false
 	}
-	v, err := strconv.ParseUint(string(data[at:at+4]), 16, 32)
+	v, err := strconv.ParseUint(string(data[at:at+4]), 16, 16)
 	if err != nil {
 		return 0, false
 	}

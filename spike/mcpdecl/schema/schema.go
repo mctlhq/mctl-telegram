@@ -355,5 +355,11 @@ func (s *Schema) Items() *Schema { return s.items }
 // MaxItems returns the maxItems bound of an array schema.
 func (s *Schema) MaxItems() int { return s.maxItems }
 
+// StringConstraints reports the string keywords: minLength, maxLength
+// (with whether it is set) and whether a pattern or enum restricts values.
+func (s *Schema) StringConstraints() (minLen, maxLen int, hasMax, restricted bool) {
+	return s.minLength, s.maxLength, s.hasMaxLen, s.pattern != nil || s.enum != nil
+}
+
 // String describes the schema type for diagnostics (no values).
 func (s *Schema) String() string { return fmt.Sprintf("schema(%s)", s.typ) }

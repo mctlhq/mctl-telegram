@@ -49,7 +49,7 @@ func (s *Static) mac(rev *definition.Revision, tool *definition.Tool, offset uin
 		h.Write([]byte(p))
 		h.Write([]byte{0})
 	}
-	return h.Sum(nil)[:16]
+	return h.Sum(nil)[:definition.CursorMACLen]
 }
 
 func (s *Static) encodeCursor(rev *definition.Revision, tool *definition.Tool, offset uint64) string {
@@ -64,7 +64,7 @@ func (s *Static) decodeCursor(rev *definition.Revision, tool *definition.Tool, c
 		return 0, ErrInvalidInput
 	}
 	off, n := binary.Uvarint(raw)
-	if n <= 0 || len(raw)-n != 16 {
+	if n <= 0 || len(raw)-n != definition.CursorMACLen {
 		return 0, ErrInvalidInput
 	}
 	if !hmac.Equal(raw[n:], s.mac(rev, tool, off)) {
