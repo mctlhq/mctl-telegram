@@ -40,7 +40,7 @@ Both run stateless with JSON responses; neither required nor returned an
 | S1a-T9 output validation | pass | pass |
 | S1a-T10 in-process (counting transport, resolver, DNS dial) | pass | pass |
 | S1a-T10 build level (model-client denylist, go.mod allowlist) | pass | pass |
-| S1a-T10 process level (`scripts/netobs.sh`) | NOT_RUN locally | NOT_RUN locally |
+| S1a-T10 process level (`scripts/netobs.sh`) | pass in CI (NOT_RUN locally) | pass in CI (NOT_RUN locally) |
 
 S1a-T10 process level was `NOT_RUN` in the authoring environment (no `strace`,
 no `sudo`, `unshare --net` not permitted). The trace parser and its checks are
@@ -48,6 +48,13 @@ unit tested on synthetic traces (`netobs/`), but the observation itself has
 not been executed. In CI the step runs with `MCPDECL_REQUIRE_NETOBS=1`, so an
 unavailable observation fails the job. Task 5 must not count T10 as passed
 until the CI step has run green.
+
+CI run of `969c4ec` (mctl-telegram Actions run 47867265395, job `test-core`
+on `ubuntu-latest`, 2026-12-07): `S1a-T10 process level: control observed (9
+events), suite clean (47 loopback events)`. The positive control's
+non-loopback connect and port-53 send were seen; the whole suite, both SDKs,
+made only loopback connections and no DNS send. The process-level part is
+therefore passed for this commit.
 
 ## Exact SDK envelopes
 
