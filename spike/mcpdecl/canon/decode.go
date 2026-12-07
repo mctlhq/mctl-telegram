@@ -62,8 +62,10 @@ func DecodeYAML(data []byte) (any, error) {
 		}
 		return nil, refuse(RuleSyntax, "")
 	}
+	// Only a clean end of stream is one document. A second document, valid
+	// or not, is refused rather than ignored.
 	var extra yaml.Node
-	if err := dec.Decode(&extra); err == nil {
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
 		return nil, refuse(RuleMultiDocument, "")
 	}
 	if root.Kind != yaml.DocumentNode || len(root.Content) != 1 {

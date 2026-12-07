@@ -530,7 +530,12 @@ func buildLimits(spec obj) (Limits, error) {
 	if m == nil {
 		return l, refuse(RuleLimitOutOfRange, ptr(lim.path, "callTimeout"))
 	}
-	n, _ := strconv.Atoi(m[1])
+	// Bound the number before scaling it: a large n would overflow
+	// time.Duration and could wrap back into the allowed range.
+	n, err := strconv.Atoi(m[1])
+	if err != nil || (m[2] == "s" && n > 30) || (m[2] == "ms" && n > 30000) {
+		return l, refuse(RuleLimitOutOfRange, ptr(lim.path, "callTimeout"))
+	}
 	if m[2] == "s" {
 		l.CallTimeout = time.Duration(n) * time.Second
 	} else {

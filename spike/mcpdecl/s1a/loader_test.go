@@ -90,6 +90,9 @@ func refusals() []refusal {
 		{name: "missing limit", rule: "limit_missing", mutate: func(d, _ m) { delete(spec(d)["limits"].(m), "maxResponseBytes") }},
 		{name: "out-of-range limit", rule: "limit_out_of_range", mutate: func(d, _ m) { spec(d)["limits"].(m)["maxConcurrentCalls"] = 1000.0 }},
 		{name: "out-of-range timeout", rule: "limit_out_of_range", mutate: func(d, _ m) { spec(d)["limits"].(m)["callTimeout"] = "10m" }},
+		// 18446744074s * time.Second wraps int64 to about 290ms, inside the range.
+		{name: "overflowing timeout", rule: "limit_out_of_range", mutate: func(d, _ m) { spec(d)["limits"].(m)["callTimeout"] = "18446744074s" }},
+		{name: "timeout beyond int", rule: "limit_out_of_range", mutate: func(d, _ m) { spec(d)["limits"].(m)["callTimeout"] = "99999999999999999999s" }},
 		{name: "onOversize truncate", rule: "on_oversize_not_refuse", mutate: func(d, _ m) { spec(d)["limits"].(m)["onOversize"] = "truncate" }},
 		{name: "content digest mismatch", rule: "content_digest_mismatch", opt: fixture.Options{KeepContentDigest: true},
 			mutate: func(_, s m) { projectsOf(s)[0].(m)["title"] = "Alpha changed" }},
