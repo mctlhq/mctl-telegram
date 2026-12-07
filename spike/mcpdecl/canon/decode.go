@@ -29,6 +29,7 @@ const (
 	RuleMultiDocument   = "multi_document"
 	RuleSyntax          = "syntax"
 	RuleTrailingData    = "trailing_data"
+	RuleLoneSurrogate   = "unpaired_surrogate"
 	maxIntegerMagnitude = 1<<53 - 1
 )
 
@@ -176,10 +177,14 @@ func checkInt(x int64, path string) (any, error) {
 }
 
 // DecodeJSON decodes one JSON document to the same data model, refusing
-// duplicate keys, trailing data and invalid UTF-8.
+// duplicate keys, trailing data, invalid UTF-8 and unpaired surrogate
+// escapes.
 func DecodeJSON(data []byte) (any, error) {
 	if !utf8.Valid(data) {
 		return nil, refuse(RuleInvalidUTF8, "")
+	}
+	if hasLoneSurrogate(data) {
+		return nil, refuse(RuleLoneSurrogate, "")
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
@@ -258,4 +263,65 @@ func jsonValue(dec *json.Decoder, path string) (any, error) {
 		return t, nil
 	}
 	return nil, fmt.Errorf("canon: unexpected token")
+}
+
+// hasLoneSurrogate reports whether a string in data carries a \uXXXX escape
+// for a surrogate code point that is not part of a high-low pair.
+// encoding/json replaces such an escape with U+FFFD, so "\ud800" and
+// "\ufffd" would otherwise decode to the same string and the same digest.
+// The input is already valid UTF-8, so only ASCII escapes need scanning;
+// malformed escapes are left to the decoder, which refuses them as syntax.
+func hasLoneSurrogate(data []byte) bool {
+	inString := false
+	for i := 0; i < len(data); i++ {
+		c := data[i]
+		if !inString {
+			if c == '"' {
+				inString = true
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			inString = false
+		case '\\':
+			if i+1 >= len(data) {
+				return false
+			}
+			if data[i+1] != 'u' {
+				i++
+				continue
+			}
+			r, ok := hex4(data, i+2)
+			if !ok {
+				return false
+			}
+			i += 5
+			switch {
+			case r >= 0xDC00 && r <= 0xDFFF:
+				return true
+			case r >= 0xD800 && r <= 0xDBFF:
+				if i+6 >= len(data) || data[i+1] != '\\' || data[i+2] != 'u' {
+					return true
+				}
+				lo, ok := hex4(data, i+3)
+				if !ok || lo < 0xDC00 || lo > 0xDFFF {
+					return true
+				}
+				i += 6
+			}
+		}
+	}
+	return false
+}
+
+func hex4(data []byte, at int) (rune, bool) {
+	if at+4 > len(data) {
+		return 0, false
+	}
+	v, err := strconv.ParseUint(string(data[at:at+4]), 16, 32)
+	if err != nil {
+		return 0, false
+	}
+	return rune(v), true
 }

@@ -99,6 +99,8 @@ func TestYAMLRefusals(t *testing.T) {
 		"multi doc, invalid second": {"a: 1\n---\n[\n", RuleMultiDocument},
 		"bad utf8":                  {"a: \xff\n", RuleInvalidUTF8},
 		"complex key":               {"? [a]\n: 1\n", RuleNonStringKey},
+		"lone high surrogate":       {"a: \"\\ud800\"\n", RuleSyntax},
+		"lone low surrogate":        {"a: \"\\udfff\"\n", RuleSyntax},
 	}
 	for name, c := range cases {
 		_, err := DecodeYAML([]byte(c.in))
@@ -117,12 +119,37 @@ func TestJSONRefusals(t *testing.T) {
 		"overflow":  {`1e999`, RuleNumberRange},
 		"utf8":      {"\"\xff\"", RuleInvalidUTF8},
 		"syntax":    {`{"a":`, RuleSyntax},
+		// encoding/json turns these into U+FFFD; they must not share a
+		// digest with "\ufffd".
+		"lone high":            {`"\ud800"`, RuleLoneSurrogate},
+		"lone low":             {`"\udfff"`, RuleLoneSurrogate},
+		"high then text":       {`"\ud800x"`, RuleLoneSurrogate},
+		"high then non-low":    {`"\ud800\u0041"`, RuleLoneSurrogate},
+		"high then high":       {`"\ud800\ud800"`, RuleLoneSurrogate},
+		"reversed pair":        {`"\udc00\ud800"`, RuleLoneSurrogate},
+		"lone in key":          {`{"\udfff":1}`, RuleLoneSurrogate},
+		"lone at end of input": {`"\ud800`, RuleLoneSurrogate},
 	}
 	for name, c := range cases {
 		_, err := DecodeJSON([]byte(c.in))
 		ce, ok := err.(*Error)
 		if !ok || ce.Rule != c.rule {
 			t.Errorf("%s: got %v, want rule %s", name, err, c.rule)
+		}
+	}
+}
+
+func TestJSONSurrogatesAccepted(t *testing.T) {
+	cases := map[string]struct{ in, want string }{
+		"pair":             {`"\ud83d\ude00"`, "\U0001F600"},
+		"escaped slash":    {`"\\ud800"`, `\ud800`},
+		"replacement char": {`"\ufffd"`, "\uFFFD"},
+		"bmp":              {`"\u00e9"`, "\u00e9"},
+	}
+	for name, c := range cases {
+		v, err := DecodeJSON([]byte(c.in))
+		if err != nil || v != c.want {
+			t.Errorf("%s: got %q, %v; want %q", name, v, err, c.want)
 		}
 	}
 }

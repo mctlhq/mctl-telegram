@@ -93,6 +93,10 @@ func refusals() []refusal {
 		// 18446744074s * time.Second wraps int64 to about 290ms, inside the range.
 		{name: "overflowing timeout", rule: "limit_out_of_range", mutate: func(d, _ m) { spec(d)["limits"].(m)["callTimeout"] = "18446744074s" }},
 		{name: "timeout beyond int", rule: "limit_out_of_range", mutate: func(d, _ m) { spec(d)["limits"].(m)["callTimeout"] = "99999999999999999999s" }},
+		// A zero page repeats the same cursor forever.
+		{name: "zero effective page size", rule: "limit_out_of_range", mutate: func(d, _ m) {
+			tool(d, 0)["outputSchema"].(m)["properties"].(m)["items"].(m)["maxItems"] = 0.0
+		}},
 		{name: "onOversize truncate", rule: "on_oversize_not_refuse", mutate: func(d, _ m) { spec(d)["limits"].(m)["onOversize"] = "truncate" }},
 		{name: "content digest mismatch", rule: "content_digest_mismatch", opt: fixture.Options{KeepContentDigest: true},
 			mutate: func(_, s m) { projectsOf(s)[0].(m)["title"] = "Alpha changed" }},

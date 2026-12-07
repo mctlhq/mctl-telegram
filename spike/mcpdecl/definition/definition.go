@@ -190,6 +190,11 @@ func Load(dir, expectedRevision string) (*Revision, error) {
 			if m := t.Output.Property2("items").MaxItems(); m < t.PageSize {
 				t.PageSize = m
 			}
+			// A zero page returns no items and a cursor for the same offset,
+			// so a client that pages to the end never terminates.
+			if t.PageSize < 1 {
+				return nil, refuse(RuleLimitOutOfRange, ptr(ptr(ptr(ptr(ptr("/spec/tools", strconv.Itoa(i)), "outputSchema"), "properties"), "items"), "maxItems"))
+			}
 		}
 	}
 	// Digest rules last, after the structure is valid.
