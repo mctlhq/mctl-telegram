@@ -1,0 +1,71 @@
+apiVersion: mcpdecl.mctl.ai/v1alpha1
+kind: MCPServerDefinition
+metadata:
+  tenant: fixture-b
+  endpoint: catalog-b
+spec:
+  endpoint:
+    resource: https://catalog-b.example.test/mcp
+    aliases: []
+  auth:
+    mode: anonymous
+  content:
+    snapshot: snapshot.json
+    digest: "sha256:a157744c9597efcc810b41489f98c00a9bc85f7a343c79ee0c1ddf8eb4c67c43"
+    approvedBy: fixture-owner
+    sourceRef: fixtures/catalog-b/snapshot.json
+  limits:
+    maxRequestBytes: 16384
+    maxConcurrentCalls: 2
+    callTimeout: 5s
+    maxResponseBytes: 65536
+    onOversize: refuse
+    maxItemsPerPage: 20
+  tools:
+    - id: catalog_get_project
+      effect: read
+      description: Get one public project by its name.
+      inputSchema:
+        type: object
+        required: [name]
+        properties: { name: { type: string, pattern: "^[a-z0-9-]{1,64}$" } }
+        additionalProperties: false
+      outputSchema:
+        type: object
+        required: [name, title]
+        properties:
+          name: { type: string, maxLength: 64 }
+          title: { type: string, maxLength: 200 }
+          summary: { type: string, maxLength: 2000 }
+          links: { type: array, maxItems: 10, items: { type: string, maxLength: 512 } }
+        additionalProperties: false
+      source: { kind: static, collection: projects, op: getByKey, key: name, arg: name, fields: [name, title, summary, links] }
+    - id: catalog_list_releases
+      effect: read
+      description: List releases of the catalog.
+      inputSchema:
+        type: object
+        properties:
+          cursor: { type: string, maxLength: 128 }
+        additionalProperties: false
+      outputSchema:
+        type: object
+        required: [items]
+        properties:
+          items:
+            type: array
+            maxItems: 20
+            items:
+              type: object
+              required: [version, date]
+              properties:
+                version: { type: string, maxLength: 32 }
+                date: { type: string, maxLength: 10 }
+              additionalProperties: false
+          nextCursor: { type: string, maxLength: 128 }
+        additionalProperties: false
+      source: { kind: static, collection: releases, op: list, fields: [version, date] }
+provenance:
+  compiler: mcpdecl-compile@fixture
+  compilerInputDigest: "sha256:cb9d68f9072f0cc4ef9135dac647a67da6167426901d36fcf8676d19d373e060"
+  reviewedIn: fixture

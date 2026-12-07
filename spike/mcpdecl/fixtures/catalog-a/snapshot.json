@@ -1,0 +1,16 @@
+{
+  "projects": [
+    {
+      "name": "alpha",
+      "title": "Alpha (catalog A)",
+      "summary": "Synthetic project alpha as catalog A describes it.",
+      "links": ["https://catalog-a.example.test/projects/alpha"],
+      "internalNote": "not projected by any tool"
+    },
+    {
+      "name": "beta",
+      "title": "Beta (catalog A)",
+      "links": []
+    }
+  ]
+}

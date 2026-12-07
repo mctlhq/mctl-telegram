@@ -1,0 +1,72 @@
+apiVersion: mcpdecl.mctl.ai/v1alpha1
+kind: MCPServerDefinition
+metadata:
+  tenant: fixture-a
+  endpoint: catalog-a
+spec:
+  endpoint:
+    resource: https://catalog-a.example.test/mcp
+    aliases: []
+  auth:
+    mode: anonymous
+  content:
+    snapshot: snapshot.json
+    digest: "sha256:c380028a14cffb32ca5afb1d954b4479843aa13d3fa9b6f4370ff200fbe3c1b2"
+    approvedBy: fixture-owner
+    sourceRef: fixtures/catalog-a/snapshot.json
+  limits:
+    maxRequestBytes: 16384
+    maxConcurrentCalls: 4
+    callTimeout: 5s
+    maxResponseBytes: 262144
+    onOversize: refuse
+    maxItemsPerPage: 50
+  tools:
+    - id: catalog_list_projects
+      effect: read
+      description: List public projects with their evidence links.
+      inputSchema:
+        type: object
+        properties:
+          cursor: { type: string, maxLength: 128 }
+        additionalProperties: false
+      outputSchema:
+        type: object
+        required: [items]
+        properties:
+          items:
+            type: array
+            maxItems: 50
+            items:
+              type: object
+              required: [name, title]
+              properties:
+                name: { type: string, maxLength: 64 }
+                title: { type: string, maxLength: 200 }
+                links: { type: array, maxItems: 10, items: { type: string, maxLength: 512 } }
+              additionalProperties: false
+          nextCursor: { type: string, maxLength: 128 }
+        additionalProperties: false
+      source: { kind: static, collection: projects, op: list, fields: [name, title, links] }
+    - id: catalog_get_project
+      effect: read
+      description: Get one public project by its name.
+      inputSchema:
+        type: object
+        required: [name]
+        properties: { name: { type: string, pattern: "^[a-z0-9-]{1,64}$" } }
+        additionalProperties: false
+      outputSchema:
+        type: object
+        required: [name, title]
+        properties:
+          name: { type: string, maxLength: 64 }
+          title: { type: string, maxLength: 200 }
+          summary: { type: string, maxLength: 2000 }
+          links: { type: array, maxItems: 10, items: { type: string, maxLength: 512 } }
+        additionalProperties: false
+      source: { kind: static, collection: projects, op: getByKey, key: name, arg: name, fields: [name, title, summary, links] }
+provenance:
+  compiler: mcpdecl-compile@fixture
+  compilerInputDigest: "sha256:7935734da8f2d0cd2c674b62843dd094b06570a9e70f327fe63e9cfad73d2017"
+  reviewedIn: fixture
