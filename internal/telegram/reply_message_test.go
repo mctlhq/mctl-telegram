@@ -110,3 +110,22 @@ func TestReplyMessageForumTopic(t *testing.T) {
 		})
 	}
 }
+
+func TestReplyMessageClosedTopicAndNonForum(t *testing.T) {
+	ctx := context.Background()
+	peer := &tg.PeerChannel{ChannelID: forum.ChannelID}
+	f := &replyMessageFake{
+		fakeTopics: fakeTopics{topics: &tg.MessagesForumTopics{Topics: []tg.ForumTopicClass{
+			&tg.ForumTopic{ID: generalTopicID, Closed: true},
+		}}},
+		message: &tg.Message{ID: 42, PeerID: peer},
+	}
+	if _, err := replyMessageWith(ctx, f, forumTarget(), 42, 0); !errors.Is(err, ErrTopicClosed) {
+		t.Fatalf("closed topic at draft: %v", err)
+	}
+	bound := *forumTarget()
+	bound.ReplyToMessageID, bound.TopicID = 42, generalTopicID
+	if _, err := sendReplyWith(ctx, f, &bound, "hi", 0); !errors.Is(err, ErrTopicClosed) || f.sent != nil {
+		t.Fatalf("closed topic at send: %v, sent %+v", err, f.sent)
+	}
+}
