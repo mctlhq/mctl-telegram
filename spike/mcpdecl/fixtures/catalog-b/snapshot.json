@@ -1,0 +1,14 @@
+{
+  "projects": [
+    {
+      "name": "alpha",
+      "title": "Alpha (catalog B)",
+      "summary": "Synthetic project alpha as catalog B describes it.",
+      "links": ["https://catalog-b.example.test/projects/alpha"]
+    }
+  ],
+  "releases": [
+    { "version": "1.0.0", "date": "2026-01-15", "notes": "not projected" },
+    { "version": "1.1.0", "date": "2026-03-02" }
+  ]
+}

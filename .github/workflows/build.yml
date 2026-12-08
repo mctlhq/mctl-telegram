@@ -155,6 +155,23 @@ jobs:
       - name: Test Glovo provider worker nested module with race detector
         working-directory: provider/glovo
         run: go test -race -count=1 ./...
+      # Declarative MCP runtime spike (S1a of mctlhq/.github#450): a nested
+      # module with its own SDK pins; local fixtures only, no network.
+      - name: Vet mcpdecl spike nested module
+        working-directory: spike/mcpdecl
+        run: go vet ./...
+      - name: Test mcpdecl spike nested module with race detector
+        working-directory: spike/mcpdecl
+        run: go test -race -count=1 ./...
+      # S1a-T10 process level: the test binary under strace in a loopback-only
+      # network namespace. An unavailable observation fails the job.
+      - name: mcpdecl S1a-T10 network observation
+        working-directory: spike/mcpdecl
+        env:
+          MCPDECL_REQUIRE_NETOBS: "1"
+        run: |
+          command -v strace >/dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y strace; }
+          scripts/netobs.sh
       # The Postgres-backed tests degrade to a skip, not a failure, when
       # TEST_DATABASE_URL is missing or the service container never came up --
       # so the step above stays green either way and the coverage this job
