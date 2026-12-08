@@ -405,7 +405,7 @@ func runPAJobsSuite(t *testing.T, s *Store) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(notices) != 1 || notices[0].Principal != paAlice || notices[0].Kind != jobs.NoticeRunFailed {
+		if len(notices) != 1 || notices[0].Principal != paAlice || notices[0].Kind != jobs.NoticeRunFailed || notices[0].ClaimEnd != jobs.ClaimEndNone {
 			t.Fatalf("notices = %+v, want one run-failed notice for Alice", notices)
 		}
 		if again, _ := s.ExpirePAJobs(context.Background(), later); len(again) != 0 {
@@ -590,8 +590,9 @@ func runPAJobsSuite(t *testing.T, s *Store) {
 				}
 				continue
 			}
-			if len(r.Notices) != 1 || r.Notices[0].Principal != paAlice || r.Notices[0].Kind != jobs.NoticeRunFailed {
-				t.Fatalf("failure %d: notices %+v, want Alice told", i, r.Notices)
+			if len(r.Notices) != 1 || r.Notices[0].Principal != paAlice || r.Notices[0].Kind != jobs.NoticeRunFailed ||
+				r.Notices[0].ClaimEnd != jobs.ClaimEndExhausted {
+				t.Fatalf("failure %d: notices %+v, want Alice told of exhausted claims", i, r.Notices)
 			}
 		}
 		if js, _ := f.status(aliceID); js != "cancelled" {

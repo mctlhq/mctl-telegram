@@ -675,11 +675,12 @@ func (l *RunLoop) serveClaim(w http.ResponseWriter, r *http.Request) {
 	defer l.deliverAfter(ctx, principals...)
 	for _, n := range res.Notices {
 		if n.Kind == jobs.NoticeRunFailed {
-			// Only the call whose conditional update expired the row
+			// Only the call whose conditional update ended the row
 			// records it.
-			l.timer.ended(n.JobID, UnansweredLeaseExpired, &n.TraceContext)
-			l.spanFinish(n.JobID, n.TraceContext, 0, time.Time{}, time.Time{}, true, UnansweredLeaseExpired, jobs.FailureLeaseExpired)
-			l.recordFailure(ctx, jobs.FailureLeaseExpired, n.JobID, n.TraceContext)
+			outcome, reason := claimNoticeFailure(n.ClaimEnd)
+			l.timer.ended(n.JobID, outcome, &n.TraceContext)
+			l.spanFinish(n.JobID, n.TraceContext, 0, time.Time{}, time.Time{}, true, outcome, reason)
+			l.recordFailure(ctx, reason, n.JobID, n.TraceContext)
 		}
 	}
 	if err != nil {
@@ -1146,6 +1147,19 @@ func (l *RunLoop) serveDraft(w http.ResponseWriter, r *http.Request) {
 	}
 	shown := l.typing.showDraft(ctx, ref, text)
 	writeJSON(w, http.StatusOK, map[string]bool{"shown": shown})
+}
+
+// claimNoticeFailure is the unanswered outcome and failure reason of a
+// NoticeRunFailed that ClaimPAJob returned. The outcomes of a claim-failure
+// cancellation are those release gives the same two cases.
+func claimNoticeFailure(end jobs.ClaimEnd) (string, jobs.FailureReason) {
+	switch end {
+	case jobs.ClaimEndRefused:
+		return UnansweredCancelled, jobs.FailureClaimFailed
+	case jobs.ClaimEndExhausted:
+		return UnansweredFailed, jobs.FailureClaimFailed
+	}
+	return UnansweredLeaseExpired, jobs.FailureLeaseExpired
 }
 
 // unissued holds the boundaries of a claim this request committed and then
