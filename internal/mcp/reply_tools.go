@@ -41,9 +41,10 @@ type sendReplyResult struct {
 	Sent      bool   `json:"sent"`
 	Recipient string `json:"recipient"`
 	// TopicID is the forum topic the reply went to, as draft_reply bound it.
-	TopicID   int    `json:"topic_id,omitempty"`
-	Text      string `json:"text"`
-	MessageID int    `json:"message_id,omitempty"`
+	TopicID          int    `json:"topic_id,omitempty"`
+	ReplyToMessageID int    `json:"reply_to_message_id,omitempty"`
+	Text             string `json:"text"`
+	MessageID        int    `json:"message_id,omitempty"`
 }
 
 type draftReplyResult struct {
@@ -53,10 +54,11 @@ type draftReplyResult struct {
 	// TopicID and TopicTitle name the forum topic the reply goes to. They
 	// are part of the confirmation: send_reply delivers to this topic and
 	// nowhere else.
-	TopicID    int       `json:"topic_id,omitempty"`
-	TopicTitle string    `json:"topic_title,omitempty"`
-	Text       string    `json:"text"`
-	ExpiresAt  time.Time `json:"expires_at"`
+	TopicID          int       `json:"topic_id,omitempty"`
+	TopicTitle       string    `json:"topic_title,omitempty"`
+	ReplyToMessageID int       `json:"reply_to_message_id,omitempty"`
+	Text             string    `json:"text"`
+	ExpiresAt        time.Time `json:"expires_at"`
 	// SendGateOpen says whether send_reply would deliver right now. It is
 	// reported, not enforced here: send_reply evaluates the gate again.
 	SendGateOpen   bool   `json:"send_gate_open"`
@@ -67,11 +69,20 @@ type draftReplyResult struct {
 // resolveReplyTarget and deliverReply are the Telegram half of the two
 // tools. Tests replace them through the Server's replyResolve and
 // replyDeliver fields; nil means the client pool.
-func (s *Server) resolveReplyTarget(ctx context.Context, userID int64, peer string, topicID int) (*telegram.ReplyTarget, error) {
+func (s *Server) resolveReplyTarget(ctx context.Context, userID int64, peer string, topicID, replyToID int) (*telegram.ReplyTarget, error) {
 	if s.replyResolve != nil {
 		target, err := s.replyResolve(ctx, userID, peer)
-		if err != nil || topicID == 0 {
+		if err != nil {
 			return target, err
+		}
+		if replyToID != 0 {
+			if s.replyMessage == nil {
+				return nil, errors.New("replyMessage seam not set")
+			}
+			return s.replyMessage(ctx, userID, target, replyToID, topicID)
+		}
+		if topicID == 0 {
+			return target, nil
 		}
 		if s.replyTopic == nil {
 			return nil, errors.New("replyTopic seam not set")
@@ -82,7 +93,15 @@ func (s *Server) resolveReplyTarget(ctx context.Context, userID int64, peer stri
 	err := s.borrowWithRetry(ctx, "draft_reply", userID, func(ctx context.Context, c *gotdtelegram.Client) error {
 		var inner error
 		target, inner = telegram.ResolveExistingDialog(ctx, c, peer, s.PeerCache, userID)
-		if inner == nil && topicID != 0 {
+		if inner != nil {
+			return inner
+		}
+		if replyToID != 0 {
+			target, inner = telegram.ResolveReplyMessage(ctx, c, target, replyToID, topicID)
+			if inner != nil {
+				return fmt.Errorf("check reply_to_message_id: %w", inner)
+			}
+		} else if topicID != 0 {
 			target, inner = telegram.ResolveReplyTopic(ctx, c, target, topicID)
 		}
 		return inner
@@ -130,15 +149,20 @@ func (s *Server) toolDraftReply() (mcplib.Tool, mcpserver.ToolHandlerFunc) {
 		outputSchema[draftReplyResult](),
 		mcplib.WithDescription(`Prepare a reply in an existing Telegram conversation. Nothing is sent.
 
-Returns the exact recipient and text and a one-shot confirmation_id, valid
-for 10 minutes. Show the user the recipient and the text; only after they
-agree, call send_reply with the confirmation_id. To change anything, draft
-again.
+Returns the exact recipient, text, any topic and reply target, and a one-shot
+confirmation_id valid for 10 minutes. Show these details to the user and call
+send_reply with the confirmation_id after they agree. To change anything,
+draft again.
 
 In a forum supergroup, pass topic_id (list_topics shows the ids) to reply in
 that topic. The topic is checked to exist and be open, and it is part of the
 confirmation: send_reply posts to it and cannot be pointed elsewhere.
-Without topic_id a forum reply lands in the General topic.
+Pass reply_to_message_id to reply to a specific message in the same
+conversation. The message is checked before a confirmation is issued. In a
+forum, the message determines the topic and any supplied topic_id must match.
+With neither option, a forum reply lands in General.
+
+Local Bridge accounts are refused before a confirmation is issued.
 
 The peer must be a conversation that already exists in the account's
 history. A username or id the account has never talked to is refused: this
@@ -150,10 +174,12 @@ Inputs (required):
   text — the reply, plain text, at most 4096 UTF-16 units (most emoji
          count as two).
 Inputs (optional):
-  topic_id — forum topic id to reply in (forum supergroups only).`),
+  topic_id — forum topic id to reply in (forum supergroups only).
+  reply_to_message_id — id of the message to reply to in this conversation.`),
 		mcplib.WithString("peer", mcplib.Required(), mcplib.Description("Existing conversation to reply in.")),
 		mcplib.WithString("text", mcplib.Required(), mcplib.Description("Reply text, plain text, at most 4096 UTF-16 units.")),
 		mcplib.WithNumber("topic_id", mcplib.Description("Forum topic id to reply in; forum supergroups only.")),
+		mcplib.WithNumber("reply_to_message_id", mcplib.Description("ID of the message to reply to in this conversation.")),
 	)
 	handler := func(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
 		startedAt := time.Now()
@@ -172,16 +198,17 @@ Inputs (optional):
 		if peer == "" || strings.TrimSpace(text) == "" {
 			return mcplib.NewToolResultError("peer and text are required"), nil
 		}
-		topicID := 0
-		if _, given := args["topic_id"]; given {
-			// A topic id is a message id: a positive whole number that fits
-			// int32. A fraction would otherwise be rounded into a topic the
-			// caller did not name.
-			id, ok := messageIDArg(args, "topic_id")
+		topicID, refused := optionalTopicArg(args)
+		if refused != nil {
+			return refused, nil
+		}
+		replyToID := 0
+		if _, given := args["reply_to_message_id"]; given {
+			var ok bool
+			replyToID, ok = messageIDArg(args, "reply_to_message_id")
 			if !ok {
-				return mcplib.NewToolResultError("topic_id must be a positive topic id (a whole number, as list_topics shows it)"), nil
+				return mcplib.NewToolResultError("reply_to_message_id must be a positive whole-number message id"), nil
 			}
-			topicID = id
 		}
 		if n := replyTextUnits(text); n > maxReplyText {
 			return mcplib.NewToolResultError(fmt.Sprintf("text must be at most %d UTF-16 units (it is %d; most emoji count as two)", maxReplyText, n)), nil
@@ -193,7 +220,7 @@ Inputs (optional):
 			return mcplib.NewToolResultError("draft_reply is not yet supported for local-bridge accounts"), nil
 		}
 		peerRedacted := telegram.RedactPeer(peer)
-		target, err := s.resolveReplyTarget(ctx, id.UserID, peer, topicID)
+		target, err := s.resolveReplyTarget(ctx, id.UserID, peer, topicID, replyToID)
 		if errors.Is(err, telegram.ErrNoExistingDialog) {
 			s.auditRefusal(ctx, id, "draft_reply:no_dialog", peerRedacted, err, startedAt, ReasonRefused)
 			return mcplib.NewToolResultError("draft_reply blocked: " + peer + " is not an existing conversation of this account; draft_reply only replies in conversations that already exist"), nil
@@ -206,9 +233,9 @@ Inputs (optional):
 			s.auditRefusal(ctx, id, "draft_reply:cannot_post", peerRedacted, err, startedAt, ReasonRefused)
 			return mcplib.NewToolResultError("draft_reply blocked: this account may not post text messages in " + peer + "; pick a conversation it can write in"), nil
 		}
-		if errors.Is(err, telegram.ErrNotAForum) || errors.Is(err, telegram.ErrTopicNotFound) || errors.Is(err, telegram.ErrTopicClosed) {
+		if replyToID == 0 && isTopicRefusal(err) {
 			s.auditRefusal(ctx, id, "draft_reply:topic", peerRedacted, err, startedAt, ReasonRefused)
-			return mcplib.NewToolResultError(fmt.Sprintf("draft_reply blocked: topic_id %d in %s: %s; list_topics shows the topics of a forum", topicID, peer, err.Error())), nil
+			return topicRefusalResult("draft_reply", topicID, peer, err), nil
 		}
 		if err != nil {
 			s.audit(ctx, id, "draft_reply", peerRedacted, err, startedAt)
@@ -222,15 +249,16 @@ Inputs (optional):
 		open, reason := evaluateSendGate(ctx, s.Store, id, s.AllowSend, s.reviewerGateFor("send_reply", target.Ref))
 		s.audit(ctx, id, "draft_reply", peerRedacted, nil, startedAt)
 		out := draftReplyResult{
-			ConfirmationID: d.ID,
-			Recipient:      target.Ref,
-			RecipientTitle: target.Title,
-			TopicID:        target.TopicID,
-			TopicTitle:     target.TopicTitle,
-			Text:           text,
-			ExpiresAt:      d.ExpiresAt.UTC(),
-			SendGateOpen:   open,
-			Notice:         "Draft only — nothing was sent. Call send_reply with this confirmation_id once the user approves this recipient and text.",
+			ConfirmationID:   d.ID,
+			Recipient:        target.Ref,
+			RecipientTitle:   target.Title,
+			TopicID:          target.TopicID,
+			TopicTitle:       target.TopicTitle,
+			ReplyToMessageID: target.ReplyToMessageID,
+			Text:             text,
+			ExpiresAt:        d.ExpiresAt.UTC(),
+			SendGateOpen:     open,
+			Notice:           "Draft only — nothing was sent. Call send_reply with this confirmation_id once the user approves the reply details.",
 		}
 		if !open {
 			out.SendGateReason = s.withSendDisabledHint(id, reason)
@@ -251,10 +279,10 @@ func (s *Server) toolSendReply() (mcplib.Tool, mcpserver.ToolHandlerFunc) {
 		outputSchema[sendReplyResult](),
 		mcplib.WithDescription(`Send a reply prepared by draft_reply.
 
-Takes only the confirmation_id. The recipient, the forum topic (if
-draft_reply named one) and the text are the ones draft_reply returned; they
-cannot be changed here. Each confirmation_id
-sends at most once and expires after 10 minutes. An unknown, expired or
+Takes only the confirmation_id. It binds the recipient, text, any forum topic
+and any reply_to_message_id returned by draft_reply. send_reply checks a
+specific reply target again before sending. Each confirmation_id sends at
+most once and expires after 10 minutes. An unknown, expired or
 already used id is an error: call draft_reply again.
 
 If real sending is not enabled for this account, this is an error that says
@@ -321,7 +349,10 @@ Inputs (required):
 		if err != nil {
 			return borrowErrResult(ctx, "send_reply", err), nil
 		}
-		out := sendReplyResult{Sent: true, Recipient: d.Target.Ref, TopicID: d.Target.TopicID, Text: d.Text}
+		out := sendReplyResult{
+			Sent: true, Recipient: d.Target.Ref, Text: d.Text,
+			TopicID: d.Target.TopicID, ReplyToMessageID: d.Target.ReplyToMessageID,
+		}
 		if result != nil {
 			out.MessageID = result.MessageID
 		}

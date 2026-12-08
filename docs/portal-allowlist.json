@@ -61,6 +61,11 @@
       "reason": "Downloads media bytes of the caller's own message, only with a confirmation id from prepare_get_media; gated on telegram:messages:read and the server byte cap."
     },
     {
+      "name": "get_message_reactions",
+      "enabled": false,
+      "reason": "New read tool (reaction counts, #1549). Not enabled on the shared Cloudflare portal surface until the owner decides; upstream_gates is intentionally omitted while disabled."
+    },
+    {
       "name": "get_messages",
       "enabled": true,
       "upstream_gates": [
@@ -124,6 +129,11 @@
         "telegram:dialogs:read"
       ],
       "reason": "Returns the caller's own chat folder titles, rule flags and member counts, no peer ids or message bodies. Same scope as list_dialogs, gated upstream per identity."
+    },
+    {
+      "name": "list_pinned_messages",
+      "enabled": false,
+      "reason": "New read tool (pinned messages, #1549). Not enabled on the shared Cloudflare portal surface until the owner decides; upstream_gates is intentionally omitted while disabled."
     },
     {
       "name": "list_topics",

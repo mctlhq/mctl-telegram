@@ -37,6 +37,8 @@ var toolScopes = map[string][]string{
 	"list_topics":               {"telegram:messages:read"},
 	"get_unread_messages":       {"telegram:messages:read"},
 	"get_messages":              {"telegram:messages:read"},
+	"get_message_reactions":     {"telegram:messages:read"},
+	"list_pinned_messages":      {"telegram:messages:read"},
 	"search_messages":           {"telegram:messages:read"},
 	"prepare_get_media":         {"telegram:messages:read"},
 	"get_media":                 {"telegram:messages:read"},

@@ -166,6 +166,8 @@ type Server struct {
 	// replyTopic replaces the topic check of draft_reply in tests, after
 	// replyResolve; nil with replyResolve set refuses a topic_id.
 	replyTopic func(ctx context.Context, userID int64, target *telegram.ReplyTarget, topicID int) (*telegram.ReplyTarget, error)
+	// replyMessage replaces the specific message check of draft_reply in tests.
+	replyMessage func(ctx context.Context, userID int64, target *telegram.ReplyTarget, messageID, topicID int) (*telegram.ReplyTarget, error)
 	// draftSave replaces the Telegram call of save_draft in tests; nil
 	// means the client pool.
 	draftSave func(ctx context.Context, userID int64, peer, text string, overwrite bool, topicID int) (telegram.DraftResult, error)
@@ -606,6 +608,14 @@ func (s *Server) newMCPServer() *mcpserver.MCPServer {
 	{
 		t, h := s.toolGetMessages()
 		s.addToolUI(srv, t, h)
+	}
+	{
+		t, h := s.toolGetMessageReactions()
+		s.addTool(srv, t, h)
+	}
+	{
+		t, h := s.toolListPinnedMessages()
+		s.addTool(srv, t, h)
 	}
 	{
 		t, h := s.toolSendMessage()

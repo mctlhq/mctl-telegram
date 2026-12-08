@@ -72,6 +72,8 @@ func TestHiddenGuard_RefusesNamedHiddenChat(t *testing.T) {
 		args map[string]any
 	}{
 		{"get_messages", map[string]any{"peer": "user:42"}},
+		{"get_message_reactions", map[string]any{"peer": "user:42", "message_id": float64(1)}},
+		{"list_pinned_messages", map[string]any{"peer": "user:42"}},
 		{"get_messages", map[string]any{"peer": "42"}},
 		{"get_messages", map[string]any{"peer": " channel:009 "}},
 		{"send_message", map[string]any{"peer": "channel:9", "text": "hi"}},

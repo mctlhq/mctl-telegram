@@ -24,6 +24,8 @@ func TestToolAnnotations(t *testing.T) {
 		{"list_topics", first(s.toolListTopics()), true, false, true},
 		{"get_unread_messages", first(s.toolGetUnreadMessages()), true, false, true},
 		{"get_messages", first(s.toolGetMessages()), true, false, true},
+		{"get_message_reactions", first(s.toolGetMessageReactions()), true, false, true},
+		{"list_pinned_messages", first(s.toolListPinnedMessages()), true, false, true},
 		{"prepare_pin_message", first(s.toolPreparePinMessage()), false, false, false},
 		{"prepare_send_message", first(s.toolPrepareSendMessage()), false, false, false},
 		{"telegram_dashboard", first(s.toolTelegramDashboard()), true, false, true},
