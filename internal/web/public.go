@@ -24,6 +24,7 @@ const (
 	PathDemo           = "/demo"
 	PathSecurity       = "/security"
 	PathPrivacy        = "/privacy"
+	PathLimits         = "/limits"
 	PathTerms          = "/terms"
 	PathLocalBridge    = "/docs/local-bridge"
 	PathProductUpdates = "/docs/product-updates"
@@ -89,6 +90,7 @@ func publicPages(d PublicDeps) []publicPage {
 		publicPage{Path: PathDemo, Handler: Demo(base, d.DemoVideoURL, show), Index: true, ChangeFreq: "monthly", Priority: 0.7},
 		publicPage{Path: PathExamples, Handler: Examples(base, show), Index: true, ChangeFreq: "monthly", Priority: 0.7},
 		publicPage{Path: PathSecurity, Handler: Security(base, show), Index: true, ChangeFreq: "monthly", Priority: 0.5},
+		publicPage{Path: PathLimits, Handler: Limits(base, show, d.Platform), Index: true, ChangeFreq: "monthly", Priority: 0.5},
 		publicPage{Path: PathPrivacy, Handler: Privacy(base, show)},
 		publicPage{Path: PathTerms, Handler: Terms(base, show)},
 	)

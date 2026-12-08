@@ -55,10 +55,18 @@ func (l MediaFileLocation) inputLocation() tg.InputFileLocationClass {
 // is fetched (issue #851). A single media item is not a channel feed, so no
 // sponsored messages are fetched.
 func PrepareMediaRef(ctx context.Context, c *telegram.Client, peerSpec string, messageID int, cache *PeerCache, userID int64, bc BroadcastContent) (*MediaInfo, *MediaFileLocation, error) {
+	input, err := resolveMessageReadPeer(ctx, c, peerSpec, cache, userID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return prepareMediaRefWith(ctx, c.API(), peerSpec, input, messageID, bc)
+}
+
+func resolveMessageReadPeer(ctx context.Context, c *telegram.Client, peerSpec string, cache *PeerCache, userID int64) (tg.InputPeerClass, error) {
 	api := c.API()
 	inputPeer, err := ResolvePeerCached(ctx, c, peerSpec, cache, userID)
 	if err != nil {
-		return nil, nil, fmt.Errorf("resolve peer: %w", err)
+		return nil, fmt.Errorf("resolve peer: %w", err)
 	}
 	// A bare "channel:<id>"/"user:<id>" spec resolves to a zero AccessHash
 	// when the shared PeerCache is absent (Local Bridge daemon passes nil) or
@@ -68,12 +76,12 @@ func PrepareMediaRef(ctx context.Context, c *telegram.Client, peerSpec string, m
 	if peerNeedsAccessHash(inputPeer) {
 		fromDialogs, derr := findPeerInDialogs(ctx, api, peerSpec)
 		if derr != nil {
-			return nil, nil, fmt.Errorf("peer %q carries no access hash and was not found in the dialog list; "+
+			return nil, fmt.Errorf("peer %q carries no access hash and was not found in the dialog list; "+
 				"call list_dialogs and use an id exactly as returned there: %w", peerSpec, derr)
 		}
 		inputPeer = fromDialogs
 	}
-	return prepareMediaRefWith(ctx, api, peerSpec, inputPeer, messageID, bc)
+	return inputPeer, refuseHidden(ctx, inputPeer)
 }
 
 // prepareMediaRefWith is PrepareMediaRef after peer resolution.
@@ -83,47 +91,9 @@ func prepareMediaRefWith(ctx context.Context, api *tg.Client, peerSpec string, i
 			return nil, nil, err
 		}
 	}
-	var result tg.MessagesMessagesClass
-	var err error
-	if ch, ok := inputPeer.(*tg.InputPeerChannel); ok {
-		result, err = api.ChannelsGetMessages(ctx, &tg.ChannelsGetMessagesRequest{
-			Channel: &tg.InputChannel{ChannelID: ch.ChannelID, AccessHash: ch.AccessHash},
-			ID:      []tg.InputMessageClass{&tg.InputMessageID{ID: messageID}},
-		})
-		if err != nil {
-			return nil, nil, fmt.Errorf("ChannelsGetMessages: %w", err)
-		}
-	} else {
-		result, err = api.MessagesGetMessages(ctx, []tg.InputMessageClass{&tg.InputMessageID{ID: messageID}})
-		if err != nil {
-			return nil, nil, fmt.Errorf("MessagesGetMessages: %w", err)
-		}
-	}
-	var rawMsgs []tg.MessageClass
-	switch v := result.(type) {
-	case *tg.MessagesMessages:
-		rawMsgs = v.Messages
-	case *tg.MessagesMessagesSlice:
-		rawMsgs = v.Messages
-	case *tg.MessagesChannelMessages:
-		rawMsgs = v.Messages
-	}
-	var msg *tg.Message
-	for _, mc := range rawMsgs {
-		if m, ok := mc.(*tg.Message); ok && m.ID == messageID {
-			msg = m
-			break
-		}
-	}
-	if msg == nil {
-		return nil, nil, newCallerFault(ErrMessageNotFound, "message %d not found", messageID)
-	}
-	// messages.getMessages looks up by GLOBAL message ID with no peer scoping
-	// (unlike channels.getMessages) — without this check the confirmation
-	// record could label media from a completely different chat with the
-	// requested peer.
-	if !messageBelongsToPeer(msg, inputPeer) {
-		return nil, nil, newCallerFault(ErrMessageNotInPeer, "message %d does not belong to peer %q", messageID, peerSpec)
+	msg, err := readMessageWith(ctx, api, peerSpec, inputPeer, messageID)
+	if err != nil {
+		return nil, nil, err
 	}
 	// Content protection: the chat owner marked this content non-savable
 	// (Telegram clients disable saving/forwarding). Refuse to mint a
@@ -186,6 +156,40 @@ func ExtractMediaLocation(msg *tg.Message) (*MediaFileLocation, error) {
 		return nil, nil
 	}
 	return loc, nil
+}
+
+func readMessageWith(ctx context.Context, api *tg.Client, peerSpec string, inputPeer tg.InputPeerClass, messageID int) (*tg.Message, error) {
+	result, err := fetchMessageByID(ctx, api, inputPeer, messageID)
+	if err != nil {
+		return nil, err
+	}
+	var rawMsgs []tg.MessageClass
+	switch v := result.(type) {
+	case *tg.MessagesMessages:
+		rawMsgs = v.Messages
+	case *tg.MessagesMessagesSlice:
+		rawMsgs = v.Messages
+	case *tg.MessagesChannelMessages:
+		rawMsgs = v.Messages
+	}
+	var msg *tg.Message
+	for _, mc := range rawMsgs {
+		if m, ok := mc.(*tg.Message); ok && m.ID == messageID {
+			msg = m
+			break
+		}
+	}
+	if msg == nil {
+		return nil, newCallerFault(ErrMessageNotFound, "message %d not found", messageID)
+	}
+	// messages.getMessages looks up by GLOBAL message ID with no peer scoping
+	// (unlike channels.getMessages) — without this check the confirmation
+	// record could label media from a completely different chat with the
+	// requested peer.
+	if !messageBelongsToPeer(msg, inputPeer) {
+		return nil, newCallerFault(ErrMessageNotInPeer, "message %d does not belong to peer %q", messageID, peerSpec)
+	}
+	return msg, nil
 }
 
 // messageBelongsToPeer reports whether msg's owning dialog matches the

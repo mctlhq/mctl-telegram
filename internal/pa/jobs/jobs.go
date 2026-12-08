@@ -520,6 +520,20 @@ func NoticeFor(err error) (NoticeKind, bool) {
 	return 0, false
 }
 
+// ClaimEnd says that failed claims cancelled the job of a notice, and how.
+// It is for the server's own record of the failure: the principal is sent
+// the same notice either way.
+type ClaimEnd int
+
+const (
+	// ClaimEndNone: the notice is not from a claim-failure cancellation.
+	ClaimEndNone ClaimEnd = iota
+	// ClaimEndRefused: the claim failed in a way that would recur.
+	ClaimEndRefused
+	// ClaimEndExhausted: the job reached MaxClaimFailures.
+	ClaimEndExhausted
+)
+
 // Notice is a server message owed to Principal about JobID.
 type Notice struct {
 	Principal int64
@@ -528,6 +542,9 @@ type Notice struct {
 	// TraceContext is the job's stored traceparent, set by ExpirePAJobs and
 	// by the claim-failure cancellation (log correlation); empty otherwise.
 	TraceContext string
+	// ClaimEnd is set by ClaimPAJob's claim-failure cancellation only. A
+	// NoticeRunFailed of ClaimPAJob without it is an expired lease.
+	ClaimEnd ClaimEnd
 }
 
 // ReleaseMode says what ReleasePAClaim does with the job.

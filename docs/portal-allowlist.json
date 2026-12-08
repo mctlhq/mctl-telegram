@@ -61,6 +61,16 @@
       "reason": "Downloads media bytes of the caller's own message, only with a confirmation id from prepare_get_media; gated on telegram:messages:read and the server byte cap."
     },
     {
+      "name": "get_message_context",
+      "enabled": false,
+      "reason": "Waits for the owner's decision before exposing message context on the portal."
+    },
+    {
+      "name": "get_message_reactions",
+      "enabled": false,
+      "reason": "New read tool (reaction counts, #1549). Not enabled on the shared Cloudflare portal surface until the owner decides; upstream_gates is intentionally omitted while disabled."
+    },
+    {
       "name": "get_messages",
       "enabled": true,
       "upstream_gates": [
@@ -126,6 +136,11 @@
       "reason": "Returns the caller's own chat folder titles, rule flags and member counts, no peer ids or message bodies. Same scope as list_dialogs, gated upstream per identity."
     },
     {
+      "name": "list_pinned_messages",
+      "enabled": false,
+      "reason": "New read tool (pinned messages, #1549). Not enabled on the shared Cloudflare portal surface until the owner decides; upstream_gates is intentionally omitted while disabled."
+    },
+    {
       "name": "list_topics",
       "enabled": true,
       "upstream_gates": [
@@ -159,6 +174,15 @@
         "admin:users:read"
       ],
       "reason": "Admin-only monthly counts of completed sign-ins by country and, separately, by browser language, with counts below 5 merged; no per-user data. The upstream refuses it without admin:users(:read)."
+    },
+    {
+      "name": "set_dialog_state",
+      "enabled": false,
+      "upstream_gates": [
+        "send-gate",
+        "telegram:messages:send"
+      ],
+      "reason": "Waits for the owner's decision on Portal availability."
     },
     {
       "name": "mark_read",

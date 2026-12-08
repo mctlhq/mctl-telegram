@@ -518,7 +518,7 @@ func (s *Store) GetAccessTier(ctx context.Context, tgID int64) (string, error) {
 // auto-approve rule themselves — see ResolveScopes / the digest.
 func (s *Store) ListIdentities(ctx context.Context) ([]IdentityRow, error) {
 	now := time.Now().UTC()
-	idleCutoff := now.Add(-idleSessionTTL)
+	idleCutoff := now.Add(-IdleSessionTTL)
 	query := `SELECT u.telegram_login_id, u.telegram_username, u.telegram_display_name,
 	        u.access_tier, u.created_at,
 	        u.telegram_first_name, u.telegram_last_name, u.telegram_language_code,
@@ -916,7 +916,7 @@ func (s *Store) saveSession(ctx context.Context, userID int64, plaintext []byte,
 	now := time.Now().UTC()
 	// An exempt identity gets a NULL expires_at, which every absolute-TTL
 	// reader already treats as "never expires" — see WithAbsoluteTTLExempt.
-	var expires any = now.Add(absoluteSessionTTL)
+	var expires any = now.Add(AbsoluteSessionTTL)
 	if s.ttlExempt[telegramUserID] {
 		expires = nil
 	}
@@ -985,12 +985,14 @@ func (s *Store) ActiveSessionsSharingAccount(ctx context.Context, userID, telegr
 }
 
 // Session TTL policy. Borrow refuses a session whose last_used_at is older
-// than idleSessionTTL OR whose expires_at is in the past. Sessions are
-// stamped expires_at = connected_at + absoluteSessionTTL on insert and the
+// than IdleSessionTTL OR whose expires_at is in the past. Sessions are
+// stamped expires_at = connected_at + AbsoluteSessionTTL on insert and the
 // Migrate backfill applies the same delta to legacy rows.
 const (
-	idleSessionTTL     = 30 * 24 * time.Hour
-	absoluteSessionTTL = 90 * 24 * time.Hour
+	// IdleSessionTTL is the maximum inactivity period for a hosted session.
+	IdleSessionTTL = 30 * 24 * time.Hour
+	// AbsoluteSessionTTL is the maximum age of a hosted session.
+	AbsoluteSessionTTL = 90 * 24 * time.Hour
 )
 
 // LoadSession returns the decrypted session blob for the active telegram
@@ -1812,7 +1814,7 @@ var ErrTelegramIdentityAmbiguous = errors.New("telegram identity is ambiguous")
 type SessionExpiryReason string
 
 const (
-	ReasonIdle     SessionExpiryReason = "idle-expiry"     // last_used_at older than idleSessionTTL
+	ReasonIdle     SessionExpiryReason = "idle-expiry"     // last_used_at older than IdleSessionTTL
 	ReasonAbsolute SessionExpiryReason = "absolute-expiry" // expires_at in the past
 )
 
@@ -1872,7 +1874,7 @@ func (s *Store) CheckSessionValid(ctx context.Context, userID int64) (SessionExp
 		_, _ = s.RevokeSessionByID(ctx, userID, rowID, "absolute_expiry", "")
 		return ReasonAbsolute, fmt.Errorf("%w: %s", ErrSessionExpired, ReasonAbsolute)
 	}
-	if lastUsed.Valid && !s.ttlExempt[tgUserID.Int64] && now.Sub(lastUsed.Time) > idleSessionTTL {
+	if lastUsed.Valid && !s.ttlExempt[tgUserID.Int64] && now.Sub(lastUsed.Time) > IdleSessionTTL {
 		_, _ = s.RevokeSessionByID(ctx, userID, rowID, "idle_expiry", "")
 		return ReasonIdle, fmt.Errorf("%w: %s", ErrSessionExpired, ReasonIdle)
 	}
@@ -1890,7 +1892,7 @@ func (s *Store) CheckSessionValid(ctx context.Context, userID int64) (SessionExp
 // separately so the sweeper can label revoked rows by reason.
 func (s *Store) SweepExpiredSessions(ctx context.Context) (int64, error) {
 	now := time.Now().UTC()
-	idleCutoff := now.Add(-idleSessionTTL)
+	idleCutoff := now.Add(-IdleSessionTTL)
 	idlePredicate := `(last_used_at IS NOT NULL AND last_used_at < $2)`
 	args := []any{now, idleCutoff}
 	if clause, exemptArgs := s.ttlExemptClause(3); clause != "" {
@@ -1921,7 +1923,7 @@ func (s *Store) SweepExpiredSessions(ctx context.Context) (int64, error) {
 // wired.
 func (s *Store) SweepIdleSessions(ctx context.Context) (int64, error) {
 	now := time.Now().UTC()
-	idleCutoff := now.Add(-idleSessionTTL)
+	idleCutoff := now.Add(-IdleSessionTTL)
 	// revoked_reason is stamped here too: the sweeps are the path that
 	// actually fires for an idle session (no request arrives to trigger the
 	// lazy CheckSessionValid revoke), so without it the digest's

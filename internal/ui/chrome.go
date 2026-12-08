@@ -200,6 +200,7 @@ var defs = `
       <a href="/demo">Demo</a>
       <a href="/security">Security</a>
       <a href="/privacy">Privacy</a>
+      <a href="/limits">Usage limits</a>
       <a href="/terms">Terms</a>
       <a href="mailto:support@mctl.ai">Support</a>
       {{if .ShowManage}}<a href="/telegram/connect/manage">Manage</a>
@@ -239,6 +240,7 @@ const footerLiteHTML = `<footer class="mctl-site-footer">
       <a href="/">Home</a>
       <a href="/security">Security</a>
       <a href="/privacy">Privacy</a>
+      <a href="/limits">Usage limits</a>
     </nav>
     <p class="mctl-site-footer__copy">© 2026 MCTL</p>
     </div>

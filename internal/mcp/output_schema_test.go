@@ -23,6 +23,7 @@ func TestToolOutputSchemas(t *testing.T) {
 		{"list_folders", first(s.toolListFolders())},
 		{"list_topics", first(s.toolListTopics())},
 		{"get_unread_messages", first(s.toolGetUnreadMessages())},
+		{"get_message_context", first(s.toolGetMessageContext())},
 		{"get_messages", first(s.toolGetMessages())},
 		{"prepare_pin_message", first(s.toolPreparePinMessage())},
 		{"list_telegram_identities", first(s.toolListIdentities())},

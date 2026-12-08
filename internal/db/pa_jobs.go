@@ -491,7 +491,11 @@ func (s *Store) backoffPAJob(ctx context.Context, j jobs.Job, now time.Time, det
 	var notice *jobs.Notice
 	if deterministic || failures >= jobs.MaxClaimFailures {
 		_, err = tx.ExecContext(ctx, `UPDATE pa_jobs SET status = $1 WHERE id = $2`, string(jobs.StatusCancelled), j.ID)
-		notice = &jobs.Notice{Principal: j.Principal, JobID: j.ID, Kind: jobs.NoticeRunFailed, TraceContext: j.TraceContext}
+		end := jobs.ClaimEndExhausted
+		if deterministic {
+			end = jobs.ClaimEndRefused
+		}
+		notice = &jobs.Notice{Principal: j.Principal, JobID: j.ID, Kind: jobs.NoticeRunFailed, TraceContext: j.TraceContext, ClaimEnd: end}
 		if err == nil {
 			err = enqueuePANotice(ctx, tx, *notice, now.UnixMilli())
 		}

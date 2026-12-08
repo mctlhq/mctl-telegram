@@ -22,7 +22,7 @@ const (
 type toolClass struct {
 	tier toolTier
 	// idempotent: repeating the call with the same arguments has no further
-	// effect, so a client may retry it. Only reads are marked. Reads tied to a
+	// effect, so a client may retry it. Reads tied to a
 	// one-shot confirmation are not: prepare_get_media and draft_reply issue a
 	// fresh one per call, and get_media consumes the one it is given. Writes
 	// stay unmarked until a handler is shown to have no repeated side effect:
@@ -42,7 +42,10 @@ var toolClasses = map[string]toolClass{
 	"get_pa_principal_status":         {tier: tierRead, idempotent: true},
 	"get_broadcast":                   {tier: tierRead, idempotent: true},
 	"get_media":                       {tier: tierRead, idempotent: false},
+	"get_message_context":             {tier: tierRead, idempotent: true},
 	"get_messages":                    {tier: tierRead, idempotent: true},
+	"get_message_reactions":           {tier: tierRead, idempotent: true},
+	"list_pinned_messages":            {tier: tierRead, idempotent: true},
 	"get_my_audit_log":                {tier: tierRead, idempotent: true},
 	"get_my_identity":                 {tier: tierRead, idempotent: true},
 	"get_my_notification_preferences": {tier: tierRead, idempotent: true},
@@ -89,6 +92,7 @@ var toolClasses = map[string]toolClass{
 	"set_account_mode":                {tier: tierDestructive, idempotent: false},
 	"set_account_send":                {tier: tierDestructive, idempotent: false},
 	"set_my_notification_preferences": {tier: tierDestructive, idempotent: false},
+	"set_dialog_state":                {tier: tierDestructive, idempotent: true},
 	"mark_read":                       {tier: tierDestructive, idempotent: false},
 	"save_draft":                      {tier: tierDestructive, idempotent: false},
 	"set_reaction":                    {tier: tierDestructive, idempotent: false},

@@ -45,6 +45,9 @@ type ReplyTarget struct {
 	TopicID int
 	// TopicTitle is the topic's title, shown with the recipient.
 	TopicTitle string
+	// ReplyToMessageID is the checked message to reply to, or zero for a
+	// reply that only names the conversation or topic.
+	ReplyToMessageID int
 }
 
 // generalTopicID is the id of a forum's General topic. A message sent
@@ -95,6 +98,10 @@ func lookupTopic(ctx context.Context, api topicByIDInvoker, ref string, peer tg.
 	if err := requireForum(ctx, api, ref, peer); err != nil {
 		return nil, err
 	}
+	return lookupForumTopic(ctx, api, peer, topicID)
+}
+
+func lookupForumTopic(ctx context.Context, api topicByIDInvoker, peer tg.InputPeerClass, topicID int) (*tg.ForumTopic, error) {
 	res, err := api.MessagesGetForumTopicsByID(ctx, &tg.MessagesGetForumTopicsByIDRequest{Peer: peer, Topics: []int{topicID}})
 	if err != nil {
 		return nil, topicRPCError("MessagesGetForumTopicsByID", err)
@@ -321,7 +328,13 @@ func sendReplyRequest(target *ReplyTarget, text string, randomID int64) *tg.Mess
 		Message:  text,
 		RandomID: randomID,
 	}
-	if replyTo := replyToFor(target.TopicID); replyTo != nil {
+	if target.ReplyToMessageID != 0 {
+		replyTo := &tg.InputReplyToMessage{ReplyToMsgID: target.ReplyToMessageID}
+		if target.TopicID > generalTopicID && target.TopicID != target.ReplyToMessageID {
+			replyTo.SetTopMsgID(target.TopicID)
+		}
+		req.SetReplyTo(replyTo)
+	} else if replyTo := replyToFor(target.TopicID); replyTo != nil {
 		req.SetReplyTo(replyTo)
 	}
 	return req
@@ -331,17 +344,35 @@ func sendReplyRequest(target *ReplyTarget, text string, randomID int64) *tg.Mess
 // sends to the stored InputPeer and never re-resolves: the recipient is the
 // one the draft showed.
 func SendReply(ctx context.Context, c *telegram.Client, target *ReplyTarget, text string, userID int64) (*SendResult, error) {
+	return sendReplyWith(ctx, c.API(), target, text, userID)
+}
+
+type replySendInvoker interface {
+	replyMessageInvoker
+	MessagesSendMessage(context.Context, *tg.MessagesSendMessageRequest) (tg.UpdatesClass, error)
+}
+
+func sendReplyWith(ctx context.Context, api replySendInvoker, target *ReplyTarget, text string, userID int64) (*SendResult, error) {
 	if target == nil || target.Peer == nil {
 		return nil, errors.New("reply target required")
 	}
 	if text == "" {
 		return nil, errors.New("text required")
 	}
+	if target.ReplyToMessageID != 0 {
+		checked, err := replyMessageWith(ctx, api, target, target.ReplyToMessageID, target.TopicID)
+		if err != nil {
+			return nil, fmt.Errorf("check reply_to_message_id before send: %w", err)
+		}
+		if checked.TopicID != target.TopicID {
+			return nil, errors.New("reply_to_message_id is no longer in the confirmed topic")
+		}
+	}
 	randomID, err := newRandomID()
 	if err != nil {
 		return nil, err
 	}
-	updates, err := c.API().MessagesSendMessage(ctx, sendReplyRequest(target, text, randomID))
+	updates, err := api.MessagesSendMessage(ctx, sendReplyRequest(target, text, randomID))
 	if err != nil {
 		return nil, fmt.Errorf("send: %w", err)
 	}
