@@ -400,13 +400,23 @@ func TestReplyTools_RefuseLocalBridgeAccounts(t *testing.T) {
 	// The refusal must not depend on the bridge being wired up: a deployment
 	// with the bridge disabled can still hold an account left in local mode,
 	// and its MTProto session is not on this server.
-	for name, hub := range map[string]*bridge.Hub{"bridge enabled": bridge.NewHub(), "bridge disabled": nil} {
+	for name, hub := range map[string]*bridge.Hub{"daemon connected": bridge.NewHub(), "bridge disabled": nil} {
+		var daemon <-chan bridge.Envelope
+		if hub != nil {
+			// A daemon with no advertised reply capability must receive no call.
+			daemon = hub.Register(uid, "")
+			defer hub.Unregister(uid)
+		}
 		s := &Server{Store: store, Hub: hub, AllowSend: true, Replies: NewReplyStore()}
 		f := newReplyFake()
 		f.install(s)
 		id := &auth.Identity{UserID: uid, Scopes: []string{"telegram:messages:send"}, Profile: toolprofile.CoreReply}
+		_, draftHandler := s.toolDraftReply()
 		for _, res := range []*mcplib.CallToolResult{
 			draft(t, s, id, "@alice", "hi"),
+			callReplyTool(t, draftHandler, "draft_reply", id, map[string]any{
+				"peer": "@alice", "text": "hi", "reply_to_message_id": 42,
+			}),
 			sendReply(t, s, id, map[string]any{"confirmation_id": "cr_0000"}),
 		} {
 			if !res.IsError || classifyToolResultReason(res) != ReasonModeUnsupported {
@@ -415,6 +425,11 @@ func TestReplyTools_RefuseLocalBridgeAccounts(t *testing.T) {
 		}
 		if len(f.delivered) != 0 || len(s.Replies.m) != 0 {
 			t.Fatalf("%s: a local-bridge account drafted or delivered", name)
+		}
+		select {
+		case <-daemon:
+			t.Fatalf("%s: an invocation reached the daemon", name)
+		default:
 		}
 	}
 }
