@@ -608,6 +608,14 @@ func (s *Server) newMCPServer() *mcpserver.MCPServer {
 		s.addToolUI(srv, t, h)
 	}
 	{
+		t, h := s.toolGetMessageReactions()
+		s.addTool(srv, t, h)
+	}
+	{
+		t, h := s.toolListPinnedMessages()
+		s.addTool(srv, t, h)
+	}
+	{
 		t, h := s.toolSendMessage()
 		s.addToolUI(srv, t, h)
 	}
