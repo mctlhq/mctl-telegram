@@ -101,7 +101,7 @@ func (s *Server) toolGetMessageContext() (mcplib.Tool, mcpserver.ToolHandlerFunc
 }
 
 func messageContextTarget(args map[string]any) (peer string, id int, fromLink bool, err error) {
-	if raw, present := args["link"]; present {
+	if raw, present := args["link"]; present && raw != nil && raw != "" {
 		// Some clients send every declared parameter, empty.
 		given := func(v any) bool { return v != nil && v != "" }
 		hasPeer := given(args["peer"])
