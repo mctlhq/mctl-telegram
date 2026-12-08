@@ -2,7 +2,6 @@ package web
 
 import (
 	_ "embed"
-	"fmt"
 	"net/http"
 	"strings"
 
@@ -46,20 +45,13 @@ func Limits(publicBaseURL string, showManage bool, f PlatformFacts) http.Handler
 		PlatformFacts:   f,
 		PeerRefill:      humanDuration(f.PeerWindow),
 		PeerFloodPause:  humanDuration(audit.PeerFloodHold),
-		DownloadCap:     usageByteCap(f.MediaMaxBytes),
-		UploadCap:       usageByteCap(f.MediaUploadBytes),
-		BulkCap:         fmt.Sprintf("%d bytes", f.BulkMediaBytes),
+		DownloadCap:     humanBytes(f.MediaMaxBytes),
+		UploadCap:       humanBytes(f.MediaUploadBytes),
+		BulkCap:         humanBytes(f.BulkMediaBytes),
 		BulkItems:       mcpapp.BulkMediaFetchCap,
-		LocalDownload:   usageByteCap(telegram.DefaultMediaDownloadMaxBytes),
-		LocalUpload:     usageByteCap(telegram.DefaultMediaUploadMaxBytes),
+		LocalDownload:   humanBytes(telegram.DefaultMediaDownloadMaxBytes),
+		LocalUpload:     humanBytes(telegram.DefaultMediaUploadMaxBytes),
 		IdleLifetime:    humanDuration(db.IdleSessionTTL),
 		MaximumLifetime: humanDuration(db.AbsoluteSessionTTL),
 	})
-}
-
-func usageByteCap(n int64) string {
-	if n <= 0 {
-		return "Disabled by configuration"
-	}
-	return fmt.Sprintf("%d bytes", n)
 }

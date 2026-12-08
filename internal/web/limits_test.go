@@ -32,14 +32,15 @@ func TestPublicLimits(t *testing.T) {
 			},
 		},
 		{
-			name:  "disabled",
+			name:  "disabled and uncapped",
 			facts: PlatformFacts{MediaUploadBytes: -1, BulkMediaBytes: 456789},
 			want: []string{
 				"MCP requests</th><td>Disabled by configuration",
-				"Hosted download</th><td>Disabled by configuration",
-				"Hosted upload</th><td>Disabled by configuration",
+				"Hosted download</th><td>no cap</td>",
+				"Hosted upload</th><td>no cap</td>",
 				"Sending is disabled by configuration",
 				"456789 bytes of raw media and up to",
+				"Local Bridge download</th><td>20 MiB per file",
 			},
 		},
 	} {
