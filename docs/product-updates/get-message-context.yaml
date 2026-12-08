@@ -24,8 +24,10 @@ evidence:
     - {tool: search_messages, change: schema}
     - {tool: search_messages, change: schema, profile: core-readonly}
     - {tool: search_messages, change: schema, profile: core-reply}
-status: draft
+status: approved
 provenance:
   author: mashkovd
   assisted_by: codex
+  reviewed_by: mashkovd
 created_at: "2026-12-08"
+reviewed_at: "2026-12-08"
