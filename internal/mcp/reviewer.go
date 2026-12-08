@@ -98,6 +98,7 @@ var reviewerWriteRules = map[string]reviewerWriteRule{
 	"forward_messages": reviewerRefused,
 	"set_reaction":     reviewerRefused,
 	"save_draft":       reviewerRefused,
+	"set_dialog_state": reviewerRefused,
 	"mark_read":        reviewerRefused,
 	"pin_message":      reviewerRefused,
 	// The reviewer may prepare only what it may confirm. prepare_pin_message

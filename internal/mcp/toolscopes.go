@@ -52,6 +52,7 @@ var toolScopes = map[string][]string{
 	"edit_message":             {"telegram:messages:send"},
 	"delete_messages":          {"telegram:messages:send"},
 	"forward_messages":         {"telegram:messages:send"},
+	"set_dialog_state":         {"telegram:messages:send"},
 	"set_reaction":             {"telegram:messages:send"},
 	// save_draft delivers nothing, but it writes to the account, so it
 	// needs the send scope; it does not need send_enabled (#1175).

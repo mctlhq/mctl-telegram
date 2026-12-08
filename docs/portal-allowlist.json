@@ -171,6 +171,15 @@
       "reason": "Admin-only monthly counts of completed sign-ins by country and, separately, by browser language, with counts below 5 merged; no per-user data. The upstream refuses it without admin:users(:read)."
     },
     {
+      "name": "set_dialog_state",
+      "enabled": false,
+      "upstream_gates": [
+        "send-gate",
+        "telegram:messages:send"
+      ],
+      "reason": "Waits for the owner's decision on Portal availability."
+    },
+    {
       "name": "mark_read",
       "enabled": true,
       "upstream_gates": [
