@@ -166,12 +166,16 @@ type Server struct {
 	// replyTopic replaces the topic check of draft_reply in tests, after
 	// replyResolve; nil with replyResolve set refuses a topic_id.
 	replyTopic func(ctx context.Context, userID int64, target *telegram.ReplyTarget, topicID int) (*telegram.ReplyTarget, error)
+	// replyMessage replaces the specific message check of draft_reply in tests.
+	replyMessage func(ctx context.Context, userID int64, target *telegram.ReplyTarget, messageID, topicID int) (*telegram.ReplyTarget, error)
 	// draftSave replaces the Telegram call of save_draft in tests; nil
 	// means the client pool.
 	draftSave func(ctx context.Context, userID int64, peer, text string, overwrite bool, topicID int) (telegram.DraftResult, error)
 	// unreadFolder replaces the Telegram calls of get_unread_messages with
 	// folder in tests; nil means the real ones.
 	unreadFolder func(ctx context.Context, userID int64, folderID, limit int) ([]telegram.Message, []*tg.Message, *telegram.Sponsored, telegram.FolderScan, error)
+	// setDialogState replaces the Telegram dialog settings write in tests.
+	setDialogState func(ctx context.Context, userID int64, peer, action string) error
 	// readMark replaces the Telegram call of mark_read in tests; nil means
 	// the client pool.
 	readMark func(ctx context.Context, userID int64, peer string, maxID, topicID int) (telegram.MarkReadResult, error)
@@ -610,6 +614,14 @@ func (s *Server) newMCPServer() *mcpserver.MCPServer {
 		s.addTool(srv, t, h)
 	}
 	{
+		t, h := s.toolGetMessageReactions()
+		s.addTool(srv, t, h)
+	}
+	{
+		t, h := s.toolListPinnedMessages()
+		s.addTool(srv, t, h)
+	}
+	{
 		t, h := s.toolSendMessage()
 		s.addToolUI(srv, t, h)
 	}
@@ -775,6 +787,10 @@ func (s *Server) newMCPServer() *mcpserver.MCPServer {
 		// Linked to the dashboard only while MCP Apps are on, so the App can
 		// call the write it prepared. The flag-off surface stays meta-free.
 		s.addToolUITo(srv, t, h, mcpui.DashboardResourceURI)
+	}
+	{
+		t, h := s.toolSetDialogState()
+		s.addTool(srv, t, h)
 	}
 	{
 		t, h := s.toolMarkRead()

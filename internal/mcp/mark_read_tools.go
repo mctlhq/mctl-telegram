@@ -22,10 +22,9 @@ import (
 // spends what a reply to it needs, and the other way round.
 const readLimiterPrefix = "read|"
 
-// evaluateReadLimiter debits the per-(identity, peer) mark_read budget. A
-// PEER_FLOOD pause stops it like any other write that reaches the other
-// side.
-func evaluateReadLimiter(limiter *audit.RateLimiter, id *auth.Identity, peer string) (blocked bool, reason string) {
+// evaluateDialogWriteLimiter enforces the account write hold before spending
+// the tool-specific per-peer budget.
+func evaluateDialogWriteLimiter(limiter *audit.RateLimiter, id *auth.Identity, peer, tool, prefix string) (blocked bool, reason string) {
 	if limiter == nil {
 		return false, ""
 	}
@@ -34,8 +33,8 @@ func evaluateReadLimiter(limiter *audit.RateLimiter, id *auth.Identity, peer str
 			return true, peerFloodHoldMessage(left)
 		}
 	}
-	d := limiter.DecidePeer(id, readLimiterPrefix+telegram.PeerLimitKey(peer), 1, audit.PeerSendCap, audit.PeerWindow)
-	return peerLimitRefusal(d, fmt.Sprintf("per-peer mark_read rate limit reached (%d/hour to one chat)", audit.PeerSendCap), "")
+	d := limiter.DecidePeer(id, prefix+telegram.PeerLimitKey(peer), 1, audit.PeerSendCap, audit.PeerWindow)
+	return peerLimitRefusal(d, fmt.Sprintf("per-peer %s rate limit reached (%d/hour to one chat)", tool, audit.PeerSendCap), "")
 }
 
 type markReadResult struct {
@@ -129,7 +128,7 @@ Inputs (optional):
 			return mcplib.NewToolResultError("mark_read blocked: " + s.withSendDisabledHint(id, reason)), nil
 		}
 		peerRedacted := telegram.RedactPeer(peer)
-		if blocked, r := evaluateReadLimiter(s.Limiter, id, peer); blocked {
+		if blocked, r := evaluateDialogWriteLimiter(s.Limiter, id, peer, "mark_read", readLimiterPrefix); blocked {
 			s.auditRefusal(ctx, id, "mark_read:rate_limited", peerRedacted, errors.New(r), startedAt, limiterRefusalReason(r))
 			return mcplib.NewToolResultError(r), nil
 		}

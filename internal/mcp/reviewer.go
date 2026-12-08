@@ -61,6 +61,8 @@ var reviewerWriteRules = map[string]reviewerWriteRule{
 	"get_unread_messages":             reviewerRead,
 	"get_message_context":             reviewerRead,
 	"get_messages":                    reviewerRead,
+	"get_message_reactions":           reviewerRead,
+	"list_pinned_messages":            reviewerRead,
 	"search_messages":                 reviewerRead,
 	"prepare_get_media":               reviewerRead,
 	"get_media":                       reviewerRead,
@@ -97,6 +99,7 @@ var reviewerWriteRules = map[string]reviewerWriteRule{
 	"forward_messages": reviewerRefused,
 	"set_reaction":     reviewerRefused,
 	"save_draft":       reviewerRefused,
+	"set_dialog_state": reviewerRefused,
 	"mark_read":        reviewerRefused,
 	"pin_message":      reviewerRefused,
 	// The reviewer may prepare only what it may confirm. prepare_pin_message

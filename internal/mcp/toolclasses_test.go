@@ -31,8 +31,10 @@ func TestToolClasses_CoverAndAgreeWithRegistry(t *testing.T) {
 		if *a.IdempotentHint != c.idempotent {
 			t.Errorf("%s: idempotent=%v, toolClasses says %v", name, *a.IdempotentHint, c.idempotent)
 		}
-		if c.idempotent && c.tier != tierRead {
-			t.Errorf("%s: only reads may be marked idempotent until a write is shown to be repeat-safe", name)
+		// The dialog state write only sends explicit folder and mute settings.
+		wantIdempotentWrite := name == "set_dialog_state"
+		if c.tier != tierRead && c.idempotent != wantIdempotentWrite {
+			t.Errorf("%s: write idempotent=%v, want %v", name, c.idempotent, wantIdempotentWrite)
 		}
 	}
 }

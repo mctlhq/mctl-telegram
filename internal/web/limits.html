@@ -21,7 +21,7 @@
       <tr><th scope="row">MCP requests</th><td>{{if gt .RateLimitPerUser 0}}{{.RateLimitPerUser}} requests per minute per signed-in identity{{else}}Disabled by configuration{{end}}</td></tr>
       <tr><th scope="row">Send and other chat writes</th><td>{{.PeerSendCap}} actions per identity per chat, with a full refill over {{.PeerRefill}}. Batch sends charge for each message.</td></tr>
       <tr><th scope="row">Cleanup</th><td>{{.PeerCleanupCap}} cleanup calls per identity per chat, with a full refill over {{.PeerRefill}}. Deleting messages, removing a reaction, and preparing to unpin use this separate budget.</td></tr>
-      <tr><th scope="row">Drafts and read receipts</th><td>{{.PeerSendCap}} calls per identity per chat for each of <code>save_draft</code> and <code>mark_read</code>. Each has its own budget with a full refill over {{.PeerRefill}}.</td></tr>
+      <tr><th scope="row">Drafts, read receipts and chat state</th><td>{{.PeerSendCap}} calls per identity per chat for each of <code>save_draft</code>, <code>mark_read</code> and <code>set_dialog_state</code>. Each has its own budget with a full refill over {{.PeerRefill}}.</td></tr>
     </tbody>
   </table>
   </div>

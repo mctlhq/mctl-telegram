@@ -1,0 +1,26 @@
+schema: mctl-telegram.product-update/v1
+id: reply-to-specific-message
+kind: changed_behavior
+title: Reply to a specific Telegram message
+summary: >-
+  Pass reply_to_message_id to draft_reply to reply to a message in the same
+  conversation. In a forum, the message determines the topic and any supplied
+  topic_id must match. The draft shows the checked message ID and binds it to
+  the one-time confirmation. send_reply checks the same target again and
+  reports the message ID it replied to. Both tools refuse Local Bridge accounts.
+locale: en
+delivery: docs_only
+high_value: false
+tools: [draft_reply, send_reply]
+evidence:
+  from: 0.163.0
+  changes:
+    - {tool: draft_reply, change: schema}
+    - {tool: send_reply, change: schema}
+status: approved
+provenance:
+  author: mashkovd
+  assisted_by: codex
+  reviewed_by: mashkovd
+created_at: "2026-12-08"
+reviewed_at: "2026-12-08"

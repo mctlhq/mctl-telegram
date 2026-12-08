@@ -129,3 +129,11 @@ func TestDaemonRefusesMessageContext(t *testing.T) {
 		t.Fatalf("expected explicit Local Bridge refusal, got %+v", res)
 	}
 }
+
+func TestDispatchSetDialogStateRefusesLocalBridge(t *testing.T) {
+	call := bridge.EncodeCall("test-call", "set_dialog_state", nil)
+	res := dispatchCall(context.Background(), nil, nil, 0, call)
+	if res.Type != bridge.TypeError || res.ID != call.ID || !strings.Contains(res.Error, "not supported for Local Bridge accounts") {
+		t.Fatalf("expected explicit Local Bridge refusal, got %+v", res)
+	}
+}
