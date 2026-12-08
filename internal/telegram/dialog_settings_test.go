@@ -14,12 +14,13 @@ type dialogSettingsFake struct {
 	notify  *tg.AccountUpdateNotifySettingsRequest
 	ok      bool
 	err     error
+	readErr error
 	current tg.PeerNotifySettings
 }
 
 func (f *dialogSettingsFake) AccountGetNotifySettings(context.Context, tg.InputNotifyPeerClass) (*tg.PeerNotifySettings, error) {
 	current := f.current
-	return &current, f.err
+	return &current, errors.Join(f.err, f.readErr)
 }
 
 func (f *dialogSettingsFake) FoldersEditPeerFolders(_ context.Context, folders []tg.InputFolderPeer) (tg.UpdatesClass, error) {
@@ -97,5 +98,13 @@ func TestDialogSettingKeepsOtherNotifySettings(t *testing.T) {
 		if !p || previews || !q || quiet != silent || !s || sound == nil || !m || !stories {
 			t.Errorf("%s dropped or changed a setting: %+v", action, got)
 		}
+	}
+}
+
+func TestDialogSettingFailedReadWritesNothing(t *testing.T) {
+	readErr := errors.New("read failed")
+	api := &dialogSettingsFake{ok: true, readErr: readErr}
+	if err := setDialogSetting(context.Background(), api, &tg.InputPeerUser{}, "mute"); !errors.Is(err, readErr) || api.notify != nil {
+		t.Fatalf("err = %v, written %+v", err, api.notify)
 	}
 }
