@@ -82,7 +82,7 @@ func TestGetMessageContextHandlesReadFailures(t *testing.T) {
 		{name: "missing target", msg: &tg.MessageEmpty{ID: 3}, wantErr: ErrMessageNotFound},
 		{name: "wrong chat", msg: &tg.Message{ID: 3, PeerID: &tg.PeerChannel{ChannelID: bcNewsID}}, wantErr: ErrMessageNotInPeer},
 		{name: "history failed", msg: target, historyErr: rpcErr, wantErr: rpcErr},
-		{name: "partial history", msg: target, history: &tg.MessagesMessagesSlice{Count: 2}},
+		{name: "partial history", msg: target, history: &tg.MessagesMessagesSlice{Count: 2, Inexact: true}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			fake := &messageContextRPC{
@@ -148,5 +148,21 @@ func TestReplyToMessageID_OnlyThisChat(t *testing.T) {
 		if got := replyToMessageID(c.msg); got != c.want {
 			t.Errorf("%s: %d, want %d", name, got, c.want)
 		}
+	}
+}
+
+// Count is the whole history: nothing older than the first message is not a
+// partial read.
+func TestGetMessageContextAtTheEdgeOfHistoryIsComplete(t *testing.T) {
+	peer := &tg.InputPeerUser{UserID: bcAliceID, AccessHash: 1}
+	fake := &messageContextRPC{
+		target: &tg.MessagesMessages{Messages: []tg.MessageClass{&tg.Message{ID: 3, PeerID: peerOf(peer)}}},
+		history: func(*tg.MessagesGetHistoryRequest) (tg.MessagesMessagesClass, error) {
+			return &tg.MessagesMessagesSlice{Count: 40}, nil
+		},
+	}
+	got, err := getMessageContext(t.Context(), tg.NewClient(fake), "user:8511", peer, 3, 2, 0, false)
+	if err != nil || got.Incomplete || len(got.Before) != 0 {
+		t.Fatalf("got %+v, %v", got, err)
 	}
 }

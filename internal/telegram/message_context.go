@@ -106,12 +106,14 @@ func messageNeighbours(ctx context.Context, api *tg.Client, input tg.InputPeerCl
 	if !ok {
 		return nil, false, fmt.Errorf("unexpected response reading message neighbours")
 	}
-	var partial, inexact bool
+	// Count is the size of the whole history, so it says nothing about this
+	// window: a short side at the edge of a chat is complete.
+	var inexact bool
 	switch r := res.(type) {
 	case *tg.MessagesMessagesSlice:
-		partial, inexact = r.Count > len(r.Messages), r.Inexact
+		inexact = r.Inexact
 	case *tg.MessagesChannelMessages:
-		partial, inexact = r.Count > len(r.Messages), r.Inexact
+		inexact = r.Inexact
 	}
 	users, chats := extractSearchMaps(res)
 	msgs, raw := decodeMessagesRaw(res, hint, users, chats, req.Limit)
@@ -129,8 +131,8 @@ func messageNeighbours(ctx context.Context, api *tg.Client, input tg.InputPeerCl
 		out = out[:count]
 	}
 	// A filtered service message or placeholder can consume a slot in
-	// the bounded request. A short slice can also indicate more history.
-	incomplete := inexact || (len(out) < count && (partial || len(msgs) < len(modified.GetMessages())))
+	// the bounded request.
+	incomplete := inexact || (len(out) < count && len(msgs) < len(modified.GetMessages()))
 	return out, incomplete, nil
 }
 
