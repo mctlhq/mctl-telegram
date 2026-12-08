@@ -14,6 +14,12 @@ type dialogSettingsFake struct {
 	notify  *tg.AccountUpdateNotifySettingsRequest
 	ok      bool
 	err     error
+	current tg.PeerNotifySettings
+}
+
+func (f *dialogSettingsFake) AccountGetNotifySettings(context.Context, tg.InputNotifyPeerClass) (*tg.PeerNotifySettings, error) {
+	current := f.current
+	return &current, f.err
 }
 
 func (f *dialogSettingsFake) FoldersEditPeerFolders(_ context.Context, folders []tg.InputFolderPeer) (tg.UpdatesClass, error) {
@@ -52,8 +58,7 @@ func TestDialogSettingRPC(t *testing.T) {
 			if !ok || target.Peer != peer {
 				t.Fatalf("wrong notification target: %+v", api.notify.Peer)
 			}
-			silent, specified := api.notify.Settings.GetSilent()
-			if silent || specified != (action == "unmute") {
+			if silent, specified := api.notify.Settings.GetSilent(); silent || specified {
 				t.Fatalf("wrong silent flag: %v, specified=%v", silent, specified)
 			}
 			got, present := api.notify.Settings.GetMuteUntil()
@@ -70,5 +75,27 @@ func TestDialogSettingRPC(t *testing.T) {
 	}
 	if err := setDialogSetting(context.Background(), &dialogSettingsFake{}, peer, "unmute"); err == nil {
 		t.Error("Telegram false result was accepted")
+	}
+}
+
+func TestDialogSettingKeepsOtherNotifySettings(t *testing.T) {
+	var current tg.PeerNotifySettings
+	current.SetShowPreviews(false)
+	current.SetSilent(true)
+	current.SetOtherSound(&tg.NotificationSoundNone{})
+	current.SetStoriesMuted(true)
+	for action, silent := range map[string]bool{"mute": true, "unmute": false} {
+		api := &dialogSettingsFake{ok: true, current: current}
+		if err := setDialogSetting(context.Background(), api, &tg.InputPeerUser{}, action); err != nil {
+			t.Fatal(err)
+		}
+		got := api.notify.Settings
+		previews, p := got.GetShowPreviews()
+		quiet, q := got.GetSilent()
+		sound, s := got.GetSound()
+		stories, m := got.GetStoriesMuted()
+		if !p || previews || !q || quiet != silent || !s || sound == nil || !m || !stories {
+			t.Errorf("%s dropped or changed a setting: %+v", action, got)
+		}
 	}
 }
