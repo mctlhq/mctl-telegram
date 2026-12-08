@@ -1177,6 +1177,9 @@ func dispatchCall(ctx context.Context, cfg *localConfig, pool *tg.ClientPool, us
 			})
 		}
 
+	case "get_message_context":
+		return bridge.EncodeError(env.ID, "get_message_context is not supported in Local Bridge mode")
+
 	default:
 		return bridge.EncodeError(env.ID, fmt.Sprintf("unknown tool: %q", env.Tool))
 	}

@@ -29,13 +29,14 @@ type MediaInfo struct {
 }
 
 type Message struct {
-	ID        int        `json:"id"`
-	Peer      string     `json:"peer"`
-	PeerTitle string     `json:"peer_title,omitempty"`
-	From      string     `json:"from,omitempty"`
-	Text      string     `json:"text"`
-	Date      time.Time  `json:"date"`
-	MediaInfo *MediaInfo `json:"media_info,omitempty"`
+	ID               int        `json:"id"`
+	ReplyToMessageID int        `json:"reply_to_message_id,omitempty"`
+	Peer             string     `json:"peer"`
+	PeerTitle        string     `json:"peer_title,omitempty"`
+	From             string     `json:"from,omitempty"`
+	Text             string     `json:"text"`
+	Date             time.Time  `json:"date"`
+	MediaInfo        *MediaInfo `json:"media_info,omitempty"`
 	// Links are the text-URL entities of the message (see DecodeLinks).
 	Links []Link `json:"links,omitempty"`
 	// MediaData holds the raw bytes of the message's media as a
@@ -514,14 +515,15 @@ func decodeMessagesRaw(r tg.MessagesMessagesClass, hint *Dialog, users map[int64
 			continue
 		}
 		out = append(out, Message{
-			ID:        msg.ID,
-			Peer:      hint.ID,
-			PeerTitle: hint.Title,
-			From:      resolveSender(msg.FromID, users, chats),
-			Text:      msg.Message,
-			Date:      time.Unix(int64(msg.Date), 0).UTC(),
-			MediaInfo: DecodeMediaInfo(msg.Media),
-			Links:     messageLinks(msg),
+			ID:               msg.ID,
+			ReplyToMessageID: replyToMessageID(msg),
+			Peer:             hint.ID,
+			PeerTitle:        hint.Title,
+			From:             resolveSender(msg.FromID, users, chats),
+			Text:             msg.Message,
+			Date:             time.Unix(int64(msg.Date), 0).UTC(),
+			MediaInfo:        DecodeMediaInfo(msg.Media),
+			Links:            messageLinks(msg),
 		})
 		rawOut = append(rawOut, msg)
 		if len(out) >= max {

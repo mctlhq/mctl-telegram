@@ -216,13 +216,14 @@ func decodeGlobalSearchMessages(r tg.MessagesMessagesClass, users map[int64]*tg.
 		}
 		peerID, peerTitle := resolvePeerIDCanonical(msg.PeerID, users, chats)
 		out = append(out, Message{
-			ID:        msg.ID,
-			Peer:      peerID,
-			PeerTitle: peerTitle,
-			From:      resolveSender(msg.FromID, users, chats),
-			Text:      msg.Message,
-			Date:      time.Unix(int64(msg.Date), 0).UTC(),
-			Links:     messageLinks(msg),
+			ID:               msg.ID,
+			ReplyToMessageID: replyToMessageID(msg),
+			Peer:             peerID,
+			PeerTitle:        peerTitle,
+			From:             resolveSender(msg.FromID, users, chats),
+			Text:             msg.Message,
+			Date:             time.Unix(int64(msg.Date), 0).UTC(),
+			Links:            messageLinks(msg),
 		})
 		if len(out) >= max {
 			break

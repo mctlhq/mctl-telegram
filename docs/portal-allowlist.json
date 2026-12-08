@@ -61,6 +61,11 @@
       "reason": "Downloads media bytes of the caller's own message, only with a confirmation id from prepare_get_media; gated on telegram:messages:read and the server byte cap."
     },
     {
+      "name": "get_message_context",
+      "enabled": false,
+      "reason": "Waits for the owner's decision before exposing message context on the portal."
+    },
+    {
       "name": "get_messages",
       "enabled": true,
       "upstream_gates": [

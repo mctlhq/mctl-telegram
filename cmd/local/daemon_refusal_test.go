@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/mctlhq/mctl-telegram/internal/bridge"
 )
 
 // legacyTokenOnDisk writes a legacy-path bridge_token.json (no device
@@ -117,5 +119,13 @@ func TestIsRefusedRefresh(t *testing.T) {
 		if got := isRefusedRefresh(tc.err); got != tc.want {
 			t.Errorf("isRefusedRefresh(%v) = %v, want %v", tc.err, got, tc.want)
 		}
+	}
+}
+
+func TestDaemonRefusesMessageContext(t *testing.T) {
+	call := bridge.EncodeCall("context-call", "get_message_context", nil)
+	res := dispatchCall(t.Context(), nil, nil, 1, call)
+	if res.Type != bridge.TypeError || res.ID != call.ID || !strings.Contains(res.Error, "not supported in Local Bridge mode") {
+		t.Fatalf("expected explicit Local Bridge refusal, got %+v", res)
 	}
 }

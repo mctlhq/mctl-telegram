@@ -1,0 +1,31 @@
+schema: mctl-telegram.product-update/v1
+id: get-message-context
+kind: new_tool
+title: Read a Telegram message with its context
+summary: >-
+  Hosted accounts can use get_message_context to read a message by chat and
+  message ID or by a t.me message link, with up to 10 nearby messages on each
+  side. get_messages, get_unread_messages, and search_messages now return
+  reply_to_message_id when Telegram supplies it.
+locale: en
+delivery: docs_only
+high_value: false
+tools: [get_message_context, get_messages, get_unread_messages, search_messages]
+evidence:
+  from: 0.163.0
+  changes:
+    - {tool: get_message_context, change: added}
+    - {tool: get_messages, change: schema}
+    - {tool: get_messages, change: schema, profile: core-readonly}
+    - {tool: get_messages, change: schema, profile: core-reply}
+    - {tool: get_unread_messages, change: schema}
+    - {tool: get_unread_messages, change: schema, profile: core-readonly}
+    - {tool: get_unread_messages, change: schema, profile: core-reply}
+    - {tool: search_messages, change: schema}
+    - {tool: search_messages, change: schema, profile: core-readonly}
+    - {tool: search_messages, change: schema, profile: core-reply}
+status: draft
+provenance:
+  author: mashkovd
+  assisted_by: codex
+created_at: "2026-12-08"
