@@ -1,0 +1,23 @@
+schema: mctl-telegram.product-update/v1
+id: set-dialog-state
+kind: new_tool
+title: Archive or mute a Telegram chat
+summary: >-
+  set_dialog_state archives, unarchives, mutes indefinitely, or unmutes one
+  chat for your Telegram account. Each action sets an explicit state, so
+  retrying it applies the same setting. The tool requires real sending to be
+  enabled, respects hidden chats, and records Telegram write attempts in
+  your audit log. Local Bridge accounts receive an explicit refusal.
+locale: en
+delivery: docs_only
+high_value: false
+tools: [set_dialog_state]
+evidence:
+  from: 0.163.0
+  changes:
+    - {tool: set_dialog_state, change: added}
+status: draft
+provenance:
+  author: mashkovd
+  assisted_by: codex
+created_at: "2026-12-08"

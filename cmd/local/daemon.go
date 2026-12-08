@@ -1177,6 +1177,9 @@ func dispatchCall(ctx context.Context, cfg *localConfig, pool *tg.ClientPool, us
 			})
 		}
 
+	case "set_dialog_state":
+		return bridge.EncodeError(env.ID, "set_dialog_state is not supported for Local Bridge accounts")
+
 	default:
 		return bridge.EncodeError(env.ID, fmt.Sprintf("unknown tool: %q", env.Tool))
 	}
