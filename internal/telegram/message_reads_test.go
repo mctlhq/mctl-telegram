@@ -41,8 +41,9 @@ func TestAggregateReactions(t *testing.T) {
 			}
 		})
 	}
-	if _, err := aggregateReactions(tg.MessageReactions{Min: true}, true); err == nil {
-		t.Fatal("partial reaction data returned a successful result")
+	// min omits only the caller's own choice, which is never returned.
+	if got, err := aggregateReactions(tg.MessageReactions{Min: true}, true); err != nil || !got.Reported {
+		t.Fatalf("min reactions = %+v, %v", got, err)
 	}
 }
 

@@ -49,9 +49,6 @@ func aggregateReactions(reactions tg.MessageReactions, reported bool) (MessageRe
 	if !reported {
 		return out, nil
 	}
-	if reactions.Min {
-		return MessageReactionCounts{}, fmt.Errorf("Telegram returned partial reaction data")
-	}
 	for _, r := range reactions.Results {
 		count := ReactionCount{Count: r.Count}
 		switch reaction := r.Reaction.(type) {
