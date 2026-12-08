@@ -159,21 +159,9 @@ func ExtractMediaLocation(msg *tg.Message) (*MediaFileLocation, error) {
 }
 
 func readMessageWith(ctx context.Context, api *tg.Client, peerSpec string, inputPeer tg.InputPeerClass, messageID int) (*tg.Message, error) {
-	var result tg.MessagesMessagesClass
-	var err error
-	if ch, ok := inputPeer.(*tg.InputPeerChannel); ok {
-		result, err = api.ChannelsGetMessages(ctx, &tg.ChannelsGetMessagesRequest{
-			Channel: &tg.InputChannel{ChannelID: ch.ChannelID, AccessHash: ch.AccessHash},
-			ID:      []tg.InputMessageClass{&tg.InputMessageID{ID: messageID}},
-		})
-		if err != nil {
-			return nil, fmt.Errorf("ChannelsGetMessages: %w", err)
-		}
-	} else {
-		result, err = api.MessagesGetMessages(ctx, []tg.InputMessageClass{&tg.InputMessageID{ID: messageID}})
-		if err != nil {
-			return nil, fmt.Errorf("MessagesGetMessages: %w", err)
-		}
+	result, err := fetchMessageByID(ctx, api, inputPeer, messageID)
+	if err != nil {
+		return nil, err
 	}
 	var rawMsgs []tg.MessageClass
 	switch v := result.(type) {

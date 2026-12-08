@@ -55,6 +55,7 @@ var toolDialogScope = map[string]dialogScope{
 	"edit_message":             scopeDialogs,
 	"forward_messages":         scopeDialogs,
 	"get_media":                scopeDialogs,
+	"get_message_context":      scopeDialogs,
 	"get_messages":             scopeDialogs,
 	"get_message_reactions":    scopeDialogs,
 	"list_pinned_messages":     scopeDialogs,
