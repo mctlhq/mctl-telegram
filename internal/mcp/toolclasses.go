@@ -43,6 +43,8 @@ var toolClasses = map[string]toolClass{
 	"get_broadcast":                   {tier: tierRead, idempotent: true},
 	"get_media":                       {tier: tierRead, idempotent: false},
 	"get_messages":                    {tier: tierRead, idempotent: true},
+	"get_message_reactions":           {tier: tierRead, idempotent: true},
+	"list_pinned_messages":            {tier: tierRead, idempotent: true},
 	"get_my_audit_log":                {tier: tierRead, idempotent: true},
 	"get_my_identity":                 {tier: tierRead, idempotent: true},
 	"get_my_notification_preferences": {tier: tierRead, idempotent: true},
