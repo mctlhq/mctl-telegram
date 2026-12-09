@@ -122,6 +122,14 @@ func TestIsRefusedRefresh(t *testing.T) {
 	}
 }
 
+func TestDaemonRefusesMessageContext(t *testing.T) {
+	call := bridge.EncodeCall("context-call", "get_message_context", nil)
+	res := dispatchCall(t.Context(), nil, nil, 1, call)
+	if res.Type != bridge.TypeError || res.ID != call.ID || !strings.Contains(res.Error, "not supported in Local Bridge mode") {
+		t.Fatalf("expected explicit Local Bridge refusal, got %+v", res)
+	}
+}
+
 func TestDispatchSetDialogStateRefusesLocalBridge(t *testing.T) {
 	call := bridge.EncodeCall("test-call", "set_dialog_state", nil)
 	res := dispatchCall(context.Background(), nil, nil, 0, call)

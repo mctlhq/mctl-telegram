@@ -59,6 +59,7 @@ var reviewerWriteRules = map[string]reviewerWriteRule{
 	"list_folders":                    reviewerRead,
 	"list_topics":                     reviewerRead,
 	"get_unread_messages":             reviewerRead,
+	"get_message_context":             reviewerRead,
 	"get_messages":                    reviewerRead,
 	"get_message_reactions":           reviewerRead,
 	"list_pinned_messages":            reviewerRead,

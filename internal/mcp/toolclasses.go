@@ -42,6 +42,7 @@ var toolClasses = map[string]toolClass{
 	"get_pa_principal_status":         {tier: tierRead, idempotent: true},
 	"get_broadcast":                   {tier: tierRead, idempotent: true},
 	"get_media":                       {tier: tierRead, idempotent: false},
+	"get_message_context":             {tier: tierRead, idempotent: true},
 	"get_messages":                    {tier: tierRead, idempotent: true},
 	"get_message_reactions":           {tier: tierRead, idempotent: true},
 	"list_pinned_messages":            {tier: tierRead, idempotent: true},

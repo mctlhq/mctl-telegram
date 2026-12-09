@@ -23,6 +23,7 @@ func TestToolAnnotations(t *testing.T) {
 		{"list_folders", first(s.toolListFolders()), true, false, true},
 		{"list_topics", first(s.toolListTopics()), true, false, true},
 		{"get_unread_messages", first(s.toolGetUnreadMessages()), true, false, true},
+		{"get_message_context", first(s.toolGetMessageContext()), true, false, true},
 		{"get_messages", first(s.toolGetMessages()), true, false, true},
 		{"get_message_reactions", first(s.toolGetMessageReactions()), true, false, true},
 		{"list_pinned_messages", first(s.toolListPinnedMessages()), true, false, true},
