@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.164.0](https://github.com/mctlhq/mctl-telegram/compare/0.163.0...0.164.0) (2026-12-09)
+
+
+### Features
+
+* **agents:** issue-1680-s1a-declarative-mcp-runtime-local-fixtur ([d594435](https://github.com/mctlhq/mctl-telegram/commit/d59443524d14ab987518b3d16b17d5ea256a5e53))
+* **agents:** issue-1680-s1a-declarative-mcp-runtime-local-fixtur ([18c0ba2](https://github.com/mctlhq/mctl-telegram/commit/18c0ba2925be5be6d4cbc5ca88e04bc2d9d8b46b))
+* **portal:** enable get_message_context and set_dialog_state ([5e39c78](https://github.com/mctlhq/mctl-telegram/commit/5e39c7816611102c8e9e7e963f8db5858dde76cf))
+* **portal:** enable get_message_context and set_dialog_state ([eb8d972](https://github.com/mctlhq/mctl-telegram/commit/eb8d972002fb5bfbc9b72532bfce698db73a426b))
+* **tools:** archive and mute a chat ([89865a9](https://github.com/mctlhq/mctl-telegram/commit/89865a9ba3de2e66572bca7c23184244bace9af5))
+* **tools:** archive and mute a chat ([bf2c19e](https://github.com/mctlhq/mctl-telegram/commit/bf2c19e50ac3841f0d5bd3680b6056fe33ed7fd7))
+* **tools:** read one message with its context ([0d24216](https://github.com/mctlhq/mctl-telegram/commit/0d24216d39a70f16e94f5abac9ecf807d9f0bc90))
+* **tools:** read one message with its context ([e50276a](https://github.com/mctlhq/mctl-telegram/commit/e50276a197b697b5520881d73c75aca6f19c07ee))
+* **tools:** read reaction counts and list pinned messages ([c15b7e3](https://github.com/mctlhq/mctl-telegram/commit/c15b7e3dbbcd42ab4e9bb44429150042364d32ed))
+* **tools:** read reaction counts and list pinned messages ([8b66bff](https://github.com/mctlhq/mctl-telegram/commit/8b66bff4276b267c77210d806e59488f352da286))
+* **tools:** reply to a specific message in draft_reply ([1748548](https://github.com/mctlhq/mctl-telegram/commit/1748548733eb6262f6a12dba8b486d74f04a3579))
+* **tools:** reply to a specific message in draft_reply ([2d58bca](https://github.com/mctlhq/mctl-telegram/commit/2d58bca03554de8da598217b32a07cbfff0fb6b2))
+
+
+### Bug Fixes
+
+* **mcpdecl:** bound callTimeout before scaling; refuse any second YAML doc ([969c4ec](https://github.com/mctlhq/mctl-telegram/commit/969c4ec223151d90be390aada1e5c241c6e8cf60))
+* **mcpdecl:** refuse zero page size and unpaired surrogate escapes ([fb2ae96](https://github.com/mctlhq/mctl-telegram/commit/fb2ae96159161938635b1d419764494679b6006c))
+* **mcpdecl:** require list inputs to accept their own cursors ([7363ac4](https://github.com/mctlhq/mctl-telegram/commit/7363ac49519efcf42f2e717404f74f1097ad5166))
+* **mcpdecl:** require list outputs to accept their own cursors ([23c35ca](https://github.com/mctlhq/mctl-telegram/commit/23c35cad057f131067bb191129075ba836f15a94))
+* **pa:** record claim-failure cancellations as claim_failed ([f488e3d](https://github.com/mctlhq/mctl-telegram/commit/f488e3d74c6f327009b742a2709c9a864d8a56ad))
+* **pa:** record claim-failure cancellations as claim_failed ([d6f851b](https://github.com/mctlhq/mctl-telegram/commit/d6f851b670c7196e709ae8cbefa903e7e19883b3))
+* **pa:** tell the model when a run offers no tools ([2efba14](https://github.com/mctlhq/mctl-telegram/commit/2efba14d809c40d11c4d01dc3017a17febbb30d6))
+* **pa:** tell the model when a run offers no tools ([7c6dec2](https://github.com/mctlhq/mctl-telegram/commit/7c6dec2f89d03284c44f000cf2a98384ff68c729))
+* **tools:** accept min reaction data, the counts are complete ([4d6bfae](https://github.com/mctlhq/mctl-telegram/commit/4d6bfae5ec0495a5ef9c8ccb50006fe4088d2e54))
+* **tools:** do not flag the edge of history as incomplete context ([7a4e8de](https://github.com/mctlhq/mctl-telegram/commit/7a4e8de4f419d7160db0ed0ee6634f31795ba45a))
+* **tools:** keep a chat's other notification settings when muting ([1595772](https://github.com/mctlhq/mctl-telegram/commit/1595772411432bfaa1ea8f72b120915642d21bee))
+* **tools:** treat an empty link as absent ([1de75eb](https://github.com/mctlhq/mctl-telegram/commit/1de75eb57eede9c3e4f9741553f812dd548f58c7))
+
 ## [0.163.0](https://github.com/mctlhq/mctl-telegram/compare/0.162.8...0.163.0) (2026-12-06)
 
 
