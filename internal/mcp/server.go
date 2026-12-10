@@ -577,7 +577,7 @@ func (s *Server) newMCPServer() *mcpserver.MCPServer {
 			srv.AddResource(mcpui.DashboardResource(), s.handleReadAppResource)
 		}
 		workspace := mcpui.WorkspaceResource()
-		for _, uri := range []string{workspace.URI, mcpui.WorkspaceResourceV2URI, mcpui.PreviousWorkspaceResourceURI} {
+		for _, uri := range []string{workspace.URI, mcpui.WorkspaceResourceV3URI, mcpui.WorkspaceResourceV2URI, mcpui.PreviousWorkspaceResourceURI} {
 			workspace.URI = uri
 			srv.AddResource(workspace, s.handleReadAppResource)
 		}

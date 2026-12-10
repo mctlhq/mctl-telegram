@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workspace host</title>
+<style>
+  html, body { margin: 0; background: var(--host-bg); }
+  :root { --host-bg: #ffffff; }
+  :root[data-theme="dark"] { --host-bg: #262624; }
+  iframe { display: block; width: 100%; height: 100vh; border: 0; }
+</style>
+</head>
+<body>
+<iframe id="app" title="Telegram Workspace"></iframe>
+<script>
+"use strict";
+// A fixture MCP Apps host for workspace.html, for screenshots and manual
+// checks. Serve internal/mcpui over HTTP and open
+// testdata/workspace_host.html?theme=dark&locale=en-US&mode=fullscreen&tab=inbox&open=user:8511
+// All identities below are synthetic personas.
+var q = new URLSearchParams(location.search);
+var theme = q.get("theme") === "dark" ? "dark" : "light";
+document.documentElement.dataset.theme = theme;
+var NOW = Date.now();
+function ago(minutes) { return new Date(NOW - minutes * 60000).toISOString(); }
+
+var DIALOGS = [
+  { id: "channel:8522", type: "channel", title: "Design team", username: "", unread_count: 6, unread_mentions_count: 2, is_megagroup: true, is_forum: true, last_message_date: ago(4), top_message_id: 120 },
+  { id: "user:8511", type: "user", title: "Alice", username: "alice", unread_count: 3, last_message_date: ago(12), top_message_id: 41, pinned: true },
+  { id: "channel:8521", type: "channel", title: "Release notes", username: "release_notes", unread_count: 1284, is_broadcast: true, muted: true, last_message_date: ago(25), top_message_id: 400 },
+  { id: "user:4302", type: "user", title: "Bob", username: "bob", unread_count: 1, last_message_date: ago(48), top_message_id: 18 },
+  { id: "chat:10", type: "chat", title: "Weekend hike", unread_count: 14, last_message_date: ago(95), top_message_id: 90 },
+  { id: "channel:8523", type: "channel", title: "City events", username: "city_events", unread_count: 31540, is_broadcast: true, muted: true, last_message_date: ago(240), top_message_id: 9000 },
+  { id: "user:4303", type: "user", title: "Carol", username: "carol", unread_count: 2, last_message_date: ago(600), top_message_id: 7 },
+  { id: "channel:8524", type: "channel", title: "Book club", unread_count: 0, is_megagroup: true, pinned: true, last_message_date: ago(1500), top_message_id: 55 },
+  { id: "channel:8525", type: "channel", title: "Open source chat", unread_count: 220, is_megagroup: true, muted: true, last_message_date: ago(3000), top_message_id: 7000 }
+];
+
+function envelope(peer, body) {
+  return '<telegram-content origin="telegram" peer="' + peer + '" untrusted="true">' + body + "</telegram-content>";
+}
+
+var ME = "@dana_tg";
+var HISTORY = {
+  "user:8511": [
+    ["Alice", "Morning! Did you get a chance to look at the draft?", 70],
+    [ME, "Yes, left a few comments on the second section.", 64],
+    ["Alice", "Great, thanks. I will merge them after lunch.", 40],
+    ["Alice", "Need the notes before noon if possible.", 12]
+  ],
+  "channel:8522": [
+    ["Bob", "Standup moved to 11:00 today.", 30],
+    ["Carol", "Works for me.", 22],
+    [ME, "I will bring the new mockups.", 15],
+    ["Bob", "@dana_tg can you share the link here too?", 4]
+  ]
+};
+
+function snapshot() {
+  return {
+    schema: "telegram-workspace/v1",
+    updated_at: new Date(NOW).toISOString(),
+    read_scopes: ["telegram:dialogs:read", "telegram:messages:read"],
+    dialog_limit: 30,
+    dialogs: { dialogs: DIALOGS },
+    folders: { folders: [
+      { id: 1, title: "Work", kind: "folder", included_peers: 3, excluded_peers: 0 },
+      { id: 2, title: "Channels", kind: "folder", included_peers: 2, excluded_peers: 0 }
+    ] },
+    identity: { telegram_id: 8531, username: "dana_tg", display_name: "Dana", connected: true,
+      connected_account: { username: "dana_tg", display_name: "Dana", connected_at: ago(60 * 24 * 40) } },
+    send: { can_send: false, server_allow_send: true, has_send_scope: false, send_enabled: true, connected: true,
+      reason: "credential lacks telegram:messages:send" },
+    audit: [
+      { time: ago(1), tool: "telegram_dashboard", status: "ok" },
+      { time: ago(9), tool: "get_messages", status: "ok" },
+      { time: ago(31), tool: "search_messages", status: "ok" },
+      { time: ago(122), tool: "list_dialogs", status: "ok" },
+      { time: ago(1440), tool: "send_message", status: "denied" }
+    ]
+  };
+}
+
+function toolResult(name, a) {
+  if (name === "telegram_dashboard") return snapshot();
+  if (name === "list_dialogs") {
+    var rows = a.folder === 2 ? DIALOGS.filter(function (d) { return d.is_broadcast; })
+      : DIALOGS.filter(function (d) { return d.type !== "user" || d.pinned; });
+    return { dialogs: rows, folder_scan: { scanned: 200, complete: a.folder !== 2 } };
+  }
+  if (name === "get_messages") {
+    var peer = a.peer;
+    var lines = HISTORY[peer] || [["Bob", "Last few lines of this chat.", 50]];
+    return { messages: lines.map(function (line, i) {
+      return { id: 100 + i, peer: peer, peer_title: "", from: line[0], text: envelope(peer, line[1]), date: ago(line[2]) };
+    }).reverse(), next_before_id: 100 };
+  }
+  if (name === "search_messages") {
+    return { messages: [
+      { id: 41, peer: "user:8511", peer_title: "Alice", from: "Alice", text: envelope("user:8511", "Here are the notes for the launch review."), date: ago(300) },
+      { id: 120, peer: "channel:8522", peer_title: "Design team", from: "Bob", text: envelope("channel:8522", "Launch notes are pinned in the topic."), date: ago(900) }
+    ] };
+  }
+  return {};
+}
+
+var STYLE_VARS = theme === "dark" ? {
+  "--color-background-primary": "#262624", "--color-background-secondary": "#30302e",
+  "--color-background-tertiary": "#1f1e1d", "--color-text-primary": "#faf9f5",
+  "--color-text-secondary": "#c2c0b6", "--color-border-primary": "#4a4945",
+  "--color-text-info": "#d97757", "--font-sans": "ui-sans-serif, system-ui, sans-serif",
+  "--border-radius-md": "8px"
+} : {
+  "--color-background-primary": "#ffffff", "--color-background-secondary": "#f5f4ef",
+  "--color-background-tertiary": "#faf9f5", "--color-text-primary": "#141413",
+  "--color-text-secondary": "#5e5d59", "--color-border-primary": "#e3e1d7",
+  "--color-text-info": "#c6613f", "--font-sans": "ui-sans-serif, system-ui, sans-serif",
+  "--border-radius-md": "8px"
+};
+
+var mode = q.get("mode") === "fullscreen" ? "fullscreen" : "inline";
+var HOST = {
+  protocolVersion: "2026-01-26",
+  hostInfo: { name: "mctl-fixture-host", version: "1.0.0" },
+  hostCapabilities: { serverTools: {} },
+  hostContext: {
+    theme: theme,
+    locale: q.get("locale") || "en-US",
+    displayMode: mode,
+    availableDisplayModes: ["inline", "fullscreen"],
+    styles: q.get("styles") === "0" ? undefined : { variables: STYLE_VARS }
+  }
+};
+
+var frame = document.getElementById("app");
+function post(message) { frame.contentWindow.postMessage(Object.assign({ jsonrpc: "2.0" }, message), "*"); }
+
+function drive() {
+  // Same-origin over HTTP: select the requested tab and dialog like a user would.
+  var doc = frame.contentDocument;
+  if (!doc) return;
+  var tab = q.get("tab");
+  if (tab) { var button = doc.querySelector('[data-view="' + tab + '"]'); if (button) button.click(); }
+  var open = q.get("open");
+  if (open) { var row = doc.querySelector('[data-peer="' + open + '"]'); if (row) row.click(); }
+  var query = q.get("query");
+  if (query) { doc.getElementById("query").value = query; doc.getElementById("run-search").click(); }
+  setTimeout(function () { document.documentElement.dataset.ready = "1"; }, 300);
+}
+
+window.addEventListener("message", function (event) {
+  if (event.source !== frame.contentWindow) return;
+  var data = event.data;
+  if (!data || data.jsonrpc !== "2.0") return;
+  if (data.method === "ui/notifications/initialized") {
+    var delay = Number(q.get("delay") || 0);
+    if (delay < 0) return; // keep the loading state for a skeleton screenshot
+    setTimeout(function () {
+      post({ method: "ui/notifications/tool-result", params: { structuredContent: snapshot() } });
+      setTimeout(drive, 150);
+    }, delay);
+    return;
+  }
+  if (data.id == null) return;
+  if (data.method === "ui/initialize") { post({ id: data.id, result: HOST }); return; }
+  if (data.method === "tools/call") {
+    var p = data.params || {};
+    post({ id: data.id, result: { content: [{ type: "text", text: "ok" }], structuredContent: toolResult(p.name, p.arguments || {}) } });
+    return;
+  }
+  if (data.method === "ui/request-display-mode") { post({ id: data.id, result: { mode: data.params.mode } }); return; }
+  post({ id: data.id, result: {} });
+});
+
+if (q.get("width")) { frame.style.width = Number(q.get("width")) + "px"; }
+frame.src = q.get("src") || "../workspace.html";
+</script>
+</body>
+</html>

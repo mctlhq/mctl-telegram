@@ -343,8 +343,8 @@ func TestWorkspaceOnlyOnSharedServer(t *testing.T) {
 		t.Errorf("app tools = %v, want %v", appTools, want)
 	}
 	resources := srv.ListResources()
-	if len(resources) != 4 || resources[mcpui.WorkspaceResourceURI] == nil ||
-		resources[mcpui.AudienceResourceURI] == nil ||
+	if len(resources) != 5 || resources[mcpui.WorkspaceResourceURI] == nil ||
+		resources[mcpui.AudienceResourceURI] == nil || resources[mcpui.WorkspaceResourceV3URI] == nil ||
 		resources[mcpui.WorkspaceResourceV2URI] == nil || resources[mcpui.PreviousWorkspaceResourceURI] == nil {
 		t.Fatalf("shared mode must publish only the Workspace and audience resources")
 	}
