@@ -90,7 +90,7 @@ func (w *PAWorker) spanStage(ctx context.Context, stage, result string, d time.D
 	// Started on a fresh context: nothing of the job's context reaches the
 	// span, and the span never enters the job's context.
 	_, sp := w.Tracer.Start(telemetry.TrustedParent(context.Background(), sc), "pa.worker."+stage, trace.WithTimestamp(end.Add(-d)), trace.WithAttributes(kv...))
-	if result != PAResultOK {
+	if result != PAResultOK && result != PAResultApprovalPending {
 		sp.SetStatus(codes.Error, "")
 	}
 	sp.End(trace.WithTimestamp(end))
