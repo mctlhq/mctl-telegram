@@ -17,12 +17,21 @@ type ReactionCount struct {
 	Count      int    `json:"count"`
 }
 
+// Reaction availability of a chat, reported only when a message carries no
+// reaction data.
+const (
+	ReactionsOffered    = "offered"
+	ReactionsNotOffered = "not_offered"
+	ReactionsUnknown    = "unknown"
+)
+
 // MessageReactionCounts. Reported is false when Telegram sent no reaction
-// data with the message, which does not tell "nobody reacted" apart from
-// "reactions are not offered here".
+// data with the message. Availability then says why: reactions are offered
+// in the chat (nobody reacted), not offered, or Telegram did not say.
 type MessageReactionCounts struct {
-	Reported bool            `json:"reported"`
-	Counts   []ReactionCount `json:"counts"`
+	Reported     bool            `json:"reported"`
+	Counts       []ReactionCount `json:"counts"`
+	Availability string          `json:"availability,omitempty"`
 }
 
 func GetMessageReactions(ctx context.Context, c *telegram.Client, peer string, messageID int, cache *PeerCache, userID int64, bc BroadcastContent) (MessageReactionCounts, error) {
@@ -41,7 +50,85 @@ func GetMessageReactions(ctx context.Context, c *telegram.Client, peer string, m
 		return MessageReactionCounts{}, err
 	}
 	reactions, reported := msg.GetReactions()
-	return aggregateReactions(reactions, reported)
+	out, err := aggregateReactions(reactions, reported)
+	if err != nil || out.Reported {
+		return out, err
+	}
+	out.Availability, err = reactionAvailability(ctx, api, input)
+	if err != nil {
+		return MessageReactionCounts{}, err
+	}
+	return out, nil
+}
+
+// reactionAvailability reads whether a chat offers reactions. A private chat
+// has no such setting, so reactions are always offered there. A group or
+// channel answers through its full info; a failed read is an error, never a
+// guess.
+func reactionAvailability(ctx context.Context, api *tg.Client, input tg.InputPeerClass) (string, error) {
+	var (
+		full *tg.MessagesChatFull
+		err  error
+		id   int64
+	)
+	switch v := input.(type) {
+	case *tg.InputPeerUser, *tg.InputPeerSelf, *tg.InputPeerUserFromMessage:
+		return ReactionsOffered, nil
+	case *tg.InputPeerChat:
+		id = v.ChatID
+		full, err = api.MessagesGetFullChat(ctx, v.ChatID)
+	case *tg.InputPeerChannel:
+		id = v.ChannelID
+		full, err = api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: v.ChannelID, AccessHash: v.AccessHash})
+	default:
+		return "", fmt.Errorf("cannot read reaction settings for this peer type")
+	}
+	if err != nil {
+		return "", fmt.Errorf("read reaction settings: %w", err)
+	}
+	return chatFullReactionAvailability(full.FullChat, id)
+}
+
+func chatFullReactionAvailability(full tg.ChatFullClass, id int64) (string, error) {
+	var (
+		available tg.ChatReactionsClass
+		set       bool
+		paid      bool
+	)
+	switch f := full.(type) {
+	case *tg.ChatFull:
+		if f.ID != id {
+			return "", fmt.Errorf("Telegram returned reaction settings for another chat")
+		}
+		available, set = f.GetAvailableReactions()
+	case *tg.ChannelFull:
+		if f.ID != id {
+			return "", fmt.Errorf("Telegram returned reaction settings for another chat")
+		}
+		available, set = f.GetAvailableReactions()
+		paid = f.PaidReactionsAvailable
+	default:
+		return "", fmt.Errorf("Telegram returned no chat info")
+	}
+	if paid {
+		return ReactionsOffered, nil
+	}
+	if !set {
+		return ReactionsUnknown, nil
+	}
+	switch r := available.(type) {
+	case *tg.ChatReactionsAll:
+		return ReactionsOffered, nil
+	case *tg.ChatReactionsSome:
+		if len(r.Reactions) > 0 {
+			return ReactionsOffered, nil
+		}
+		return ReactionsNotOffered, nil
+	case *tg.ChatReactionsNone:
+		return ReactionsNotOffered, nil
+	default:
+		return ReactionsUnknown, nil
+	}
 }
 
 func aggregateReactions(reactions tg.MessageReactions, reported bool) (MessageReactionCounts, error) {

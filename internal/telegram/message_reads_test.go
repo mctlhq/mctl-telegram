@@ -100,3 +100,85 @@ func TestListPinnedMessages(t *testing.T) {
 		t.Fatalf("failed search: error = %v", err)
 	}
 }
+
+type reactionSettingsInvoker struct {
+	fakeMTProto
+	full    tg.ChatFullClass
+	fullErr error
+	calls   int
+}
+
+func (f *reactionSettingsInvoker) Invoke(ctx context.Context, input bin.Encoder, output bin.Decoder) error {
+	switch input.(type) {
+	case *tg.MessagesGetFullChatRequest, *tg.ChannelsGetFullChannelRequest:
+	default:
+		return f.fakeMTProto.Invoke(ctx, input, output)
+	}
+	f.calls++
+	if f.fullErr != nil {
+		return f.fullErr
+	}
+	res := &tg.MessagesChatFull{FullChat: f.full}
+	var buf bin.Buffer
+	if err := res.Encode(&buf); err != nil {
+		return err
+	}
+	return output.Decode(&buf)
+}
+
+func TestReactionAvailability(t *testing.T) {
+	ctx := context.Background()
+	group := &tg.InputPeerChat{ChatID: 42}
+	channel := &tg.InputPeerChannel{ChannelID: bcNewsID, AccessHash: bcNews.AccessHash}
+	chatFull := func(r tg.ChatReactionsClass) *tg.ChatFull {
+		f := &tg.ChatFull{ID: 42, Participants: &tg.ChatParticipantsForbidden{ChatID: 42}, NotifySettings: tg.PeerNotifySettings{}}
+		if r != nil {
+			f.SetAvailableReactions(r)
+		}
+		return f
+	}
+	channelFull := func(r tg.ChatReactionsClass, paid bool) *tg.ChannelFull {
+		f := &tg.ChannelFull{ID: bcNewsID, PaidReactionsAvailable: paid, ChatPhoto: &tg.PhotoEmpty{}, NotifySettings: tg.PeerNotifySettings{}}
+		if r != nil {
+			f.SetAvailableReactions(r)
+		}
+		return f
+	}
+	for _, tc := range []struct {
+		name  string
+		input tg.InputPeerClass
+		full  tg.ChatFullClass
+		want  string
+		calls int
+	}{
+		{name: "private chat", input: &tg.InputPeerUser{UserID: bcAliceID}, want: ReactionsOffered},
+		{name: "self", input: &tg.InputPeerSelf{}, want: ReactionsOffered},
+		{name: "group all", input: group, full: chatFull(&tg.ChatReactionsAll{}), want: ReactionsOffered, calls: 1},
+		{name: "group some", input: group, full: chatFull(&tg.ChatReactionsSome{Reactions: []tg.ReactionClass{&tg.ReactionEmoji{Emoticon: "x"}}}), want: ReactionsOffered, calls: 1},
+		{name: "group empty some", input: group, full: chatFull(&tg.ChatReactionsSome{}), want: ReactionsNotOffered, calls: 1},
+		{name: "group none", input: group, full: chatFull(&tg.ChatReactionsNone{}), want: ReactionsNotOffered, calls: 1},
+		{name: "group unset", input: group, full: chatFull(nil), want: ReactionsUnknown, calls: 1},
+		{name: "channel none", input: channel, full: channelFull(&tg.ChatReactionsNone{}, false), want: ReactionsNotOffered, calls: 1},
+		{name: "channel paid only", input: channel, full: channelFull(&tg.ChatReactionsNone{}, true), want: ReactionsOffered, calls: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &reactionSettingsInvoker{full: tc.full}
+			got, err := reactionAvailability(ctx, tg.NewClient(fake), tc.input)
+			if err != nil || got != tc.want || fake.calls != tc.calls {
+				t.Fatalf("availability = %q, calls = %d, error = %v; want %q, %d calls", got, fake.calls, err, tc.want, tc.calls)
+			}
+		})
+	}
+
+	fake := &reactionSettingsInvoker{fullErr: errors.New("Telegram read failed")}
+	if got, err := reactionAvailability(ctx, tg.NewClient(fake), group); !errors.Is(err, fake.fullErr) || got != "" {
+		t.Fatalf("failed read: availability = %q, error = %v", got, err)
+	}
+	fake = &reactionSettingsInvoker{full: chatFull(&tg.ChatReactionsAll{})}
+	if _, err := reactionAvailability(ctx, tg.NewClient(fake), &tg.InputPeerChat{ChatID: 43}); err == nil {
+		t.Fatal("settings of another chat must be refused")
+	}
+	if _, err := reactionAvailability(ctx, tg.NewClient(fake), &tg.InputPeerEmpty{}); err == nil {
+		t.Fatal("an unknown peer type must be refused")
+	}
+}
