@@ -343,18 +343,16 @@ jobs:
   #     Windows. Running them there reports failures in code that cannot reach a
   #     user — a fake `claude` shell script that Windows cannot exec, and a
   #     file_path media feature internal/telegram/media_path.go rejects on
-  #     Windows by design. macOS runs the whole module because it passes.
+  #     Windows by design.
   #
-  # fail-fast is off: a macOS failure and a Windows failure are independent
-  # findings and cancelling one to report the other wastes the run.
+  # macOS is not here: it runs the whole module in test-macos.yml, after the
+  # merge. Hosted macOS runners were often never assigned, which left pull
+  # requests red for reasons no change to them could fix.
   test-cross-platform:
     name: test-cross-platform (${{ matrix.os }})
     strategy:
-      fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            packages: ./...
           - os: windows-latest
             packages: ./cmd/local/...
     runs-on: ${{ matrix.os }}
