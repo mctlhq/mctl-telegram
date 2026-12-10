@@ -98,6 +98,7 @@ func chromePageBodies(t *testing.T) map[string]string {
 		"/demo (youtube)":       Demo(base, "https://www.youtube.com/watch?v=dQw4w9WgXcQ", true),
 		"/security":             Security(base, true),
 		"/privacy":              Privacy(base, true),
+		"/limits":               Limits(base, true, testPlatformFacts()),
 		"/terms":                Terms(base, true),
 		"/platforms":            Platforms(base, "/mcp", base, true, testPlatformFacts()),
 		"/docs/local-bridge":    LocalBridge(base, true),

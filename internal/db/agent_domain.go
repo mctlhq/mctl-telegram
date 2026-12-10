@@ -55,7 +55,11 @@ type AgentProfile struct {
 	Mode            string
 	AutopilotPaused bool
 	ListenerEnabled bool
-	DisclosureText  string
+	// ListenerEnabledAt is when the listener was last switched on. Zero if
+	// never, or if it was already on when the moment started being recorded.
+	// The store stamps it; writers cannot set it.
+	ListenerEnabledAt time.Time
+	DisclosureText    string
 	// DisclosureDisabled is the owner's explicit opt-out of the AI
 	// disclosure line. Only when it is set may DisclosureText be blank;
 	// a blank text without it still fails closed (DenyNoDisclosure), so a
@@ -128,17 +132,25 @@ func (s *Store) UpsertAgentProfile(ctx context.Context, p AgentProfile) error {
 	if p.MaxReplyChars <= 0 {
 		p.MaxReplyChars = 1200
 	}
+	now := time.Now().UTC()
+	var listenerEnabledAt any
+	if p.ListenerEnabled {
+		listenerEnabledAt = now
+	}
 	if _, err := s.DB.ExecContext(ctx,
 		`INSERT INTO agent_profiles
 		   (user_id, mode, autopilot_paused, listener_enabled, disclosure_text,
 		    max_autonomous_turns, max_msgs_per_minute, max_reply_chars,
 		    intent_allowlist, blocked_senders, sender_allowlist, updated_at,
-		    disclosure_disabled, intent_denylist, working_hours, audience_excludes)
-		 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+		    disclosure_disabled, intent_denylist, working_hours, audience_excludes, listener_enabled_at)
+		 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
 		 ON CONFLICT (user_id) DO UPDATE SET
 		   mode = EXCLUDED.mode,
 		   autopilot_paused = EXCLUDED.autopilot_paused,
 		   listener_enabled = EXCLUDED.listener_enabled,
+		   listener_enabled_at = CASE
+		     WHEN EXCLUDED.listener_enabled AND NOT agent_profiles.listener_enabled THEN EXCLUDED.listener_enabled_at
+		     ELSE agent_profiles.listener_enabled_at END,
 		   disclosure_text = EXCLUDED.disclosure_text,
 		   disclosure_disabled = EXCLUDED.disclosure_disabled,
 		   max_autonomous_turns = EXCLUDED.max_autonomous_turns,
@@ -153,8 +165,8 @@ func (s *Store) UpsertAgentProfile(ctx context.Context, p AgentProfile) error {
 		   updated_at = EXCLUDED.updated_at`,
 		p.UserID, p.Mode, p.AutopilotPaused, p.ListenerEnabled, p.DisclosureText,
 		p.MaxAutonomousTurns, p.MaxMsgsPerMinute, p.MaxReplyChars,
-		p.IntentAllowlist, p.BlockedSenders, p.SenderAllowlist, time.Now().UTC(),
-		p.DisclosureDisabled, p.IntentDenylist, p.WorkingHours, p.AudienceExcludes,
+		p.IntentAllowlist, p.BlockedSenders, p.SenderAllowlist, now,
+		p.DisclosureDisabled, p.IntentDenylist, p.WorkingHours, p.AudienceExcludes, listenerEnabledAt,
 	); err != nil {
 		return fmt.Errorf("upsert agent profile: %w", err)
 	}
@@ -164,7 +176,7 @@ func (s *Store) UpsertAgentProfile(ctx context.Context, p AgentProfile) error {
 // GetAgentProfile returns the user's agent profile or ErrAgentProfileNotFound.
 func (s *Store) GetAgentProfile(ctx context.Context, userID int64) (*AgentProfile, error) {
 	var p AgentProfile
-	var installedAt, consentAt, pausedUntil sql.NullTime
+	var installedAt, consentAt, pausedUntil, listenerAt sql.NullTime
 	var budgetDay, budgetMonth sql.NullFloat64
 	err := s.DB.QueryRowContext(ctx,
 		`SELECT user_id, mode, autopilot_paused, listener_enabled, disclosure_text,
@@ -172,14 +184,14 @@ func (s *Store) GetAgentProfile(ctx context.Context, userID int64) (*AgentProfil
 		        intent_allowlist, blocked_senders, sender_allowlist, created_at, updated_at,
 		        disclosure_disabled, intent_denylist, working_hours, audience_excludes, assistant_installed_at, install_revision,
 		        assistant_name, runtime, managed_consent_version, managed_consent_at, budget_paused_until,
-		        managed_budget_usd_day, managed_budget_usd_month
+		        managed_budget_usd_day, managed_budget_usd_month, listener_enabled_at
 		   FROM agent_profiles WHERE user_id = $1`,
 		userID,
 	).Scan(&p.UserID, &p.Mode, &p.AutopilotPaused, &p.ListenerEnabled, &p.DisclosureText,
 		&p.MaxAutonomousTurns, &p.MaxMsgsPerMinute, &p.MaxReplyChars,
 		&p.IntentAllowlist, &p.BlockedSenders, &p.SenderAllowlist, &p.CreatedAt, &p.UpdatedAt,
 		&p.DisclosureDisabled, &p.IntentDenylist, &p.WorkingHours, &p.AudienceExcludes, &installedAt, &p.InstallRevision,
-		&p.AssistantName, &p.Runtime, &p.ManagedConsentVersion, &consentAt, &pausedUntil, &budgetDay, &budgetMonth)
+		&p.AssistantName, &p.Runtime, &p.ManagedConsentVersion, &consentAt, &pausedUntil, &budgetDay, &budgetMonth, &listenerAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrAgentProfileNotFound
 	}
@@ -187,6 +199,7 @@ func (s *Store) GetAgentProfile(ctx context.Context, userID int64) (*AgentProfil
 		return nil, fmt.Errorf("get agent profile: %w", err)
 	}
 	p.AssistantInstalledAt = installedAt.Time
+	p.ListenerEnabledAt = listenerAt.Time
 	p.ManagedConsentAt = consentAt.Time
 	p.BudgetPausedUntil = pausedUntil.Time
 	if budgetDay.Valid {
@@ -547,6 +560,13 @@ func (s *Store) updateAgentProfileFields(ctx context.Context, ex execer, userID 
 		set("autopilot_paused", *u.AutopilotPaused)
 	}
 	if u.ListenerEnabled != nil {
+		if *u.ListenerEnabled {
+			// SET expressions read the row as it was, so only an off -> on
+			// write moves the stamp; re-saving a listening profile does not.
+			args = append(args, time.Now().UTC())
+			sets = append(sets, fmt.Sprintf(
+				"listener_enabled_at = CASE WHEN listener_enabled THEN listener_enabled_at ELSE $%d END", len(args)))
+		}
 		set("listener_enabled", *u.ListenerEnabled)
 	}
 	if u.DisclosureText != nil {
@@ -888,8 +908,13 @@ type Conversation struct {
 	// PeerContact is PeerContactYes or PeerContactNo as of the latest
 	// inbound message, or "" when Telegram never said.
 	PeerContact string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	// PriorMessageAt is the date of a message Telegram's history showed
+	// before the assistant install; HistoryClearBefore the moment before
+	// which the history was read and held none. Both zero ⇒ never observed.
+	PriorMessageAt     time.Time
+	HistoryClearBefore time.Time
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 // OwnerEngagementWindow is how long one owner engagement event keeps a
@@ -958,6 +983,23 @@ func (s *Store) SetConversationPeerContact(ctx context.Context, userID, peerTGID
 	return nil
 }
 
+// SetConversationHistory records one successful read of the chat's Telegram
+// history before cutoff: priorAt is the date of a message found there, zero
+// when the read returned none. A read that failed must not be recorded.
+func (s *Store) SetConversationHistory(ctx context.Context, userID, conversationID int64, cutoff, priorAt time.Time) error {
+	col, at := "history_clear_before", cutoff
+	if !priorAt.IsZero() {
+		col, at = "prior_message_at", priorAt
+	}
+	if _, err := s.DB.ExecContext(ctx,
+		`UPDATE conversations SET `+col+` = $1 WHERE id = $2 AND user_id = $3`,
+		at.UTC(), conversationID, userID,
+	); err != nil {
+		return fmt.Errorf("set conversation history: %w", err)
+	}
+	return nil
+}
+
 // GetConversation returns a conversation by id, scoped to the owning user.
 func (s *Store) GetConversation(ctx context.Context, userID, id int64) (*Conversation, error) {
 	return s.getConversation(ctx, `id = $1 AND user_id = $2`, id, userID)
@@ -999,7 +1041,8 @@ func (s *Store) ListConversations(ctx context.Context, userID int64, limit int) 
 	}
 	rows, err := s.DB.QueryContext(ctx,
 		`SELECT id, user_id, peer_tg_id, peer_username, peer_display_name, peer_access_hash, state,
-		        autonomous_turns, last_incoming_at, last_agent_reply_at, owner_engaged_at, created_at, updated_at, peer_contact
+		        autonomous_turns, last_incoming_at, last_agent_reply_at, owner_engaged_at, created_at, updated_at, peer_contact,
+		        prior_message_at, history_clear_before
 		   FROM conversations WHERE user_id = $1
 		  ORDER BY updated_at DESC LIMIT $2`,
 		userID, limit,
@@ -1015,9 +1058,12 @@ func (s *Store) ListConversations(ctx context.Context, userID int64, limit int) 
 			username, display sql.NullString
 			lastIn, lastOut   sql.NullTime
 			engagedAt         sql.NullTime
+			priorAt           sql.NullTime
+			clearBefore       sql.NullTime
 		)
 		if err := rows.Scan(&c.ID, &c.UserID, &c.PeerTGID, &username, &display, &c.PeerAccessHash, &c.State,
-			&c.AutonomousTurns, &lastIn, &lastOut, &engagedAt, &c.CreatedAt, &c.UpdatedAt, &c.PeerContact); err != nil {
+			&c.AutonomousTurns, &lastIn, &lastOut, &engagedAt, &c.CreatedAt, &c.UpdatedAt, &c.PeerContact,
+			&priorAt, &clearBefore); err != nil {
 			return nil, fmt.Errorf("scan conversation: %w", err)
 		}
 		c.PeerUsername = username.String
@@ -1031,6 +1077,8 @@ func (s *Store) ListConversations(ctx context.Context, userID int64, limit int) 
 		if engagedAt.Valid {
 			c.OwnerEngagedAt = engagedAt.Time
 		}
+		c.PriorMessageAt = priorAt.Time
+		c.HistoryClearBefore = clearBefore.Time
 		out = append(out, c)
 	}
 	return out, rows.Err()
@@ -1046,14 +1094,18 @@ func (s *Store) getConversation(ctx context.Context, cond string, args ...any) (
 		username, display sql.NullString
 		lastIn, lastOut   sql.NullTime
 		engagedAt         sql.NullTime
+		priorAt           sql.NullTime
+		clearBefore       sql.NullTime
 	)
 	err := s.DB.QueryRowContext(ctx,
 		`SELECT id, user_id, peer_tg_id, peer_username, peer_display_name, peer_access_hash, state,
-		        autonomous_turns, last_incoming_at, last_agent_reply_at, owner_engaged_at, created_at, updated_at, peer_contact
+		        autonomous_turns, last_incoming_at, last_agent_reply_at, owner_engaged_at, created_at, updated_at, peer_contact,
+		        prior_message_at, history_clear_before
 		   FROM conversations WHERE `+cond,
 		args...,
 	).Scan(&c.ID, &c.UserID, &c.PeerTGID, &username, &display, &c.PeerAccessHash, &c.State,
-		&c.AutonomousTurns, &lastIn, &lastOut, &engagedAt, &c.CreatedAt, &c.UpdatedAt, &c.PeerContact)
+		&c.AutonomousTurns, &lastIn, &lastOut, &engagedAt, &c.CreatedAt, &c.UpdatedAt, &c.PeerContact,
+		&priorAt, &clearBefore)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrConversationNotFound
 	}
@@ -1071,6 +1123,8 @@ func (s *Store) getConversation(ctx context.Context, cond string, args ...any) (
 	if engagedAt.Valid {
 		c.OwnerEngagedAt = engagedAt.Time
 	}
+	c.PriorMessageAt = priorAt.Time
+	c.HistoryClearBefore = clearBefore.Time
 	return &c, nil
 }
 

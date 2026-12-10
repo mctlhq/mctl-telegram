@@ -36,7 +36,10 @@ var toolScopes = map[string][]string{
 	"list_folders":              {"telegram:dialogs:read"},
 	"list_topics":               {"telegram:messages:read"},
 	"get_unread_messages":       {"telegram:messages:read"},
+	"get_message_context":       {"telegram:messages:read"},
 	"get_messages":              {"telegram:messages:read"},
+	"get_message_reactions":     {"telegram:messages:read"},
+	"list_pinned_messages":      {"telegram:messages:read"},
 	"search_messages":           {"telegram:messages:read"},
 	"prepare_get_media":         {"telegram:messages:read"},
 	"get_media":                 {"telegram:messages:read"},
@@ -50,6 +53,7 @@ var toolScopes = map[string][]string{
 	"edit_message":             {"telegram:messages:send"},
 	"delete_messages":          {"telegram:messages:send"},
 	"forward_messages":         {"telegram:messages:send"},
+	"set_dialog_state":         {"telegram:messages:send"},
 	"set_reaction":             {"telegram:messages:send"},
 	// save_draft delivers nothing, but it writes to the account, so it
 	// needs the send scope; it does not need send_enabled (#1175).

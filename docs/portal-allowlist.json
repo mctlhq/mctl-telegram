@@ -61,6 +61,19 @@
       "reason": "Downloads media bytes of the caller's own message, only with a confirmation id from prepare_get_media; gated on telegram:messages:read and the server byte cap."
     },
     {
+      "name": "get_message_context",
+      "enabled": true,
+      "upstream_gates": [
+        "telegram:messages:read"
+      ],
+      "reason": "Reads one message of the caller's own dialogs by id or t.me link with up to 10 neighbours per side, message text wrapped as untrusted content. Hidden chats are refused and broadcast content keeps its sponsored-message handling. Requires telegram:messages:read."
+    },
+    {
+      "name": "get_message_reactions",
+      "enabled": false,
+      "reason": "New read tool (reaction counts, #1549). Not enabled on the shared Cloudflare portal surface until the owner decides; upstream_gates is intentionally omitted while disabled."
+    },
+    {
       "name": "get_messages",
       "enabled": true,
       "upstream_gates": [
@@ -126,6 +139,11 @@
       "reason": "Returns the caller's own chat folder titles, rule flags and member counts, no peer ids or message bodies. Same scope as list_dialogs, gated upstream per identity."
     },
     {
+      "name": "list_pinned_messages",
+      "enabled": false,
+      "reason": "New read tool (pinned messages, #1549). Not enabled on the shared Cloudflare portal surface until the owner decides; upstream_gates is intentionally omitted while disabled."
+    },
+    {
       "name": "list_topics",
       "enabled": true,
       "upstream_gates": [
@@ -159,6 +177,15 @@
         "admin:users:read"
       ],
       "reason": "Admin-only monthly counts of completed sign-ins by country and, separately, by browser language, with counts below 5 merged; no per-user data. The upstream refuses it without admin:users(:read)."
+    },
+    {
+      "name": "set_dialog_state",
+      "enabled": true,
+      "upstream_gates": [
+        "send-gate",
+        "telegram:messages:send"
+      ],
+      "reason": "Archives, unarchives, mutes or unmutes one of the caller's own dialogs, an explicit target state that can be retried. Runs through evaluateSendGate like mark_read, with its own per-chat budget; hidden chats are refused and Local Bridge accounts are refused."
     },
     {
       "name": "mark_read",

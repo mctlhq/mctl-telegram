@@ -45,7 +45,9 @@ func assertConnectFirstCallStore(t *testing.T, s *Store) {
 
 	insert := func(clientID, client string, d time.Duration) {
 		t.Helper()
-		if err := s.InsertConnectGrant(ctx, uid, clientID, client, at(d)); err != nil {
+		// joinSince is the grant itself: every call adds a row here, and
+		// joining has its own check below.
+		if err := s.InsertConnectGrant(ctx, uid, clientID, client, at(d), at(d)); err != nil {
 			t.Fatalf("insert: %v", err)
 		}
 	}
@@ -92,6 +94,37 @@ func assertConnectFirstCallStore(t *testing.T, s *Store) {
 	}
 	if outcome != ConnectOutcomeUnknown || reason != "restart" {
 		t.Fatalf("row = (%q, %q), want (unknown, restart)", outcome, reason)
+	}
+
+	// A re-authorization joins the pair's open row if it was granted at or
+	// after joinSince, and only then. The classified rows above are older
+	// attempts and are never joined.
+	rows := func(clientID string) int {
+		t.Helper()
+		var n int
+		if err := s.DB.QueryRow(`SELECT COUNT(*) FROM connect_first_call WHERE user_id = $1 AND client_id = $2`, uid, clientID).Scan(&n); err != nil {
+			t.Fatalf("count pair: %v", err)
+		}
+		return n
+	}
+	join := func(clientID string, d, since time.Duration, wantRows int) {
+		t.Helper()
+		if err := s.InsertConnectGrant(ctx, uid, clientID, "other", at(d), at(since)); err != nil {
+			t.Fatalf("insert: %v", err)
+		}
+		if n := rows(clientID); n != wantRows {
+			t.Fatalf("%s rows after a grant at %v joining since %v = %d, want %d", clientID, d, since, n, wantRows)
+		}
+	}
+	join("c-join", 50*time.Minute, 45*time.Minute, 1)
+	join("c-join", 51*time.Minute, 50*time.Minute, 1) // since is inclusive
+	join("c-join", 52*time.Minute, 50*time.Minute+time.Microsecond, 2)
+	join("c-join-other", 52*time.Minute, 45*time.Minute, 1)
+	got, err = s.CloseConnectGrants(ctx, uid, "c-join", at(53*time.Minute), window, at(53*time.Minute))
+	expect("close the joined pair", got, err, "other", "other")
+	join("c-join", 54*time.Minute, 45*time.Minute, 3) // closed rows are not joined
+	if _, err := s.DB.Exec(`DELETE FROM connect_first_call WHERE user_id = $1 AND client_id LIKE 'c-join%'`, uid); err != nil {
+		t.Fatalf("drop join rows: %v", err)
 	}
 
 	// Retention: the two ok rows were classified at +2m, the none row at

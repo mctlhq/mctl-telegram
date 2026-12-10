@@ -135,7 +135,8 @@ func migratePAJobs(ctx context.Context, dbConn migrateDB, pg bool) error {
 			return err
 		}
 	}
-	return nil
+	// context_seq: see jobs.Job.ContextSeq (#1661).
+	return addColumnIfMissing(ctx, dbConn, pg, "pa_jobs", "context_seq", "BIGINT NOT NULL DEFAULT 0", "INTEGER NOT NULL DEFAULT 0")
 }
 
 func jobsUnreadable(op string, err error) error {
@@ -313,7 +314,7 @@ func (s *Store) ExpirePAJobs(ctx context.Context, now time.Time) ([]jobs.Notice,
 
 const paJobColumns = `id, principal, conversation_id, update_id, consent_version, status, attempts, turns,
 	tool_calls, execution_context, context_digest, tool_set, lease_until_ms, held_until_ms, created_at_ms,
-	hold_notified, claim_failures, retry_at_ms, trace_context`
+	hold_notified, claim_failures, retry_at_ms, trace_context, context_seq`
 
 func scanPAJob(row interface{ Scan(...any) error }) (jobs.Job, error) {
 	var (
@@ -325,7 +326,7 @@ func scanPAJob(row interface{ Scan(...any) error }) (jobs.Job, error) {
 	)
 	if err := row.Scan(&j.ID, &j.Principal, &j.ConversationID, &j.UpdateID, &j.ConsentVersion, &status,
 		&j.Attempts, &j.Turns, &j.ToolCalls, &ec, &j.ContextDigest, &tools, &leaseMS, &heldMS, &createMS,
-		&holdNotified, &j.ClaimFailures, &retryMS, &j.TraceContext); err != nil {
+		&holdNotified, &j.ClaimFailures, &retryMS, &j.TraceContext, &j.ContextSeq); err != nil {
 		return jobs.Job{}, err
 	}
 	if retryMS > 0 {
@@ -490,7 +491,11 @@ func (s *Store) backoffPAJob(ctx context.Context, j jobs.Job, now time.Time, det
 	var notice *jobs.Notice
 	if deterministic || failures >= jobs.MaxClaimFailures {
 		_, err = tx.ExecContext(ctx, `UPDATE pa_jobs SET status = $1 WHERE id = $2`, string(jobs.StatusCancelled), j.ID)
-		notice = &jobs.Notice{Principal: j.Principal, JobID: j.ID, Kind: jobs.NoticeRunFailed, TraceContext: j.TraceContext}
+		end := jobs.ClaimEndExhausted
+		if deterministic {
+			end = jobs.ClaimEndRefused
+		}
+		notice = &jobs.Notice{Principal: j.Principal, JobID: j.ID, Kind: jobs.NoticeRunFailed, TraceContext: j.TraceContext, ClaimEnd: end}
 		if err == nil {
 			err = enqueuePANotice(ctx, tx, *notice, now.UnixMilli())
 		}
@@ -687,13 +692,19 @@ func (s *Store) claimPicked(ctx context.Context, req jobs.ClaimRequest, pg bool,
 		if err != nil {
 			return jobs.ClaimResult{}, fmt.Errorf("claim pa job: tool set: %w", err)
 		}
-		if _, err := tx.ExecContext(ctx,
+		// context_seq is read under the principal lock, which every webhook
+		// append takes: a message is either at or below it, or queued as
+		// the next job.
+		if err := tx.QueryRowContext(ctx,
 			`UPDATE pa_jobs SET status = $1, attempts = $2, turns = 0, tool_calls = 0, execution_context = $3,
 			        context_digest = $4, tool_set = $5, lease_until_ms = $6, held_until_ms = 0, retry_at_ms = 0,
-			        updated_at_ms = $7
-			  WHERE id = $8`,
+			        updated_at_ms = $7,
+			        context_seq = (SELECT COALESCE(MAX(f.seq), 0) FROM pa_fragments f
+			                        WHERE f.conversation_id = pa_jobs.conversation_id AND f.principal = pa_jobs.principal)
+			  WHERE id = $8
+			 RETURNING context_seq`,
 			string(jobs.StatusClaimed), attempt, string(ecJSON), digest, string(toolsJSON),
-			j.LeaseUntil.UnixMilli(), nowMS, j.ID); err != nil {
+			j.LeaseUntil.UnixMilli(), nowMS, j.ID).Scan(&j.ContextSeq); err != nil {
 			return jobs.ClaimResult{}, fmt.Errorf("claim pa job: claim: %w", err)
 		}
 		j.ExecutionContext, j.ContextDigest, j.ToolSet = ecJSON, digest, slices.Clone(tools)

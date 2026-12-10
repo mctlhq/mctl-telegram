@@ -53,6 +53,7 @@ import (
 	"github.com/mctlhq/mctl-telegram/internal/netctx"
 	"github.com/mctlhq/mctl-telegram/internal/oauth"
 	"github.com/mctlhq/mctl-telegram/internal/oauth/cimd"
+	"github.com/mctlhq/mctl-telegram/internal/paserver"
 	"github.com/mctlhq/mctl-telegram/internal/productupdate"
 	"github.com/mctlhq/mctl-telegram/internal/sweeper"
 	"github.com/mctlhq/mctl-telegram/internal/telegram"
@@ -83,7 +84,7 @@ const (
 
 func main() {
 	inner := slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
-		Level: slog.LevelInfo,
+		Level: logLevel,
 	})
 	slog.SetDefault(slog.New(audit.NewRedactingHandler(inner)))
 
@@ -91,6 +92,11 @@ func main() {
 	if err != nil {
 		slog.Error("config load", "err", err)
 		os.Exit(1)
+	}
+	// LOG_LEVEL was read into the config and never applied, so debug lines
+	// could not be switched on. A bad value keeps Info and says so.
+	if err := applyLogLevel(logLevel, cfg.LogLevel); err != nil {
+		slog.Warn("log level not applied, keeping info", "err", err)
 	}
 	if err := checkBootGuard(cfg); err != nil {
 		slog.Error("boot guard", "err", err)
@@ -466,12 +472,12 @@ func main() {
 	// PA_ENABLED is on, since an account deletion can leave one behind as
 	// its fence. The only sweep of that table; the PA state sweep leaves it
 	// alone.
-	startPALockSweep(ctx, store)
+	paserver.StartLockSweep(ctx, store)
 	// Personal Assistant state (issue #1313) starts after buildPA below, so
 	// the linking sweep can be given the linking flow it sweeps.
 	// PA webhook monitor (T4): reads getWebhookInfo every 5 minutes and
 	// exports what it saw; also only when PA_ENABLED is true.
-	if _, err := startPAWebhookMonitor(ctx, cfg, m, ""); err != nil {
+	if _, err := paserver.StartWebhookMonitor(ctx, cfg, m, ""); err != nil {
 		slog.Error("pa webhook monitor", "err", err)
 		os.Exit(1)
 	}
@@ -954,7 +960,15 @@ func main() {
 	// enabled also the tools runtime (#1318 slice C2): account linking, its
 	// bot commands and the connector dispatcher. Nothing is built unless
 	// PA_ENABLED is explicitly true: with it off no PA route exists.
-	paRT, err := buildPA(ctx, cfg, store, workerTokenRevocationCache, m, paTracer)
+	// The connection manager is built whether or not this process runs the
+	// PA loop: account deletion revokes provider tokens through it, and
+	// after the PA moves to cmd/pa-server this server runs PA_ENABLED=false.
+	paConns, err := paserver.BuildConnections(cfg, store)
+	if err != nil {
+		slog.Error("pa connections", "error", err)
+		os.Exit(1)
+	}
+	paRT, err := paserver.BuildPAWithConnections(ctx, cfg, store, workerTokenRevocationCache, paConns, m, paTracer)
 	if err != nil {
 		slog.Error("pa runtime", "err", err)
 		os.Exit(1)
@@ -963,13 +977,13 @@ func main() {
 	// and the linking sweep when the linking flow runs (paRT.Links() is nil
 	// otherwise). Nothing at all unless PA_ENABLED is true. It runs before
 	// the server serves, so no update meets unmarked state.
-	if _, err := startPAState(ctx, cfg, store, paRT.Links()); err != nil {
+	if _, err := paserver.StartState(ctx, cfg, store, paRT.Links()); err != nil {
 		slog.Error("pa state", "err", err)
 		os.Exit(1)
 	}
 	// Account deletion revokes the PA's provider tokens first when the
 	// tools runtime holds any (#1389).
-	wirePARevokers(paRT, accountHandlers, mcpSrv)
+	paserver.WirePARevokers(paConns, accountHandlers, mcpSrv)
 	paRT.Mount(mux)
 	// The admin mint route of the claim-only pool credential, for the managed
 	// pool and the PA worker. Outside the AGENT_ENABLED block: the PA does
@@ -1007,7 +1021,7 @@ func main() {
 	shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	workerDeadline := time.Now().Add(broadcastShutdownGrace)
-	gracefulShutdown(shutCtx, srv, paRT, workerDeadline)
+	paserver.GracefulShutdown(shutCtx, srv, paRT, workerDeadline, waitBroadcastWorker)
 	// After the last request: flush what the exporter holds, bounded.
 	_ = traceProv.Shutdown(context.Background())
 }
@@ -1462,6 +1476,7 @@ func selectAgentPoolProvider(cfg *config.Config, revocationCache *localjwt.Revoc
 		return nil
 	}
 	p, err := localjwt.NewPoolProvider(localjwt.PoolProviderConfig{
+		Names:           cfg.ManagedPoolNames,
 		Secret:          []byte(cfg.OAUTHJWTSecret),
 		ExpectedIssuer:  strings.TrimRight(cfg.PublicBaseURL, "/"),
 		RevocationCache: revocationCache,

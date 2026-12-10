@@ -161,6 +161,11 @@ type SealedFragment struct {
 	Provenance     Provenance
 	Sealed         []byte
 	CreatedAt      time.Time
+	// AfterSeq is set on a fragment a run appends: the last seq that run
+	// could see (jobs.Job.ContextSeq). History order puts the fragment
+	// after that seq and before anything that arrived while the run was
+	// going (#1661). 0 for a fragment stored on arrival.
+	AfterSeq int64
 }
 
 // ConsentState is the state of a consent row.

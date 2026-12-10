@@ -166,12 +166,16 @@ type Server struct {
 	// replyTopic replaces the topic check of draft_reply in tests, after
 	// replyResolve; nil with replyResolve set refuses a topic_id.
 	replyTopic func(ctx context.Context, userID int64, target *telegram.ReplyTarget, topicID int) (*telegram.ReplyTarget, error)
+	// replyMessage replaces the specific message check of draft_reply in tests.
+	replyMessage func(ctx context.Context, userID int64, target *telegram.ReplyTarget, messageID, topicID int) (*telegram.ReplyTarget, error)
 	// draftSave replaces the Telegram call of save_draft in tests; nil
 	// means the client pool.
 	draftSave func(ctx context.Context, userID int64, peer, text string, overwrite bool, topicID int) (telegram.DraftResult, error)
 	// unreadFolder replaces the Telegram calls of get_unread_messages with
 	// folder in tests; nil means the real ones.
 	unreadFolder func(ctx context.Context, userID int64, folderID, limit int) ([]telegram.Message, []*tg.Message, *telegram.Sponsored, telegram.FolderScan, error)
+	// setDialogState replaces the Telegram dialog settings write in tests.
+	setDialogState func(ctx context.Context, userID int64, peer, action string) error
 	// readMark replaces the Telegram call of mark_read in tests; nil means
 	// the client pool.
 	readMark func(ctx context.Context, userID int64, peer string, maxID, topicID int) (telegram.MarkReadResult, error)
@@ -526,6 +530,8 @@ func (s *Server) newMCPServer() *mcpserver.MCPServer {
 	// registered is late-bound: the hook is built before the server exists, and
 	// the set of registered tool names is stored once every tool is added.
 	var registered atomic.Pointer[map[string]struct{}]
+	hooks := s.firstCallHooks(s.jsonrpcHooks(&registered))
+	hooks.AddAfterListTools(logWorkspaceDiscovery)
 	opts := []mcpserver.ServerOption{
 		mcpserver.WithToolCapabilities(true),
 		// mctl-telegram#696: a single recording path for every tools/call
@@ -546,7 +552,7 @@ func (s *Server) newMCPServer() *mcpserver.MCPServer {
 		// Also inside recordToolCall, so a hidden-chat refusal is recorded
 		// like any other (hidden.go, mctl-telegram#1152).
 		mcpserver.WithToolHandlerMiddleware(s.hiddenScopeGuard),
-		mcpserver.WithHooks(s.firstCallHooks(s.jsonrpcHooks(&registered))),
+		mcpserver.WithHooks(hooks),
 		// Discovery and invocation follow the caller's scopes: mcp-go
 		// applies this filter on tools/list and again on tools/call, so a
 		// tool the identity may not use is neither shown nor callable. The
@@ -602,6 +608,18 @@ func (s *Server) newMCPServer() *mcpserver.MCPServer {
 	{
 		t, h := s.toolGetMessages()
 		s.addToolUI(srv, t, h)
+	}
+	{
+		t, h := s.toolGetMessageContext()
+		s.addTool(srv, t, h)
+	}
+	{
+		t, h := s.toolGetMessageReactions()
+		s.addTool(srv, t, h)
+	}
+	{
+		t, h := s.toolListPinnedMessages()
+		s.addTool(srv, t, h)
 	}
 	{
 		t, h := s.toolSendMessage()
@@ -769,6 +787,10 @@ func (s *Server) newMCPServer() *mcpserver.MCPServer {
 		// Linked to the dashboard only while MCP Apps are on, so the App can
 		// call the write it prepared. The flag-off surface stays meta-free.
 		s.addToolUITo(srv, t, h, mcpui.DashboardResourceURI)
+	}
+	{
+		t, h := s.toolSetDialogState()
+		s.addTool(srv, t, h)
 	}
 	{
 		t, h := s.toolMarkRead()

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 )
 
@@ -106,6 +107,11 @@ type AgentAction struct {
 	SendAttempts int
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+	// SupersedeDeniedReasons is an insert-only instruction, never stored or
+	// read back: a job's earlier action that was denied at proposal time with
+	// exactly one of these policy_reasons is removed so this one can take its
+	// place (#1646).
+	SupersedeDeniedReasons []string
 	// InstallRevision is the install revision the action was created under:
 	// its job's, or the profile's for an action without a job (#1018).
 	InstallRevision int64
@@ -217,6 +223,24 @@ func (s *Store) InsertAgentAction(ctx context.Context, a AgentAction) (int64, er
 			return 0, fmt.Errorf("begin agent action tx: %w", txErr)
 		}
 		defer func() { _ = tx.Rollback() }()
+		// A superseded denial had no effect outside this row: it was never
+		// approved and never sent. The delete is gated on the same live
+		// job and attempt as the insert, and shares its transaction, so a
+		// refused insert keeps the old row.
+		for _, superseded := range a.SupersedeDeniedReasons {
+			if _, err := tx.ExecContext(ctx,
+				`DELETE FROM agent_actions
+				  WHERE job_id = $1 AND user_id = $2 AND action_type = $3
+				    AND status = $4 AND policy_decision = $5 AND policy_reasons = $6
+				    AND send_attempts = 0
+				    AND EXISTS (SELECT 1 FROM agent_jobs j
+				                 WHERE j.id = $1 AND j.user_id = $2 AND j.status = $7 AND j.attempts = $8)`,
+				a.JobID, a.UserID, a.ActionType, ActionDenied, PolicyDeny, superseded,
+				JobProcessing, a.Attempt,
+			); err != nil {
+				return 0, fmt.Errorf("supersede denied agent action: %w", err)
+			}
+		}
 		err = tx.QueryRowContext(ctx,
 			`INSERT INTO agent_actions
 			   (approval_code_hash, approval_code_encrypted, job_id, conversation_id,
@@ -261,7 +285,11 @@ func (s *Store) InsertAgentAction(ctx context.Context, a AgentAction) (int64, er
 			if a.ActionType == ActionTypeReply {
 				switch a.Status {
 				case ActionDenied:
-					reason = RoutePolicyDeny
+					// A denial the job may still redraft away is not yet its
+					// fate: completion forwards it if it is still there.
+					if !slices.Contains(a.SupersedeDeniedReasons, a.PolicyReasons) {
+						reason = RoutePolicyDeny
+					}
 				case ActionPendingApproval:
 					reason = RoutePolicyRequireApproval
 				}

@@ -207,7 +207,7 @@ func newRunLoopHarnessOn(t *testing.T, store *db.Store, opts ...rlOption) *runLo
 	h.issuer = iss
 	cache := localjwt.NewRevocationCache(store, time.Minute)
 	h.cache = cache
-	pool, err := localjwt.NewPoolProvider(localjwt.PoolProviderConfig{Secret: runLoopSecret, ExpectedIssuer: runLoopIssuer, RevocationCache: cache})
+	pool, err := localjwt.NewPoolProvider(localjwt.PoolProviderConfig{Secret: runLoopSecret, ExpectedIssuer: runLoopIssuer, RevocationCache: cache, Names: []string{"main"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1544,5 +1544,150 @@ func TestRunLoop_LeaseExpiryAlertsAdmins(t *testing.T) {
 	wantAdmin := safetext.ServerText(safetext.TextAlertPARunFailedLeaseExpired).String()
 	if len(sentAdmin) != 1 || sentAdmin[0] != wantAdmin {
 		t.Fatalf("admin got %q, want %q", sentAdmin, wantAdmin)
+	}
+}
+
+// A job that ClaimPAJob cancels because claiming it failed is recorded as
+// claim_failed, not as an expired lease (#1596): refused at once, or at the
+// claim-failure cap.
+func TestRunLoop_ClaimFailureIsNotALeaseExpiry(t *testing.T) {
+	const adminID = int64(210408407)
+	stores := map[string]func(*testing.T) *db.Store{"sqlite": newStore, "postgres": newPostgresStore}
+	for name, open := range stores {
+		for _, tc := range []struct {
+			name     string
+			err      error
+			failures int
+		}{
+			{"refused", jobs.ErrInvalid, 0},
+			{"exhausted", errors.New("the tools do not resolve"), jobs.MaxClaimFailures - 1},
+		} {
+			t.Run(name+"/"+tc.name, func(t *testing.T) {
+				fc := &failRecorder{}
+				logs := captureLog(t)
+				h := newRunLoopHarnessOn(t, open(t), func(c *RunLoopConfig, _ *runLoopHarness) {
+					c.Admins = []int64{adminID}
+					c.FailureMetrics = fc
+					c.Tools = func(context.Context, *sql.Tx, int64) ([]ConnectionRevision, []string, error) {
+						return nil, nil, tc.err
+					}
+				})
+				h.consent(aliceID)
+				h.text(aliceID, "hello")
+				if _, err := h.convoHarness.store.DB.Exec(`UPDATE pa_jobs SET claim_failures = $1`, tc.failures); err != nil {
+					t.Fatal(err)
+				}
+				h.now = h.now.Add(time.Second)
+				if _, code := h.claim(); code != http.StatusNoContent {
+					t.Fatalf("claim status = %d", code)
+				}
+				h.loop.WaitDeliveries()
+				if h.count(`SELECT count(*) FROM pa_jobs WHERE status = 'cancelled'`) != 1 {
+					t.Fatal("the job was not cancelled")
+				}
+				if !slices.Equal(fc.reasons, []string{string(jobs.FailureClaimFailed)}) {
+					t.Fatalf("recorded failure reasons = %v", fc.reasons)
+				}
+				want := safetext.ServerText(safetext.TextAlertPARunFailedClaimFailed).String()
+				if got := h.sender.to(adminID); len(got) != 1 || got[0] != want {
+					t.Fatalf("admin got %q, want %q", got, want)
+				}
+				if recs := logRecords(t, logs(), "pa run failed"); len(recs) != 1 || recs[0]["reason"] != string(jobs.FailureClaimFailed) {
+					t.Fatalf("failure log = %v", recs)
+				}
+			})
+		}
+	}
+}
+
+// The outcome label and span outcome of each way ClaimPAJob ends a job.
+func TestClaimNoticeFailure(t *testing.T) {
+	for end, want := range map[jobs.ClaimEnd][2]string{
+		jobs.ClaimEndNone:      {UnansweredLeaseExpired, string(jobs.FailureLeaseExpired)},
+		jobs.ClaimEndRefused:   {UnansweredCancelled, string(jobs.FailureClaimFailed)},
+		jobs.ClaimEndExhausted: {UnansweredFailed, string(jobs.FailureClaimFailed)},
+	} {
+		outcome, reason := claimNoticeFailure(end)
+		if outcome != want[0] || string(reason) != want[1] {
+			t.Errorf("%d: %s, %s, want %v", end, outcome, reason, want)
+		}
+	}
+}
+
+// fragmentTrace is the claim's history as "kind:text", in order.
+func fragmentTrace(frags []wireFragment) []string {
+	out := make([]string, 0, len(frags))
+	for _, f := range frags {
+		out = append(out, f.Kind+":"+f.Text)
+	}
+	return out
+}
+
+// TestRunLoop_MessageDuringRunFollowsTheAnswer (#1661): a message that
+// arrives while a run is going is read by the next run only, after the
+// answer that run gave, so that the history ends with it.
+func TestRunLoop_MessageDuringRunFollowsTheAnswer(t *testing.T) {
+	stores := map[string]func(*testing.T) *db.Store{"sqlite": newStore, "postgres": newPostgresStore}
+	for name, open := range stores {
+		t.Run(name, func(t *testing.T) {
+			h := newRunLoopHarnessOn(t, open(t))
+			h.consent(aliceID)
+			reply := func(c claimResponse, text string) {
+				t.Helper()
+				if w := h.post(RouteTurn, c.Token, turnRequest{ContextTokens: 100}); w.Code != http.StatusOK {
+					t.Fatalf("turn: %d %s", w.Code, w.Body)
+				}
+				cost := 0.01
+				if w := h.post(RouteReply, c.Token, replyRequest{Text: text, CostUSD: &cost}); w.Code != http.StatusOK {
+					t.Fatalf("reply: %d %s", w.Code, w.Body)
+				}
+			}
+			h.text(aliceID, "first")
+			c1 := h.mustClaim()
+			h.text(aliceID, "second")
+			reply(c1, "one")
+			c2 := h.mustClaim()
+			want := []string{"text:first", "assistant:one", "text:second"}
+			if got := fragmentTrace(c2.Fragments); !slices.Equal(got, want) {
+				t.Fatalf("second claim = %v, want %v", got, want)
+			}
+			h.text(aliceID, "third")
+			reply(c2, "two")
+			c3 := h.mustClaim()
+			want = []string{"text:first", "assistant:one", "text:second", "assistant:two", "text:third"}
+			if got := fragmentTrace(c3.Fragments); !slices.Equal(got, want) {
+				t.Fatalf("third claim = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// loadHook runs before, once, ahead of a history load: after the claim
+// committed and before its fragments are read.
+type loadHook struct {
+	*db.Store
+	before func()
+}
+
+func (s *loadHook) LoadPAFragments(ctx context.Context, principal int64, conversationID string, now time.Time) ([]convo.SealedFragment, error) {
+	if f := s.before; f != nil {
+		s.before = nil
+		f()
+	}
+	return s.Store.LoadPAFragments(ctx, principal, conversationID, now)
+}
+
+// TestRunLoop_MessageBetweenClaimAndLoadWaits (#1661): a message stored
+// after the claim is not in that run's history, even if it is there by the
+// time the history is read.
+func TestRunLoop_MessageBetweenClaimAndLoadWaits(t *testing.T) {
+	hook := &loadHook{}
+	h := newRunLoopHarness(t, withStore(func(s *db.Store) RunLoopStore { hook.Store = s; return hook }))
+	h.consent(aliceID)
+	h.text(aliceID, "first")
+	hook.before = func() { h.text(aliceID, "second") }
+	c := h.mustClaim()
+	if want := []string{"text:first"}; !slices.Equal(fragmentTrace(c.Fragments), want) {
+		t.Fatalf("claim = %v, want %v", fragmentTrace(c.Fragments), want)
 	}
 }

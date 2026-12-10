@@ -68,7 +68,97 @@ var (
 	// accepted the token and refused the request. A refresh does not
 	// change that, so it is never retried.
 	ErrMCPForbidden = fmt.Errorf("%w: forbidden (403)", ErrMCPUnauthorized)
+	// ErrMCPRateLimited is a 429 from the server: it is shedding load and
+	// asks the client to come back later (#1620). It is also an
+	// ErrMCPProtocol, as every unexpected status was before, so existing
+	// callers keep treating it as a failed read.
+	ErrMCPRateLimited = errors.New("pa connector: mcp server is rate limiting")
 )
+
+// Bounds of the tools/list retry (#1620). The listing is read-only, so a
+// retry is safe at any point; tools/call is never retried here, because a
+// write may already have been dispatched (T2).
+const (
+	listAttempts = 3
+	listBackoff  = 500 * time.Millisecond
+	listMaxWait  = 5 * time.Second
+)
+
+// statusError is an HTTP status the client treats as transient: 429 and
+// 502, 503, 504. after is the server's Retry-After, zero when it sent none.
+// It matches ErrMCPProtocol (the message and the matching it always had)
+// and, for 429, ErrMCPRateLimited.
+type statusError struct {
+	code  int
+	after time.Duration
+}
+
+func (e *statusError) Error() string {
+	return fmt.Sprintf("%s: status %d", ErrMCPProtocol, e.code)
+}
+
+func (e *statusError) Is(target error) bool {
+	return target == ErrMCPProtocol || (e.code == http.StatusTooManyRequests && target == ErrMCPRateLimited)
+}
+
+func transientStatus(code int) bool {
+	switch code {
+	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	}
+	return false
+}
+
+// parseRetryAfter reads a Retry-After header: delta-seconds or an HTTP
+// date. A missing, malformed or past value is zero.
+func parseRetryAfter(h http.Header, now time.Time) time.Duration {
+	v := strings.TrimSpace(h.Get("Retry-After"))
+	if v == "" {
+		return 0
+	}
+	if secs, err := strconv.Atoi(v); err == nil {
+		if secs < 0 {
+			return 0
+		}
+		return time.Duration(min(secs, 86400)) * time.Second // clamp: a huge value must not overflow Duration
+	}
+	if t, err := http.ParseTime(v); err == nil {
+		if d := t.Sub(now); d > 0 {
+			return d
+		}
+	}
+	return 0
+}
+
+// listRetryWait says how long to wait before listing again after err, and
+// whether to retry at all. Only a transient status is retried. A server
+// that asks for longer than listMaxWait is not waited for: the job's lease
+// is shorter than that, and failing now is the honest answer.
+func listRetryWait(err error, attempt int) (time.Duration, bool) {
+	var se *statusError
+	if !errors.As(err, &se) {
+		return 0, false
+	}
+	wait := se.after
+	if wait <= 0 {
+		wait = listBackoff << attempt
+	}
+	if wait > listMaxWait {
+		return 0, false
+	}
+	return wait, true
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
 
 // Endpoint is one catalog server's MCP URL with its egress client.
 type Endpoint struct {
@@ -76,6 +166,9 @@ type Endpoint struct {
 	url    string
 	client *http.Client
 	ids    atomic.Int64
+	// sleep waits between tools/list attempts; nil means sleepCtx. Tests set
+	// it to record the waits instead of spending them.
+	sleep func(context.Context, time.Duration) error
 }
 
 // NewEndpoint builds the endpoint of server at rawURL. The URL must be
@@ -173,8 +266,30 @@ func (s *session) close(ctx context.Context) {
 
 // ListTools returns every page of the server's tools/list, each the
 // JSON-RPC result object, in order. Any failure is an error; there is no
-// partial result (I9).
+// partial result (I9). A transient refusal (429, 502, 503, 504) is retried
+// a bounded number of times, honouring Retry-After (#1620); the whole
+// listing starts over, so a retry never splices pages of two reads.
 func (e *Endpoint) ListTools(ctx context.Context, token connection.Secret) ([][]byte, error) {
+	sleep := e.sleep
+	if sleep == nil {
+		sleep = sleepCtx
+	}
+	for attempt := 0; ; attempt++ {
+		pages, err := e.listToolsOnce(ctx, token)
+		if err == nil {
+			return pages, nil
+		}
+		wait, retry := listRetryWait(err, attempt)
+		if !retry || attempt+1 >= listAttempts {
+			return nil, err
+		}
+		if serr := sleep(ctx, wait); serr != nil {
+			return nil, err
+		}
+	}
+}
+
+func (e *Endpoint) listToolsOnce(ctx context.Context, token connection.Secret) ([][]byte, error) {
 	s, err := e.open(ctx, token)
 	if err != nil {
 		return nil, err
@@ -259,7 +374,7 @@ func (s *session) notify(ctx context.Context, method string) error {
 	}
 	defer drain(resp)
 	if resp.StatusCode != http.StatusAccepted && resp.StatusCode != http.StatusOK {
-		return statusErr(resp.StatusCode)
+		return statusErr(resp.StatusCode, resp.Header)
 	}
 	return nil
 }
@@ -282,7 +397,7 @@ func (s *session) exchange(ctx context.Context, method string, id int64, reqBody
 	}
 	defer drain(resp)
 	if resp.StatusCode != http.StatusOK {
-		return nil, nil, statusErr(resp.StatusCode)
+		return nil, nil, statusErr(resp.StatusCode, resp.Header)
 	}
 	body, err := egress.ReadBody(resp)
 	if err != nil {
@@ -342,12 +457,15 @@ func (s *session) postBody(ctx context.Context, method string, body []byte) (*ht
 	return resp, nil
 }
 
-func statusErr(code int) error {
+func statusErr(code int, h http.Header) error {
 	switch code {
 	case http.StatusUnauthorized:
 		return ErrMCPTokenRejected
 	case http.StatusForbidden:
 		return ErrMCPForbidden
+	}
+	if transientStatus(code) {
+		return &statusError{code: code, after: parseRetryAfter(h, time.Now())}
 	}
 	return fmt.Errorf("%w: status %d", ErrMCPProtocol, code)
 }

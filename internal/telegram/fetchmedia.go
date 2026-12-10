@@ -189,6 +189,9 @@ func fetchGuardedURL(ctx context.Context, rawURL string, maxBytes int64, timeout
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
+		if resp.StatusCode >= http.StatusBadRequest && resp.StatusCode < http.StatusInternalServerError {
+			return nil, "", newCallerFault(ErrFetchRejected, "file_url returned HTTP %d", resp.StatusCode)
+		}
 		return nil, "", fmt.Errorf("file_url returned HTTP %d", resp.StatusCode)
 	}
 

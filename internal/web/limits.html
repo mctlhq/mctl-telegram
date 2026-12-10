@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+{{template "ui_head" .}}
+</head>
+<body>
+{{template "ui_topbar" .}}
+<main class="mctl-site-container page">
+<div class="mctl-site-prose">
+  <section class="hero" style="margin-top: 0;">
+    <h1>Usage <span class="accent">limits</span></h1>
+    <p class="lead">The limits that apply when you use Telegram through this deployment.</p>
+  </section>
+
+  <h2>MCP requests and chat budgets</h2>
+  <p>Each budget refills continuously. The listed capacity is also the most you can use in one burst when the budget is full.</p>
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th scope="col">Budget</th><th scope="col">Capacity and refill</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">MCP requests</th><td>{{if gt .RateLimitPerUser 0}}{{.RateLimitPerUser}} requests per minute per signed-in identity{{else}}Disabled by configuration{{end}}</td></tr>
+      <tr><th scope="row">Send and other chat writes</th><td>{{.PeerSendCap}} actions per identity per chat, with a full refill over {{.PeerRefill}}. Batch sends charge for each message.</td></tr>
+      <tr><th scope="row">Cleanup</th><td>{{.PeerCleanupCap}} cleanup calls per identity per chat, with a full refill over {{.PeerRefill}}. Deleting messages, removing a reaction, and preparing to unpin use this separate budget.</td></tr>
+      <tr><th scope="row">Drafts, read receipts and chat state</th><td>{{.PeerSendCap}} calls per identity per chat for each of <code>save_draft</code>, <code>mark_read</code> and <code>set_dialog_state</code>. Each has its own budget with a full refill over {{.PeerRefill}}.</td></tr>
+    </tbody>
+  </table>
+  </div>
+  {{if not .AllowSend}}<p>Sending is disabled by configuration on this deployment.</p>{{end}}
+  <p>Telegram can impose its own restrictions. When Telegram returns <code>PEER_FLOOD</code>, the server pauses affected writes for {{.PeerFloodPause}}.</p>
+
+  <h2>Media</h2>
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th scope="col">Operation</th><th scope="col">Size cap</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Hosted download</th><td>{{.DownloadCap}}{{if gt .MediaMaxBytes 0}} per file{{end}}</td></tr>
+      <tr><th scope="row">Hosted upload</th><td>{{.UploadCap}}{{if gt .MediaUploadBytes 0}} per file, measured in raw bytes from base64 or a URL{{end}}</td></tr>
+      <tr><th scope="row">Hosted inline media (<code>fetch_media</code>)</th><td>{{.BulkCap}} of raw media and up to {{.BulkItems}} download attempts per call to <code>get_messages</code> or <code>get_unread_messages</code>. The hosted download cap also applies to each file when enabled.</td></tr>
+      <tr><th scope="row">Local Bridge download</th><td>{{.LocalDownload}} per file</td></tr>
+      <tr><th scope="row">Local Bridge upload</th><td>{{.LocalUpload}} per file</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2>Hosted Telegram sessions</h2>
+  <p>A hosted session expires after {{.IdleLifetime}} without use or {{.MaximumLifetime}} after connection, whichever comes first. Both limits are disabled for accounts configured as exempt.</p>
+</div>
+</main>
+{{template "ui_footer" .}}
+{{template "ui_script" .}}
+</body>
+</html>
