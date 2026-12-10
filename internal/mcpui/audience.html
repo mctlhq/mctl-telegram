@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign-in audience</title>
+<style>
+:root { color-scheme: light dark; --bg:#f4f5f7; --card:#fff; --fg:#1c1e22; --muted:#5c6570; --line:#d5d8de; --bar:#2a78d6; --rest:#9aa1ab; }
+:root[data-theme="dark"] { --bg:#14161a; --card:#1d2025; --fg:#e7e9ec; --muted:#9aa1ab; --line:#414750; --bar:#3987e5; --rest:#6b727c; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#14161a; --card:#1d2025; --fg:#e7e9ec; --muted:#9aa1ab; --line:#414750; --bar:#3987e5; --rest:#6b727c; } }
+* { box-sizing:border-box; }
+body { margin:0; color:var(--fg); background:var(--bg); font:14px/1.5 system-ui,sans-serif; }
+main { margin:auto; max-width:60rem; padding:clamp(.8rem,3vw,1.5rem); }
+h1,h2,p { margin:0; }
+h1 { font-size:1.35rem; }
+h2 { font-size:1rem; margin-bottom:.5rem; }
+header,.controls { display:flex; flex-wrap:wrap; align-items:end; gap:.6rem; }
+header { justify-content:space-between; margin-bottom:.6rem; }
+label { display:grid; gap:.1rem; color:var(--muted); }
+select,button { padding:.35rem .6rem; color:var(--fg); background:var(--card); border:1px solid var(--line); border-radius:.45rem; font:inherit; }
+button { cursor:pointer; }
+button:disabled,select:disabled { opacity:.55; cursor:default; }
+:focus-visible { outline:2px solid var(--bar); outline-offset:2px; }
+#status,.muted { color:var(--muted); }
+#status { margin:.3rem 0; }
+.card { border:1px solid var(--line); border-radius:.55rem; background:var(--card); padding:.75rem .85rem; min-width:0; }
+.total { margin:.6rem 0; }
+.total strong { display:block; font-size:2rem; line-height:1.15; }
+.panels { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(18rem,100%),1fr)); gap:.6rem; }
+.bar-row { display:grid; grid-template-columns:minmax(0,10rem) minmax(0,1fr) 6rem; align-items:center; gap:.5rem; padding:.18rem 0; }
+.bar-row:hover { background:color-mix(in srgb, var(--line) 35%, transparent); }
+.name { overflow-wrap:anywhere; }
+.track { height:.75rem; }
+.fill { height:100%; min-width:2px; background:var(--bar); border-radius:0 4px 4px 0; }
+.rest .fill { background:var(--rest); }
+.rest .name { color:var(--muted); }
+.num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.scroll { overflow-x:auto; margin-top:.6rem; }
+table { width:100%; border-collapse:collapse; }
+th,td { text-align:left; padding:.3rem .5rem; border-bottom:1px solid var(--line); }
+th { color:var(--muted); font-weight:600; }
+td.num,th.num { text-align:right; }
+.note { margin-top:.7rem; }
+[hidden] { display:none; }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Sign-in audience</h1>
+  <div class="controls">
+    <label>Range<select id="range" disabled></select></label>
+    <label>Month<select id="month" disabled></select></label>
+    <button id="refresh" type="button" disabled>Refresh</button>
+  </div>
+</header>
+<p id="status" role="status">Connecting to host…</p>
+<div id="report" hidden>
+  <div class="card total"><strong id="total"></strong><span id="total-note" class="muted"></span></div>
+  <div id="panels" class="panels">
+    <section class="card"><h2>Country</h2><div id="countries"></div></section>
+    <section class="card"><h2>Browser language</h2><div id="languages"></div></section>
+  </div>
+  <div class="card scroll">
+    <table>
+      <thead><tr><th>Month (UTC)</th><th>Status</th><th class="num">Completed sign-ins</th></tr></thead>
+      <tbody id="months"></tbody>
+    </table>
+  </div>
+  <p id="note" class="muted note"></p>
+</div>
+</main>
+<script>
+"use strict";
+const PREFERRED_PROTOCOL_VERSION = "2026-01-26";
+const SUPPORTED_PROTOCOL_VERSIONS = new Set([PREFERRED_PROTOCOL_VERSION, "2025-11-21"]);
+const byId = id => document.getElementById(id);
+const pending = new Map();
+let nextId = 0;
+let active = true;
+let ready = false;
+let canCall = false;
+let busy = false;
+let report;
+let selected = "";
+
+function send(message) {
+  window.parent.postMessage({jsonrpc:"2.0", ...message}, "*");
+}
+
+function request(method, params) {
+  return new Promise((resolve, reject) => {
+    if (!active) {
+      reject(new Error("View closed"));
+      return;
+    }
+    const id = ++nextId;
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(new Error("Host request timed out"));
+    }, 20000);
+    pending.set(id, {resolve, reject, timer});
+    send({id, method, params});
+  });
+}
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = String(text);
+  if (className) node.className = className;
+  return node;
+}
+
+function displayNames(type) {
+  try {
+    return new Intl.DisplayNames(["en"], {type, fallback:"code"});
+  } catch (error) {
+    return null;
+  }
+}
+const regionNames = displayNames("region");
+const languageNames = displayNames("language");
+
+function label(value, names, threshold) {
+  if (value === "suppressed") return "Values below " + threshold + ", merged";
+  if (value === "unknown") return "Unknown";
+  if (value === "other") return "Other";
+  try {
+    return names ? names.of(value) + " (" + value + ")" : value;
+  } catch (error) {
+    return value;
+  }
+}
+
+function sum(values) {
+  return values.reduce((total, entry) => total + entry.count, 0);
+}
+
+function statusText(month) {
+  if (month.status !== "collected") return "Not collected";
+  return month.partial ? "Partial month" : "Collected";
+}
+
+function bars(container, values, names) {
+  container.replaceChildren();
+  if (!values.length) {
+    container.append(element("p", "No sign-ins counted.", "muted"));
+    return;
+  }
+  const total = sum(values);
+  const largest = Math.max(...values.map(entry => entry.count));
+  for (const entry of values) {
+    const rest = ["suppressed", "unknown", "other"].includes(entry.value);
+    const row = element("div", null, rest ? "bar-row rest" : "bar-row");
+    const name = label(entry.value, names, report.suppressed_below);
+    const share = total ? Math.round(entry.count / total * 100) + "%" : "";
+    row.title = name + ": " + entry.count + " of " + total + " (" + share + ")";
+    const track = element("div", null, "track");
+    const fill = element("div", null, "fill");
+    fill.style.width = (largest ? entry.count / largest * 100 : 0) + "%";
+    track.append(fill);
+    row.append(element("span", name, "name"), track, element("span", entry.count + " · " + share, "num"));
+    container.append(row);
+  }
+}
+
+function drawMonth() {
+  const month = report.months.find(entry => entry.month === selected);
+  if (!month) return;
+  const collected = month.status === "collected";
+  byId("total").textContent = collected ? String(sum(month.country || [])) : "Not collected";
+  byId("total-note").textContent = collected
+    ? "completed sign-ins in " + month.month + (month.partial ? " (partial month)" : "")
+    : month.month + " is before collection began. This is not zero.";
+  byId("panels").hidden = !collected;
+  if (!collected) return;
+  bars(byId("countries"), month.country || [], regionNames);
+  bars(byId("languages"), month.language || [], languageNames);
+}
+
+const RANGES = [3, 6, 12, 25];
+
+// The range control always names what is drawn, so a report of another length
+// (the model may ask for any from 1 to 25) gets its own entry, and Refresh
+// asks for the same one again.
+function showRange(length) {
+  const lengths = [...new Set([...RANGES, length])].sort((a, b) => a - b);
+  byId("range").replaceChildren(...lengths.map(months => {
+    const option = element("option", months === 1 ? "1 month" : months + " months");
+    option.value = String(months);
+    return option;
+  }));
+  byId("range").value = String(length);
+}
+
+function accept(value) {
+  if (!value || !Array.isArray(value.months) || !value.months.length) {
+    showError("The report could not be read.");
+    return;
+  }
+  report = value;
+  const collected = report.months.filter(entry => entry.status === "collected");
+  if (!report.months.some(entry => entry.month === selected)) {
+    selected = (collected.at(-1) || report.months.at(-1)).month;
+  }
+  byId("month").replaceChildren(...report.months.map(entry => {
+    const option = element("option", entry.month);
+    option.value = entry.month;
+    return option;
+  }).reverse());
+  byId("month").value = selected;
+  byId("month").disabled = false;
+  showRange(report.months.length);
+  byId("months").replaceChildren(...report.months.map(entry => {
+    const row = element("tr");
+    row.append(
+      element("td", entry.month),
+      element("td", statusText(entry)),
+      element("td", entry.status === "collected" ? sum(entry.country || []) : "—", "num"));
+    return row;
+  }).reverse());
+  byId("note").textContent = "Collection began " + String(report.collection_started_at).slice(0, 10)
+    + " (UTC). The unit is a completed sign-in, not a person: reconnecting counts again. Counts below "
+    + report.suppressed_below + " are merged. Monitoring and demo accounts and requests with Global Privacy Control are not counted."
+    + " A month with failed counter writes is incomplete.";
+  byId("report").hidden = false;
+  byId("status").textContent = "";
+  drawMonth();
+}
+
+// A failed read hides the figures: stale or empty bars must not pass for the
+// requested report.
+function showError(text) {
+  byId("report").hidden = true;
+  byId("month").disabled = true;
+  byId("status").textContent = text;
+}
+
+function setBusy(value) {
+  busy = value;
+  byId("refresh").disabled = busy || !canCall;
+  byId("range").disabled = busy || !canCall;
+}
+
+async function load() {
+  if (busy || !canCall) return;
+  setBusy(true);
+  byId("status").textContent = "Loading…";
+  try {
+    const result = await request("tools/call", {name:"get_connect_audience_report", arguments:{months:Number(byId("range").value)}});
+    if (!result || result.isError || !result.structuredContent) throw new Error("The report could not be read.");
+    if (active) accept(result.structuredContent);
+  } catch (error) {
+    if (active) showError(error.message);
+  } finally {
+    if (active) setBusy(false);
+  }
+}
+
+function applyContext(context = {}) {
+  if (context.theme === "dark" || context.theme === "light") {
+    document.documentElement.dataset.theme = context.theme;
+  }
+}
+
+let lastSize = "";
+const resize = new ResizeObserver(() => {
+  if (!ready || !active) return;
+  const width = document.documentElement.clientWidth;
+  const height = Math.ceil(document.querySelector("main").getBoundingClientRect().height);
+  const size = width + ":" + height;
+  if (size === lastSize) return;
+  lastSize = size;
+  send({method:"ui/notifications/size-changed", params:{width, height}});
+});
+
+window.addEventListener("message", event => {
+  if (event.source !== window.parent || !active) return;
+  const message = event.data;
+  if (!message || message.jsonrpc !== "2.0") return;
+  if (message.method === "ui/resource-teardown" && message.id != null) {
+    send({id:message.id, result:{}});
+    active = false;
+    canCall = false;
+    resize.disconnect();
+    for (const call of pending.values()) {
+      clearTimeout(call.timer);
+      call.reject(new Error("View closed"));
+    }
+    pending.clear();
+    return;
+  }
+  if (!message.method && pending.has(message.id) && ("result" in message || "error" in message)) {
+    const call = pending.get(message.id);
+    pending.delete(message.id);
+    clearTimeout(call.timer);
+    if (message.error) call.reject(new Error("Host declined the request"));
+    else call.resolve(message.result);
+    return;
+  }
+  if (message.id != null) return;
+  if (message.method === "ui/notifications/tool-result") {
+    if (message.params?.isError) showError("The report could not be read.");
+    else accept(message.params?.structuredContent);
+  } else if (message.method === "ui/notifications/host-context-changed") {
+    applyContext(message.params);
+  }
+});
+
+showRange(RANGES[0]);
+byId("month").addEventListener("change", () => {
+  selected = byId("month").value;
+  drawMonth();
+});
+byId("range").addEventListener("change", load);
+byId("refresh").addEventListener("click", load);
+
+request("ui/initialize", {
+  appInfo:{name:"mctl-telegram-audience", version:"1.0.0"},
+  appCapabilities:{availableDisplayModes:["inline"]},
+  protocolVersion:PREFERRED_PROTOCOL_VERSION
+}).then(result => {
+  if (!SUPPORTED_PROTOCOL_VERSIONS.has(result?.protocolVersion)) {
+    throw new Error("Unsupported MCP Apps protocol.");
+  }
+  send({method:"ui/notifications/initialized", params:{}});
+  ready = true;
+  canCall = !!result.hostCapabilities?.serverTools;
+  setBusy(false);
+  applyContext(result.hostContext);
+  if (!report && byId("status").textContent === "Connecting to host…") byId("status").textContent = "Waiting for the report…";
+  resize.observe(document.querySelector("main"));
+}).catch(error => {
+  if (active) showError(error.message);
+});
+</script>
+</body>
+</html>

@@ -665,3 +665,673 @@ tests:
               summary: "Provider rate limits are failing a large share of agent jobs"
               description: "More than 2 agent jobs in the last hour, and more than 20 percent of finished jobs, ended on a usage limit or an exhausted provider 429 retry loop."
               runbook_url: "https://github.com/mctlhq/mctl-telegram/blob/main/docs/runbook.md#mctlagentproviderratelimithigh"
+
+  # Personal Assistant webhook and outbox (issue #1313 slice d2). Each
+  # alert has a firing case and a silent case next to it.
+  # PA: unreadable for 20m fires
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_webhook_info_up
+      values: '0x25'
+    alert_rule_test:
+    - eval_time: 20m
+      alertname: MctlPAWebhookInfoUnreadable
+      exp_alerts:
+      - exp_labels:
+          severity: warning
+          service: mctl-telegram
+        exp_annotations:
+          summary: PA bot getWebhookInfo is often unreadable
+          description: "More than a fifth of the getWebhookInfo checks in the last 30 minutes failed, in a row or on and off. The webhook state (URL, allowed_updates, delivery errors) is unknown, not healthy.\n"
+          runbook_url: https://github.com/mctlhq/mctl-telegram/blob/main/docs/runbook.md#mctlpawebhookinfounreadable
+  # PA: one unreadable check in a readable half hour is silent
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_webhook_info_up
+      values: 1x30 0x4 1x40
+    alert_rule_test:
+    - eval_time: 45m
+      alertname: MctlPAWebhookInfoUnreadable
+      exp_alerts: []
+  # PA: a monitor failing every other check fires
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_webhook_info_up
+      values: 1x30 0 0 0 0 0 1 1 1 1 1 0 0 0 0 0 1 1 1 1 1 0 0 0 0 0 1 1 1 1 1 0 0 0 0 0 1 1 1 1 1 0 0 0 0 0 1 1 1 1 1
+    alert_rule_test:
+    - eval_time: 75m
+      alertname: MctlPAWebhookInfoUnreadable
+      exp_alerts:
+      - exp_labels:
+          severity: warning
+          service: mctl-telegram
+        exp_annotations:
+          summary: PA bot getWebhookInfo is often unreadable
+          description: "More than a fifth of the getWebhookInfo checks in the last 30 minutes failed, in a row or on and off. The webhook state (URL, allowed_updates, delivery errors) is unknown, not healthy.\n"
+          runbook_url: https://github.com/mctlhq/mctl-telegram/blob/main/docs/runbook.md#mctlpawebhookinfounreadable
+  # PA: just above the 0.8 floor is silent
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_webhook_info_up
+      values: 1x30 0 1 1 1 1 1 1 1 1 1 0 1 1 1 1 1 1 1 1 1 0 1 1 1 1 1 1 1 1 1 0 1 1 1 1 1 1 1 1 1 0 1 1 1 1 1 1 1 1 1
+    alert_rule_test:
+    - eval_time: 75m
+      alertname: MctlPAWebhookInfoUnreadable
+      exp_alerts: []
+  # PA: just below the 0.8 floor fires
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_webhook_info_up
+      values: 1x30 0 0 0 1 1 1 1 1 1 1 0 0 0 1 1 1 1 1 1 1 0 0 0 1 1 1 1 1 1 1 0 0 0 1 1 1 1 1 1 1 0 0 0 1 1 1 1 1 1 1
+    alert_rule_test:
+    - eval_time: 75m
+      alertname: MctlPAWebhookInfoUnreadable
+      exp_alerts:
+      - exp_labels:
+          severity: warning
+          service: mctl-telegram
+        exp_annotations:
+          summary: PA bot getWebhookInfo is often unreadable
+          description: "More than a fifth of the getWebhookInfo checks in the last 30 minutes failed, in a row or on and off. The webhook state (URL, allowed_updates, delivery errors) is unknown, not healthy.\n"
+          runbook_url: https://github.com/mctlhq/mctl-telegram/blob/main/docs/runbook.md#mctlpawebhookinfounreadable
+  # PA: readable is silent
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_webhook_info_up
+      values: 1x25
+    alert_rule_test:
+    - eval_time: 20m
+      alertname: MctlPAWebhookInfoUnreadable
+      exp_alerts: []
+  # PA: never a successful check fires stale
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_webhook_info_last_success_timestamp_seconds
+      values: '0x45'
+    alert_rule_test:
+    - eval_time: 40m
+      alertname: MctlPAWebhookInfoStale
+      exp_alerts:
+      - exp_labels:
+          severity: warning
+          service: mctl-telegram
+        exp_annotations:
+          summary: PA bot webhook not checked successfully for 30 minutes
+          description: "The last readable getWebhookInfo check is more than 30 minutes old. Either every read fails or the monitor stopped running.\n"
+          runbook_url: https://github.com/mctlhq/mctl-telegram/blob/main/docs/runbook.md#mctlpawebhookinfostale
+  # PA: checks keeping up are not stale
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_webhook_info_last_success_timestamp_seconds
+      values: 0+60x45
+    alert_rule_test:
+    - eval_time: 40m
+      alertname: MctlPAWebhookInfoStale
+      exp_alerts: []
+  # PA: url changed at every check fires from the second check on. Checks
+  # run every 5 minutes; the gauge holds each check's value until the next
+  # one, the counter moves once per check that found the problem.
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_webhook_problem{problem="url_changed"}
+      values: 0 1x20
+    - series: mctl_pa_webhook_problem_checks_total{problem="url_changed"}
+      values: 0 1 1 1 1 1 2 2 2 2 2 3 3 3 3 3 4 4 4 4 4
+    - series: mctl_pa_webhook_problem{problem="delivery_error"}
+      values: '0x20'
+    - series: mctl_pa_webhook_problem_checks_total{problem="delivery_error"}
+      values: '0x20'
+    alert_rule_test:
+    - eval_time: 4m
+      alertname: MctlPAWebhookMisconfigured
+      exp_alerts: []
+    - eval_time: 15m
+      alertname: MctlPAWebhookMisconfigured
+      exp_alerts:
+      - exp_labels:
+          severity: critical
+          service: mctl-telegram
+          problem: url_changed
+        exp_annotations:
+          summary: PA bot webhook url_changed
+          description: "getWebhookInfo reports a webhook URL other than PA_WEBHOOK_URL, or allowed_updates other than message and callback_query, at two or more checks within 20 minutes, in a row or on and off. Updates may be going to someone else.\n"
+          runbook_url: https://github.com/mctlhq/mctl-telegram/blob/main/docs/runbook.md#mctlpawebhookmisconfigured
+  # PA: allowed_updates changed fires
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_webhook_problem{problem="allowed_updates_changed"}
+      values: 0 1x20
+    - series: mctl_pa_webhook_problem_checks_total{problem="allowed_updates_changed"}
+      values: 0 1 1 1 1 1 2 2 2 2 2 3 3 3 3 3 4 4 4 4 4
+    alert_rule_test:
+    - eval_time: 15m
+      alertname: MctlPAWebhookMisconfigured
+      exp_alerts:
+      - exp_labels:
+          severity: critical
+          service: mctl-telegram
+          problem: allowed_updates_changed
+        exp_annotations:
+          summary: PA bot webhook allowed_updates_changed
+          description: "getWebhookInfo reports a webhook URL other than PA_WEBHOOK_URL, or allowed_updates other than message and callback_query, at two or more checks within 20 minutes, in a row or on and off. Updates may be going to someone else.\n"
+          runbook_url: https://github.com/mctlhq/mctl-telegram/blob/main/docs/runbook.md#mctlpawebhookmisconfigured
+  # PA: a url flipping between checks (bad, good, unreadable, bad, good,
+  # bad) fires: neither the good check nor the unreadable one, which
+  # withdraws the gauge, resets the count
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_webhook_problem{problem="url_changed"}
+      values: 0 1 1 1 1 1 0 0 0 0 0 _ _ _ _ _ 1 1 1 1 1 0 0 0 0 0 1 1 1 1
+    - series: mctl_pa_webhook_problem_checks_total{problem="url_changed"}
+      values: 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 2 2 2 2 2 2 2 2 2 2 3 3 3 3
+    alert_rule_test:
+    - eval_time: 18m
+      alertname: MctlPAWebhookMisconfigured
+      exp_alerts:
+      - exp_labels:
+          severity: critical
+          service: mctl-telegram
+          problem: url_changed
+        exp_annotations:
+          summary: PA bot webhook url_changed
+          description: "getWebhookInfo reports a webhook URL other than PA_WEBHOOK_URL, or allowed_updates other than message and callback_query, at two or more checks within 20 minutes, in a row or on and off. Updates may be going to someone else.\n"
+          runbook_url: https://github.com/mctlhq/mctl-telegram/blob/main/docs/runbook.md#mctlpawebhookmisconfigured
+    - eval_time: 28m
+      alertname: MctlPAWebhookMisconfigured
+      exp_alerts:
+      - exp_labels:
+          severity: critical
+          service: mctl-telegram
+          problem: url_changed
+        exp_annotations:
+          summary: PA bot webhook url_changed
+          description: "getWebhookInfo reports a webhook URL other than PA_WEBHOOK_URL, or allowed_updates other than message and callback_query, at two or more checks within 20 minutes, in a row or on and off. Updates may be going to someone else.\n"
+          runbook_url: https://github.com/mctlhq/mctl-telegram/blob/main/docs/runbook.md#mctlpawebhookmisconfigured
+  # PA: one bad check is silent at 10m and later (#1343). The gauge stays
+  # at 1 for the whole check interval, several samples, but that is one
+  # observation.
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_webhook_problem{problem="url_changed"}
+      values: 0 1 1 1 1 1 0x30
+    - series: mctl_pa_webhook_problem_checks_total{problem="url_changed"}
+      values: 0 1x35
+    alert_rule_test:
+    - eval_time: 5m
+      alertname: MctlPAWebhookMisconfigured
+      exp_alerts: []
+    - eval_time: 10m
+      alertname: MctlPAWebhookMisconfigured
+      exp_alerts: []
+    - eval_time: 15m
+      alertname: MctlPAWebhookMisconfigured
+      exp_alerts: []
+    - eval_time: 30m
+      alertname: MctlPAWebhookMisconfigured
+      exp_alerts: []
+  # PA: as the server really starts, the first scrape already sees the
+  # first check's increment. Prometheus does not count it, so the alert
+  # fires at the third bad check (10m), not the second.
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_webhook_problem{problem="url_changed"}
+      values: 1x20
+    - series: mctl_pa_webhook_problem_checks_total{problem="url_changed"}
+      values: 1 1 1 1 1 2 2 2 2 2 3 3 3 3 3 4 4 4 4 4 5
+    alert_rule_test:
+    - eval_time: 6m
+      alertname: MctlPAWebhookMisconfigured
+      exp_alerts: []
+    - eval_time: 11m
+      alertname: MctlPAWebhookMisconfigured
+      exp_alerts:
+      - exp_labels:
+          severity: critical
+          service: mctl-telegram
+          problem: url_changed
+        exp_annotations:
+          summary: PA bot webhook url_changed
+          description: "getWebhookInfo reports a webhook URL other than PA_WEBHOOK_URL, or allowed_updates other than message and callback_query, at two or more checks within 20 minutes, in a row or on and off. Updates may be going to someone else.\n"
+          runbook_url: https://github.com/mctlhq/mctl-telegram/blob/main/docs/runbook.md#mctlpawebhookmisconfigured
+  # PA: a counter that reads as increased while no check in the window saw
+  # the problem is silent. This stands in for VictoriaMetrics counting an
+  # old counter value as new after a scrape gap.
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_webhook_problem{problem="url_changed"}
+      values: '0x25'
+    - series: mctl_pa_webhook_problem_checks_total{problem="url_changed"}
+      values: 0 3x25
+    alert_rule_test:
+    - eval_time: 10m
+      alertname: MctlPAWebhookMisconfigured
+      exp_alerts: []
+  # PA: two bad checks more than 20 minutes apart are silent
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_webhook_problem_checks_total{problem="url_changed"}
+      values: 0 1x24 2x10
+    alert_rule_test:
+    - eval_time: 30m
+      alertname: MctlPAWebhookMisconfigured
+      exp_alerts: []
+  # PA: a delivery error alone is not misconfiguration
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_webhook_problem{problem="url_changed"}
+      values: '0x20'
+    - series: mctl_pa_webhook_problem_checks_total{problem="url_changed"}
+      values: '0x20'
+    - series: mctl_pa_webhook_problem{problem="delivery_error"}
+      values: 1x20
+    - series: mctl_pa_webhook_problem_checks_total{problem="delivery_error"}
+      values: 0+1x20
+    alert_rule_test:
+    - eval_time: 15m
+      alertname: MctlPAWebhookMisconfigured
+      exp_alerts: []
+  # PA: one check seeing our 401 fires
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_webhook_problem{problem="secret_rejected"}
+      values: 0 0 1 1 1 1 0 0 0 0
+    alert_rule_test:
+    - eval_time: 8m
+      alertname: MctlPAWebhookSecretRejected
+      exp_alerts:
+      - exp_labels:
+          severity: critical
+          service: mctl-telegram
+        exp_annotations:
+          summary: Telegram's PA webhook deliveries are rejected for the secret
+          description: "getWebhookInfo's latest delivery error is a 401 from our webhook: the secret_token Telegram sends does not match PA_WEBHOOK_SECRET. No PA update is being processed.\n"
+          runbook_url: https://github.com/mctlhq/mctl-telegram/blob/main/docs/runbook.md#mctlpawebhooksecretrejected
+  # PA: no 401 is silent
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_webhook_problem{problem="secret_rejected"}
+      values: '0x10'
+    alert_rule_test:
+    - eval_time: 8m
+      alertname: MctlPAWebhookSecretRejected
+      exp_alerts: []
+  # PA: errors at most checks fire
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_webhook_problem{problem="delivery_error"}
+      values: 1x35
+    alert_rule_test:
+    - eval_time: 32m
+      alertname: MctlPAWebhookDeliveryErrors
+      exp_alerts:
+      - exp_labels:
+          severity: warning
+          service: mctl-telegram
+        exp_annotations:
+          summary: Telegram keeps failing to deliver PA webhook updates
+          description: "Most getWebhookInfo checks in the last 30 minutes found a new delivery error. Updates are queuing at Telegram.\n"
+          runbook_url: https://github.com/mctlhq/mctl-telegram/blob/main/docs/runbook.md#mctlpawebhookdeliveryerrors
+  # PA: errors at exactly half the checks are silent
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_webhook_problem{problem="delivery_error"}
+      values: 1 0 1 0 1 0 1 0 1 0 1 0 1 0 1 0 1 0 1 0 1 0 1 0 1 0 1 0 1 0 1 0 1 0 1 0 1 0 1 0
+    alert_rule_test:
+    - eval_time: 35m
+      alertname: MctlPAWebhookDeliveryErrors
+      exp_alerts: []
+  # PA: errors just over half the checks fire
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_webhook_problem{problem="delivery_error"}
+      values: 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0 1 1 0
+    alert_rule_test:
+    - eval_time: 35m
+      alertname: MctlPAWebhookDeliveryErrors
+      exp_alerts:
+      - exp_labels:
+          severity: warning
+          service: mctl-telegram
+        exp_annotations:
+          summary: Telegram keeps failing to deliver PA webhook updates
+          description: "Most getWebhookInfo checks in the last 30 minutes found a new delivery error. Updates are queuing at Telegram.\n"
+          runbook_url: https://github.com/mctlhq/mctl-telegram/blob/main/docs/runbook.md#mctlpawebhookdeliveryerrors
+  # PA: errors at a little over half the checks fire
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_webhook_problem{problem="delivery_error"}
+      values: 1 1 1 1 1 1 0 0 0 0 0 1 1 1 1 1 1 0 0 0 0 0 1 1 1 1 1 1 0 0 0 0 0 1 1 1 1 1 1 0 0 0 0 0 1 1 1 1 1 1 0 0 0 0 0
+    alert_rule_test:
+    - eval_time: 38m
+      alertname: MctlPAWebhookDeliveryErrors
+      exp_alerts:
+      - exp_labels:
+          severity: warning
+          service: mctl-telegram
+        exp_annotations:
+          summary: Telegram keeps failing to deliver PA webhook updates
+          description: "Most getWebhookInfo checks in the last 30 minutes found a new delivery error. Updates are queuing at Telegram.\n"
+          runbook_url: https://github.com/mctlhq/mctl-telegram/blob/main/docs/runbook.md#mctlpawebhookdeliveryerrors
+  # PA: an occasional error is silent
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_webhook_problem{problem="delivery_error"}
+      values: 1 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 1 0 0 0 0
+    alert_rule_test:
+    - eval_time: 32m
+      alertname: MctlPAWebhookDeliveryErrors
+      exp_alerts: []
+  # PA: backlog for 20m fires
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_webhook_pending_updates
+      values: 150x25
+    alert_rule_test:
+    - eval_time: 20m
+      alertname: MctlPAWebhookBacklog
+      exp_alerts:
+      - exp_labels:
+          severity: warning
+          service: mctl-telegram
+        exp_annotations:
+          summary: PA webhook has 150 pending updates at Telegram
+          description: "getWebhookInfo pending_update_count has stayed above 100 for 15 minutes: Telegram is not getting its deliveries accepted.\n"
+          runbook_url: https://github.com/mctlhq/mctl-telegram/blob/main/docs/runbook.md#mctlpawebhookbacklog
+  # PA: a small backlog is silent
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_webhook_pending_updates
+      values: 50x25
+    alert_rule_test:
+    - eval_time: 20m
+      alertname: MctlPAWebhookBacklog
+      exp_alerts: []
+  # PA: a bad-secret burst fires
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_updates_total{outcome="bad_secret"}
+      values: 0+3x20
+    alert_rule_test:
+    - eval_time: 16m
+      alertname: MctlPAWebhookBadSecretBurst
+      exp_alerts:
+      - exp_labels:
+          severity: warning
+          service: mctl-telegram
+        exp_annotations:
+          summary: PA webhook refused more than 20 requests for the secret in 15 minutes
+          description: "Requests to /pa/bot/webhook without the right secret token. A burst is either probing of a public URL or a secret mismatch; MctlPAWebhookSecretRejected tells the two apart.\n"
+          runbook_url: https://github.com/mctlhq/mctl-telegram/blob/main/docs/runbook.md#mctlpawebhookbadsecretburst
+  # PA: exactly 20 bad secrets in 15m are silent
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_updates_total{outcome="bad_secret"}
+      values: 0x20 20x20
+    alert_rule_test:
+    - eval_time: 30m
+      alertname: MctlPAWebhookBadSecretBurst
+      exp_alerts: []
+  # PA: 21 bad secrets in 15m fire
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_updates_total{outcome="bad_secret"}
+      values: 0x20 21x20
+    alert_rule_test:
+    - eval_time: 30m
+      alertname: MctlPAWebhookBadSecretBurst
+      exp_alerts:
+      - exp_labels:
+          severity: warning
+          service: mctl-telegram
+        exp_annotations:
+          summary: PA webhook refused more than 20 requests for the secret in 15 minutes
+          description: "Requests to /pa/bot/webhook without the right secret token. A burst is either probing of a public URL or a secret mismatch; MctlPAWebhookSecretRejected tells the two apart.\n"
+          runbook_url: https://github.com/mctlhq/mctl-telegram/blob/main/docs/runbook.md#mctlpawebhookbadsecretburst
+  # PA: background probing is silent
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_updates_total{outcome="bad_secret"}
+      values: 0+1x20
+    alert_rule_test:
+    - eval_time: 16m
+      alertname: MctlPAWebhookBadSecretBurst
+      exp_alerts: []
+  # PA: a failed outbox row fires
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_outbox_total{outcome="failed"}
+      values: 0 0 0 1 1 1 1 1 1 1
+    - series: mctl_pa_outbox_total{outcome="sent"}
+      values: 0+1x9
+    alert_rule_test:
+    - eval_time: 5m
+      alertname: MctlPAOutboxUndelivered
+      exp_alerts:
+      - exp_labels:
+          severity: warning
+          service: mctl-telegram
+          outcome: failed
+        exp_annotations:
+          summary: 'PA outbox: failed in the last 30 minutes'
+          description: "A PA reply or notice was not delivered (failed after its retries, or its outcome is unknown and it is not resent), or the outbox could not be read at all.\n"
+          runbook_url: https://github.com/mctlhq/mctl-telegram/blob/main/docs/runbook.md#mctlpaoutboxundelivered
+  # PA: refused by the principal is silent
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_outbox_total{outcome="refused"}
+      values: 0 0 0 1 2 3 4 5 6 7
+    - series: mctl_pa_outbox_total{outcome="failed"}
+      values: '0x9'
+    alert_rule_test:
+    - eval_time: 5m
+      alertname: MctlPAOutboxUndelivered
+      exp_alerts: []
+  # PA: an unknown outcome fires
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_outbox_total{outcome="unknown"}
+      values: 0 0 0 1 1 1 1 1 1 1
+    alert_rule_test:
+    - eval_time: 5m
+      alertname: MctlPAOutboxUndelivered
+      exp_alerts:
+      - exp_labels:
+          severity: warning
+          service: mctl-telegram
+          outcome: unknown
+        exp_annotations:
+          summary: 'PA outbox: unknown in the last 30 minutes'
+          description: "A PA reply or notice was not delivered (failed after its retries, or its outcome is unknown and it is not resent), or the outbox could not be read at all.\n"
+          runbook_url: https://github.com/mctlhq/mctl-telegram/blob/main/docs/runbook.md#mctlpaoutboxundelivered
+  # PA: retries and sends are silent
+  - interval: 1m
+    input_series:
+    - series: mctl_pa_outbox_total{outcome="retry"}
+      values: 0+1x9
+    - series: mctl_pa_outbox_total{outcome="sent"}
+      values: 0+1x9
+    - series: mctl_pa_outbox_total{outcome="failed"}
+      values: '0x9'
+    alert_rule_test:
+    - eval_time: 5m
+      alertname: MctlPAOutboxUndelivered
+      exp_alerts: []
+
+  # PA pin drift (#1315): drift fires after 5m; a matching listing (0) and
+  # an absent series (listing unknown) never fire the drift alert, while the
+  # unknown gauge fires its own alert after 15m.
+  - interval: 1m
+    input_series:
+      - series: 'mctl_pa_pin_drift{server="tg"}'
+        values: '1x10'
+      - series: 'mctl_pa_pin_drift{server="alice"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: MctlPAPinDrift
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: MctlPAPinDrift
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: mctl-telegram
+              server: tg
+            exp_annotations:
+              summary: "PA catalog server tg differs from the committed pin"
+              description: "The live tools/list of tg differs from the committed pin for at least one pinned tool. Those tools are denied to Personal Assistant runs until the listing matches or the pin is updated through a reviewed PR.\n"
+              runbook_url: "https://github.com/mctlhq/mctl-telegram/blob/main/docs/runbook.md#mctlpapindrift"
+
+  # Unknown fires only while listing attempts fail: tg is unknown with
+  # failed listings; alice is unknown and switched off, its calls refused
+  # as flag_off before any listing, which must not fire.
+  - interval: 1m
+    input_series:
+      - series: 'mctl_pa_pin_listing_unknown{server="tg"}'
+        values: '1x20'
+      - series: 'mctl_pa_pin_listing_unknown{server="alice"}'
+        values: '1x20'
+      - series: 'mctl_pa_pin_listing_failures_total{server="tg",reason="unavailable"}'
+        values: '0+2x20'
+      - series: 'mctl_pa_pin_listing_failures_total{server="alice",reason="unauthorized"}'
+        values: '0+1x20'
+      - series: 'mctl_pa_dispatch_total{server="alice",status="refused",reason="flag_off"}'
+        values: '0+3x20'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: MctlPAPinDrift
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: MctlPAPinListingUnknown
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: MctlPAPinListingUnknown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: mctl-telegram
+              server: tg
+            exp_annotations:
+              summary: "PA catalog server tg tools/list cannot be observed"
+              description: "Personal Assistant calls try to list tg, but no tools/list of it could be read or parsed in the last 5 minutes, so pin drift is unknown and those calls are refused.\n"
+              runbook_url: "https://github.com/mctlhq/mctl-telegram/blob/main/docs/runbook.md#mctlpapinlistingunknown"
+
+  # A6: listings that are read but do not parse (reason="invalid", and no
+  # other failure) are unobservable too and fire Unknown.
+  - interval: 1m
+    input_series:
+      - series: 'mctl_pa_pin_listing_unknown{server="alice"}'
+        values: '1x20'
+      - series: 'mctl_pa_pin_listing_failures_total{server="alice",reason="invalid"}'
+        values: '0+1x20'
+      - series: 'mctl_pa_pin_listing_failures_total{server="alice",reason="unavailable"}'
+        values: '0x20'
+      - series: 'mctl_pa_pin_listing_failures_total{server="alice",reason="unauthorized"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: MctlPAPinListingUnknown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: mctl-telegram
+              server: alice
+            exp_annotations:
+              summary: "PA catalog server alice tools/list cannot be observed"
+              description: "Personal Assistant calls try to list alice, but no tools/list of it could be read or parsed in the last 5 minutes, so pin drift is unknown and those calls are refused.\n"
+              runbook_url: "https://github.com/mctlhq/mctl-telegram/blob/main/docs/runbook.md#mctlpapinlistingunknown"
+
+  # Unauthorized listings: steady 401s on tg fire once they have lasted the
+  # full 30m (pending at 30m, firing at 32m); one 401 on alice (a single
+  # expired connection that stopped retrying) never does. A steady stream
+  # from one connection does fire: see the runbook for why the alert is per
+  # server, not per connection.
+  - interval: 1m
+    input_series:
+      - series: 'mctl_pa_pin_listing_failures_total{server="tg",reason="unauthorized"}'
+        values: '0+1x60'
+      - series: 'mctl_pa_pin_listing_failures_total{server="alice",reason="unauthorized"}'
+        values: '0 1 1x58'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: MctlPAPinListingUnauthorized
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: MctlPAPinListingUnauthorized
+        exp_alerts: []
+      - eval_time: 32m
+        alertname: MctlPAPinListingUnauthorized
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: mctl-telegram
+              server: tg
+            exp_annotations:
+              summary: "PA catalog server tg keeps refusing connection tokens"
+              description: "tools/list on tg has answered 401 to Personal Assistant connection tokens for 30 minutes. Those calls are refused as server_refused.\n"
+              runbook_url: "https://github.com/mctlhq/mctl-telegram/blob/main/docs/runbook.md#mctlpapinlistingunauthorized"
+      - eval_time: 50m
+        alertname: MctlPAPinListingUnauthorized
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: mctl-telegram
+              server: tg
+            exp_annotations:
+              summary: "PA catalog server tg keeps refusing connection tokens"
+              description: "tools/list on tg has answered 401 to Personal Assistant connection tokens for 30 minutes. Those calls are refused as server_refused.\n"
+              runbook_url: "https://github.com/mctlhq/mctl-telegram/blob/main/docs/runbook.md#mctlpapinlistingunauthorized"
+
+  # S2-A6: one listing refusal fires; a counter that stays at 0, and the
+  # other reasons beside it, do not.
+  - interval: 1m
+    input_series:
+      - series: 'mctl_pa_write_listing_refusals_total{server="alice",reason="tool_changed"}'
+        values: '0x4 1x40'
+      - series: 'mctl_pa_write_listing_refusals_total{server="alice",reason="server_unavailable"}'
+        values: '0x44'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: MctlPAWriteListingRefused
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: MctlPAWriteListingRefused
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: mctl-telegram
+              server: alice
+              reason: tool_changed
+            exp_annotations:
+              summary: "PA writes on alice refused by the tool listing (tool_changed)"
+              description: "A Personal Assistant write was refused in the last 15 minutes because of the fresh tools/list of alice. Nothing was sent.\n"
+              runbook_url: "https://github.com/mctlhq/mctl-telegram/blob/main/docs/runbook.md#mctlpawritelistingrefused"
+      - eval_time: 30m
+        alertname: MctlPAWriteListingRefused
+        exp_alerts: []
+
+  # S2-A8: appends failing pass after pass fire after 15 minutes; one failed
+  # pass and dropped events do not.
+  - interval: 1m
+    input_series:
+      - series: 'mctl_pa_audit_event_sweep_problems_total{problem="append_failed"}'
+        values: '0+1x40'
+      - series: 'mctl_pa_audit_event_sweep_problems_total{problem="queue_unreadable"}'
+        values: '0 1x40'
+      - series: 'mctl_pa_audit_event_sweep_problems_total{problem="dropped"}'
+        values: '0+1x40'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: MctlPAAuditEventsStuck
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: MctlPAAuditEventsStuck
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: mctl-telegram
+              problem: append_failed
+            exp_annotations:
+              summary: "PA audit events are not reaching the audit chain (append_failed)"
+              description: "The sweep of queued Personal Assistant audit events has failed for 15 minutes. The events stay queued and are tried again.\n"
+              runbook_url: "https://github.com/mctlhq/mctl-telegram/blob/main/docs/runbook.md#mctlpaauditeventsstuck"

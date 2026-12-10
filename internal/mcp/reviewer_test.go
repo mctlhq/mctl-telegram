@@ -67,7 +67,7 @@ func TestReviewerWriteRules_CoverEveryRegisteredTool(t *testing.T) {
 	want := map[reviewerWriteRule][]string{
 		reviewerAllowlistedPeer: {"send_message", "send_reply"},
 		reviewerAccountGuard:    {"delete_telegram_account", "disconnect_telegram_account"},
-		reviewerNoTelegramWrite: {"prepare_send_message", "set_my_notification_preferences", "set_send_consent"},
+		reviewerNoTelegramWrite: {"delete_dashboard_template", "prepare_dashboard_action", "prepare_send_message", "save_dashboard_template", "set_my_notification_preferences", "set_send_consent"},
 	}
 	got := map[reviewerWriteRule][]string{}
 	for name, rule := range reviewerWriteRules {
@@ -209,6 +209,7 @@ func TestReviewerWriteGate_RefusedToolsAreErrorsInTheirHandlers(t *testing.T) {
 		{"forward_messages", s.toolForwardMessages, map[string]any{"from_peer": alicePeer, "to_peer": alicePeer, "message_ids": []any{float64(1)}}},
 		{"set_reaction", s.toolSetReaction, map[string]any{"peer": alicePeer, "message_id": float64(1), "emoji": "+1"}},
 		{"save_draft", s.toolSaveDraft, map[string]any{"peer": alicePeer, "text": "hi"}},
+		{"set_dialog_state", s.toolSetDialogState, map[string]any{"peer": alicePeer, "action": "archive"}},
 		{"mark_read", s.toolMarkRead, map[string]any{"peer": alicePeer, "max_id": float64(1)}},
 		{"pin_message", s.toolPinMessage, map[string]any{"peer": alicePeer, "message_id": float64(1), "confirmation_id": "cp_0000"}},
 	}

@@ -30,6 +30,11 @@ type Store struct {
 	Crypt   *crypto.AESGCM
 	metrics *metrics.Registry
 
+	// paOutboxAfterSelect, when set (tests only), runs inside ClaimPAOutbox
+	// between reading the due rows and claiming them, to force a
+	// concurrent claim into that window.
+	paOutboxAfterSelect func()
+
 	// sessionEnded receives sessions a user ended; see WithSessionEnded.
 	sessionEnded func(userID int64, session []byte)
 
@@ -270,6 +275,10 @@ func (s *Store) EnsureUserByTelegramID(ctx context.Context, tgID int64, username
 			return 0, fmt.Errorf("select user by tg_id: %w", err)
 		}
 	}
+	// A principal first seen through the Personal Assistant has a "pa" row;
+	// signing in here makes it an ordinary tg-mcp login. Best-effort, like
+	// the metadata refresh below.
+	s.promotePAUser(ctx, tgID)
 	// Best-effort refresh of metadata. Idempotent and safe to skip on error
 	// because the next call will retry; surfacing it would block auth.
 	if username != "" || displayName != "" {
@@ -509,7 +518,7 @@ func (s *Store) GetAccessTier(ctx context.Context, tgID int64) (string, error) {
 // auto-approve rule themselves — see ResolveScopes / the digest.
 func (s *Store) ListIdentities(ctx context.Context) ([]IdentityRow, error) {
 	now := time.Now().UTC()
-	idleCutoff := now.Add(-idleSessionTTL)
+	idleCutoff := now.Add(-IdleSessionTTL)
 	query := `SELECT u.telegram_login_id, u.telegram_username, u.telegram_display_name,
 	        u.access_tier, u.created_at,
 	        u.telegram_first_name, u.telegram_last_name, u.telegram_language_code,
@@ -907,7 +916,7 @@ func (s *Store) saveSession(ctx context.Context, userID int64, plaintext []byte,
 	now := time.Now().UTC()
 	// An exempt identity gets a NULL expires_at, which every absolute-TTL
 	// reader already treats as "never expires" — see WithAbsoluteTTLExempt.
-	var expires any = now.Add(absoluteSessionTTL)
+	var expires any = now.Add(AbsoluteSessionTTL)
 	if s.ttlExempt[telegramUserID] {
 		expires = nil
 	}
@@ -976,12 +985,14 @@ func (s *Store) ActiveSessionsSharingAccount(ctx context.Context, userID, telegr
 }
 
 // Session TTL policy. Borrow refuses a session whose last_used_at is older
-// than idleSessionTTL OR whose expires_at is in the past. Sessions are
-// stamped expires_at = connected_at + absoluteSessionTTL on insert and the
+// than IdleSessionTTL OR whose expires_at is in the past. Sessions are
+// stamped expires_at = connected_at + AbsoluteSessionTTL on insert and the
 // Migrate backfill applies the same delta to legacy rows.
 const (
-	idleSessionTTL     = 30 * 24 * time.Hour
-	absoluteSessionTTL = 90 * 24 * time.Hour
+	// IdleSessionTTL is the maximum inactivity period for a hosted session.
+	IdleSessionTTL = 30 * 24 * time.Hour
+	// AbsoluteSessionTTL is the maximum age of a hosted session.
+	AbsoluteSessionTTL = 90 * 24 * time.Hour
 )
 
 // LoadSession returns the decrypted session blob for the active telegram
@@ -1331,6 +1342,14 @@ func (s *Store) HardDeleteAccount(ctx context.Context, userID int64) (int64, err
 	// removed explicitly or a deleted account's consent record outlives the
 	// deletion.
 	if err := purgeNotificationState(ctx, tx, userID); err != nil {
+		return 0, err
+	}
+
+	// Personal Assistant state (#1338) is keyed by Telegram id, not by user
+	// id, and has no foreign key to either, so it goes explicitly, for every
+	// Telegram id the account can carry (see userTelegramIDs and
+	// purgePAPrincipals).
+	if err := purgePAPrincipals(ctx, tx, tgIDs); err != nil {
 		return 0, err
 	}
 
@@ -1795,7 +1814,7 @@ var ErrTelegramIdentityAmbiguous = errors.New("telegram identity is ambiguous")
 type SessionExpiryReason string
 
 const (
-	ReasonIdle     SessionExpiryReason = "idle-expiry"     // last_used_at older than idleSessionTTL
+	ReasonIdle     SessionExpiryReason = "idle-expiry"     // last_used_at older than IdleSessionTTL
 	ReasonAbsolute SessionExpiryReason = "absolute-expiry" // expires_at in the past
 )
 
@@ -1855,7 +1874,7 @@ func (s *Store) CheckSessionValid(ctx context.Context, userID int64) (SessionExp
 		_, _ = s.RevokeSessionByID(ctx, userID, rowID, "absolute_expiry", "")
 		return ReasonAbsolute, fmt.Errorf("%w: %s", ErrSessionExpired, ReasonAbsolute)
 	}
-	if lastUsed.Valid && !s.ttlExempt[tgUserID.Int64] && now.Sub(lastUsed.Time) > idleSessionTTL {
+	if lastUsed.Valid && !s.ttlExempt[tgUserID.Int64] && now.Sub(lastUsed.Time) > IdleSessionTTL {
 		_, _ = s.RevokeSessionByID(ctx, userID, rowID, "idle_expiry", "")
 		return ReasonIdle, fmt.Errorf("%w: %s", ErrSessionExpired, ReasonIdle)
 	}
@@ -1873,7 +1892,7 @@ func (s *Store) CheckSessionValid(ctx context.Context, userID int64) (SessionExp
 // separately so the sweeper can label revoked rows by reason.
 func (s *Store) SweepExpiredSessions(ctx context.Context) (int64, error) {
 	now := time.Now().UTC()
-	idleCutoff := now.Add(-idleSessionTTL)
+	idleCutoff := now.Add(-IdleSessionTTL)
 	idlePredicate := `(last_used_at IS NOT NULL AND last_used_at < $2)`
 	args := []any{now, idleCutoff}
 	if clause, exemptArgs := s.ttlExemptClause(3); clause != "" {
@@ -1904,7 +1923,7 @@ func (s *Store) SweepExpiredSessions(ctx context.Context) (int64, error) {
 // wired.
 func (s *Store) SweepIdleSessions(ctx context.Context) (int64, error) {
 	now := time.Now().UTC()
-	idleCutoff := now.Add(-idleSessionTTL)
+	idleCutoff := now.Add(-IdleSessionTTL)
 	// revoked_reason is stamped here too: the sweeps are the path that
 	// actually fires for an idle session (no request arrives to trigger the
 	// lazy CheckSessionValid revoke), so without it the digest's
@@ -2277,6 +2296,9 @@ func previousAuditHash(ctx context.Context, tx *sql.Tx, userID int64) ([]byte, e
 // request that caused it.
 const auditWriteTimeout = 5 * time.Second
 
+// auditNow is the clock of an audit row. Tests replace it.
+var auditNow = time.Now
+
 // LogToolCall writes one audit row. Errors are non-fatal to the caller —
 // audit must never block a user request — but a write that fails leaves a
 // gap in the per-user hash chain that VerifyAuditChain will report.
@@ -2327,7 +2349,7 @@ func (s *Store) LogToolCallChecked(ctx context.Context, c ToolCall) error {
 		return fmt.Errorf("audit %s: begin: %w", c.Tool, err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := insertAuditTx(ctx, tx, c); err != nil {
+	if err := logToolCallTx(ctx, tx, c); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -2336,21 +2358,29 @@ func (s *Store) LogToolCallChecked(ctx context.Context, c ToolCall) error {
 	return nil
 }
 
-// insertAuditTx writes one chained, scrubbed audit row inside the caller's
-// transaction, so a state change and its audit row can commit or roll back
-// together (#1271). It is the only audit INSERT: LogToolCallChecked wraps it
-// in its own transaction. It does not commit, and it uses the caller's ctx
-// (no cancellation shield): a cancelled caller rolls both writes back.
+// logToolCallTx is the audit insert itself, in the caller's transaction:
+// it reads the user's previous entry hash and inserts the chained,
+// scrubbed row. LogToolCallChecked wraps it in its own transaction. Two
+// other callers need the row and their own change in one commit:
+// DrainPAAuditEvents appends a queued Personal Assistant event and deletes
+// the queue row, and the agent action store records a denial together with
+// its audit row (#1271).
+//
+// It does not commit, and it uses the caller's ctx (no cancellation
+// shield): a cancelled caller rolls both writes back.
 //
 // Concurrency: like the standalone path it reads the user's previous hash
 // without a user-level lock, so two concurrent writers for one user can
-// chain from the same predecessor. That pre-existing race is deliberately not
-// addressed here; same-transaction atomicity is not writer serialization.
-func insertAuditTx(ctx context.Context, tx *sql.Tx, c ToolCall) error {
+// chain from the same predecessor (#1277). Same-transaction atomicity is
+// not writer serialization.
+func logToolCallTx(ctx context.Context, tx *sql.Tx, c ToolCall) error {
 	userID, tool, peerRedacted, status := c.UserID, c.Tool, c.PeerRedacted, c.Status
 	errMsg, callPath, reason := c.ErrMsg, c.CallPath, c.Reason
 	denyCode := sql.NullString{String: c.DenyCode, Valid: c.DenyCode != ""}
-	createdAt := time.Now().UTC()
+	// Microseconds are what Postgres keeps of a timestamp. The hash covers
+	// created_at in nanoseconds, so a finer value would never verify again
+	// once read back.
+	createdAt := auditNow().UTC().Truncate(time.Microsecond)
 	// The error column is free text, and peer-resolution failures format the
 	// caller's peer verbatim (`peer "channel:<id>" could not be accessed`,
 	// `peer "@handle" not found`). peer_redacted is masked by every caller,
@@ -2420,7 +2450,15 @@ type AuditChainVerification struct {
 // cannot be retroactively verified. The walk continues past them so a
 // post-M3.1 chain is still checked, but the audit page should make the
 // pre-M3.1 gap visible to the user.
+//
+// On Postgres a row hashed over a time finer than a microsecond, which
+// was written before the time was truncated, is verified by trying the
+// values the stored one was cut from (matchesTruncatedTime).
 func (s *Store) VerifyAuditChain(ctx context.Context, userID int64) (AuditChainVerification, error) {
+	pg, err := dialectOf(s.DB)
+	if err != nil {
+		return AuditChainVerification{}, fmt.Errorf("verify audit: %w", err)
+	}
 	rows, err := s.DB.QueryContext(ctx,
 		`SELECT id, tool_name, peer_redacted, status, error, created_at, prev_hash, entry_hash, call_path,
 			edge_request_id, edge_route, mcp_method, mcp_name, protocol_version, deny_code
@@ -2484,8 +2522,17 @@ func (s *Store) VerifyAuditChain(ctx context.Context, userID int64) (AuditChainV
 				Reason:     "prev_hash does not chain to the previous entry's entry_hash",
 			}, nil
 		}
-		recomputed := hashAuditEntryWithDenyCode(prevHash, userID, tool, peer.String, status, errCol.String, callPath, createdAt, edge, denyCode)
-		if !bytesEqual(recomputed, entryHash) {
+		hashAt := func(at time.Time) []byte {
+			return hashAuditEntryWithDenyCode(prevHash, userID, tool, peer.String, status, errCol.String, callPath, at, edge, denyCode)
+		}
+		matches := bytesEqual(hashAt(createdAt), entryHash)
+		if !matches && pg {
+			if err := ctx.Err(); err != nil {
+				return AuditChainVerification{}, fmt.Errorf("verify audit: %w", err)
+			}
+			matches = matchesTruncatedTime(createdAt, entryHash, hashAt)
+		}
+		if !matches {
 			return AuditChainVerification{
 				OK:         false,
 				Verified:   verified,

@@ -61,7 +61,7 @@ returned row, in that transaction (`denyActionsTx`). Consequences:
   audit row for a persisted denial, first call or replay: the
   `agent_action_denied` row is the only record, and the response reasons are
   unchanged.
-- The audit INSERT is one tx-aware helper (`insertAuditTx`) shared with
+- The audit INSERT is one tx-aware helper (`logToolCallTx`) shared with
   `LogToolCallChecked`, so scrubbing, tenant scope, correlation fields and
   timestamps are identical. It uses the caller's context, so a cancelled caller
   rolls both writes back.

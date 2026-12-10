@@ -21,7 +21,8 @@
 //     ui.mctl.ai/<version>/{mctl,global,site}.css + Google Fonts as progressive
 //     enhancement and runs the light/dark toggle JS (the choice persists in
 //     localStorage; with nothing stored the page is dark, like the sibling
-//     sites), plus the self-hosted Umami page-view counter (AnalyticsScript).
+//     sites; the theme and toggle scripts are same-origin files, see
+//     assets.go, so the page CSP needs no 'unsafe-inline' for scripts), plus the self-hosted Umami page-view counter (AnalyticsScript).
 //     The mobile nav menu is CSS-only and works without JS.
 //   - "lite"  — OAuth-flow pages served under a strict CSP
 //     (default-src 'none'; style-src 'unsafe-inline'; img-src https://ui.mctl.ai).
@@ -65,9 +66,9 @@ type Data struct {
 	Title         string // <title> text
 	Description   string // social-share / meta description; falls back to a default when empty
 	NavActive     string // "docs" | "platforms" | "assistants" | "examples" | "demo" | "manage" highlight a header link; "home" | "security" | "privacy" | "terms" | "" highlight none (those pages are linked from the footer and the landing hero)
-	PublicBaseURL string // shown in the footer, and used as the og:url / og:image origin
+	PublicBaseURL string // shown in the footer, and used as the og:image origin
 	ShowManage    bool   // set true only when /telegram/connect/manage is mounted (local-jwt auth mode)
-	CanonicalPath string // when set, emits <link rel="canonical"> at PublicBaseURL+CanonicalPath
+	CanonicalPath string // when set, emits <link rel="canonical"> at PublicBaseURL+CanonicalPath; og:url is the same URL, or the site root when unset
 	NoIndex       bool   // when set, emits <meta name="robots" content="noindex, follow">
 }
 
@@ -103,7 +104,7 @@ var defs = `
 {{if .NoIndex}}<meta name="robots" content="noindex, follow">
 {{else}}<meta name="robots" content="max-image-preview:large, max-snippet:-1, max-video-preview:-1">
 {{end}}<title>{{.Title}}</title>
-<meta name="description" content="{{if .Description}}{{.Description}}{{else}}Connect Telegram to Claude, ChatGPT, or any AI assistant. Summarize unread chats, draft replies, and search your history — no extra apps.{{end}}">
+<meta name="description" content="{{if .Description}}{{.Description}}{{else}}Connect Telegram to Claude, ChatGPT, and AI agents via MCP. Search chat history, summarize unread channels, and draft replies safely.{{end}}">
 {{if .CanonicalPath}}<link rel="canonical" href="{{.PublicBaseURL}}{{.CanonicalPath}}">
 {{end}}` + FaviconLink + `
 <link rel="icon" href="/favicon.ico" sizes="any">
@@ -111,17 +112,17 @@ var defs = `
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="MCTL Assistant">
 <meta property="og:title" content="{{.Title}}">
-<meta property="og:description" content="{{if .Description}}{{.Description}}{{else}}Connect Telegram to Claude, ChatGPT, or any AI assistant. Summarize unread chats, draft replies, and search your history — no extra apps.{{end}}">
-<meta property="og:url" content="{{.PublicBaseURL}}">
+<meta property="og:description" content="{{if .Description}}{{.Description}}{{else}}Connect Telegram to Claude, ChatGPT, and AI agents via MCP. Search chat history, summarize unread channels, and draft replies safely.{{end}}">
+<meta property="og:url" content="{{.PublicBaseURL}}{{if .CanonicalPath}}{{.CanonicalPath}}{{else}}/{{end}}">
 <meta property="og:image" content="{{.PublicBaseURL}}/og.png?v=3">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:type" content="image/png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="{{.Title}}">
-<meta name="twitter:description" content="{{if .Description}}{{.Description}}{{else}}Connect Telegram to Claude, ChatGPT, or any AI assistant. Summarize unread chats, draft replies, and search your history — no extra apps.{{end}}">
+<meta name="twitter:description" content="{{if .Description}}{{.Description}}{{else}}Connect Telegram to Claude, ChatGPT, and AI agents via MCP. Search chat history, summarize unread channels, and draft replies safely.{{end}}">
 <meta name="twitter:image" content="{{.PublicBaseURL}}/og.png?v=3">
-<script type="application/ld+json">
+{{if eq .CanonicalPath "/"}}<script type="application/ld+json">
 {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
@@ -137,7 +138,20 @@ var defs = `
     "url": "https://mctl.ai"
   }
 }
-</script>
+</script>{{else}}<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebPage",
+  "name": "{{.Title}}",
+  {{if .CanonicalPath}}"url": "{{.PublicBaseURL}}{{.CanonicalPath}}",
+  {{end}}  "description": "{{if .Description}}{{.Description}}{{else}}Connect Telegram to Claude, ChatGPT, or any AI assistant via MCP{{end}}",
+  "isPartOf": {
+    "@type": "WebSite",
+    "name": "MCTL Assistant",
+    "url": "{{.PublicBaseURL}}"
+  }
+}
+</script>{{end}}
 <style>` + tokensCSS + siteCSS + `</style>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -145,7 +159,7 @@ var defs = `
 <link rel="stylesheet" href="https://ui.mctl.ai/` + DesignVersion + `/mctl.css">
 <link rel="stylesheet" href="https://ui.mctl.ai/` + DesignVersion + `/global.css">
 <link rel="stylesheet" href="https://ui.mctl.ai/` + DesignVersion + `/site.css">
-<script>` + prepaintJS + `</script>
+<script src="{{asset "prepaint.js"}}"></script>
 ` + AnalyticsScript + `
 <style>` + componentsCSS + `</style>{{end}}
 
@@ -186,6 +200,7 @@ var defs = `
       <a href="/demo">Demo</a>
       <a href="/security">Security</a>
       <a href="/privacy">Privacy</a>
+      <a href="/limits">Usage limits</a>
       <a href="/terms">Terms</a>
       <a href="mailto:support@mctl.ai">Support</a>
       {{if .ShowManage}}<a href="/telegram/connect/manage">Manage</a>
@@ -196,7 +211,7 @@ var defs = `
     </div>
   </footer>{{end}}
 
-{{define "ui_script"}}<script>` + toggleJS + `</script>{{end}}
+{{define "ui_script"}}<script defer src="{{asset "toggle.js"}}"></script>{{end}}
 
 {{define "ui_head_lite"}}<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -225,6 +240,7 @@ const footerLiteHTML = `<footer class="mctl-site-footer">
       <a href="/">Home</a>
       <a href="/security">Security</a>
       <a href="/privacy">Privacy</a>
+      <a href="/limits">Usage limits</a>
     </nav>
     <p class="mctl-site-footer__copy">© 2026 MCTL</p>
     </div>
@@ -290,6 +306,7 @@ func SetAssistantsMounted(on bool) { assistantsMounted.Store(on) }
 var base = template.Must(template.New("ui").Funcs(template.FuncMap{
 	"assistantsMounted": assistantsMounted.Load,
 	"fmtCount":          FormatCount,
+	"asset":             AssetURL,
 }).Parse(defs))
 
 // FormatCount renders an integer with comma thousands separators ("57,339").

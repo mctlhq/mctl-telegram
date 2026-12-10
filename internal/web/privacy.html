@@ -151,6 +151,12 @@
         <td>Removed by account deletion</td>
       </tr>
       <tr>
+        <td><code>connect_audience_monthly</code></td>
+        <td>The monthly counts described under <a href="#audience-statistics">Audience statistics</a>: a month, a country or a language, and a number. No account identifier.</td>
+        <td>Learning where the service is used</td>
+        <td>25 months. Account deletion does not change them.</td>
+      </tr>
+      <tr>
         <td>Database backups</td>
         <td>Copies of the database, including the tables above</td>
         <td>Disaster recovery</td>
@@ -176,12 +182,16 @@
   </div>
 
   <h2 id="website-analytics">Website analytics</h2>
-  <p>To learn how many people visit tg.mctl.ai and where they come from, the public content pages (home, docs, demo, security, privacy, terms, platforms, assistants, Local Bridge docs, and product updates) load Umami, an open-source analytics tool that we host ourselves at stats.mctl.ai. No analytics data is sent to a third party. Umami itself sets no cookies (this service sets one separate sign-up attribution cookie, described below). For each page view it records the page address (including campaign parameters such as <code>utm_source</code>), the referring site, browser, operating system, device type, screen size, language, and country, region, and city derived from your IP address. Your IP address and user agent are used to compute an anonymous visitor identifier; the IP address itself is not stored.</p>
+  <p>To learn how many people visit tg.mctl.ai and where they come from, the public content pages (home, docs, demo, security, privacy, terms, platforms, assistants, Local Bridge docs, and product updates) load Umami, an open-source analytics tool that we host ourselves at stats.mctl.ai. No analytics data is sent to a third party. Umami itself sets no cookies (this service sets one separate sign-up attribution cookie, described below). For each page view it records the page address (including campaign parameters such as <code>utm_source</code>), the referring site, browser, operating system, device type, screen size, language, and country, region, and city derived from your IP address. Your IP address and user agent are used to compute an anonymous visitor identifier; the IP address itself is not stored. Where the home page shows a partner link to AgentsPodium, a click on it is counted as a named event in the same tool; the link itself carries only a referral code and campaign tags, and AgentsPodium handles your data on its own site under its own policy.</p>
   <p>The sign-in, consent, connect, and account-management pages under <code>/oauth</code>, <code>/telegram/connect</code>, and <code>/local-bridge/activate</code> do not load Umami, and no Telegram data, tool call, token, or account identifier is ever sent to it. Page-view records are deleted automatically 2 years after they were recorded.</p>
 
   <h2 id="signup-attribution">Sign-up attribution</h2>
   <p>When you create your account, the connect screen asks &ldquo;How did you hear about us?&rdquo;. The answer is optional, and you pick it from a fixed list. One record is stored with your answer, if you gave one, the type of AI client you connected from (for example Claude or ChatGPT), and the time. The service sets no cookie for this and stores no IP address, user agent, or other fingerprint for it. The record is deleted when you delete your account.</p>
   <p>The record of an account created earlier may also hold the campaign parameters (<code>utm_source</code>, <code>utm_medium</code>, <code>utm_campaign</code>, <code>utm_content</code>, <code>utm_term</code>), referring host name and landing page path that a first-party cookie, <code>mctl_acq</code>, carried at sign-up. That cookie is no longer set.</p>
+
+  <h2 id="audience-statistics">Audience statistics</h2>
+  <p>To operate the service and understand where it is used, we look at aggregate request statistics from Cloudflare, our network provider, such as counts of requests or of distinct IP addresses by country, device type, operating system, and client software. These figures also cover the sign-in and connect pages. IP addresses are read only to produce a count and are not copied into the service database or into the resulting figures. We do not attach these figures to an account.</p>
+  <p>We also keep our own monthly counts of completed sign-ins by country, as reported by Cloudflare, and separately by the preferred language your browser sends. Each count holds only a month, a country or a language, and a number. It holds no account or Telegram identifier, IP address, user agent, or exact time, and country and language are not combined. A browser that sends the Global Privacy Control signal is not counted. Counts are deleted after 25 months. Because they are not linked to an account, deleting your account does not change them. In a month with very few sign-ins, the operator, who can also see database backups and audit times, might be able to infer which sign-in changed a count.</p>
 
   <h2>Communication Agent controls</h2>
   <ul>
@@ -221,6 +231,7 @@ PUT    /api/account/notifications   # change one or more categories</pre>
     <li><strong>Cloudflare</strong> (network and backups) — traffic to tg.mctl.ai passes through Cloudflare, which can read it while forwarding it. Database backups are stored in Cloudflare R2.</li>
     <li><strong>Google Fonts</strong> — public content pages load web fonts from Google, so your browser sends your IP address to Google when you open them.</li>
     <li><strong>Anthropic</strong> (AI model) — when Communication Agent is enabled, the Claude model that runs it receives the Telegram messages and context it works on, in readable form. Our test environment uses Nebius, reached through Cloudflare AI Gateway, instead.</li>
+    <li><strong>Nebius</strong> (AI model, through Cloudflare AI Gateway) — when you use the personal assistant bot and accept its data-flow consent (<code>pa-data-flow/v1</code>), the messages you write to it, the text you forward, reply to or quote there, and the results it reads from services you connect are sent through Cloudflare AI Gateway to Nebius, the AI model provider that generates its answers, in readable form. Both process it under their API terms. A conversation is kept on our servers for at most 24 hours; <code>/forget</code> deletes it sooner and <code>/consent withdraw</code> stops the assistant.</li>
     <li>No advertising or third-party analytics is injected by this service. Public content pages count visits with Umami, which we host ourselves (see <a href="#website-analytics">Website analytics</a>). OAuth/session-management pages use strict CSP and load no analytics; public content pages load the mctl design stylesheet and web fonts for presentation.</li>
   </ul>
 

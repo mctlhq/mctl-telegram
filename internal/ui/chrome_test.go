@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"encoding/json"
 	"regexp"
 	"strings"
 	"testing"
@@ -19,7 +20,9 @@ func render(t *testing.T, name, page string, data Data) string {
 func TestFullChrome(t *testing.T) {
 	page := `<!doctype html><html lang="en"><head>{{template "ui_head" .}}</head>` +
 		`<body>{{template "ui_topbar" .}}<main class="mctl-site-container"></main>{{template "ui_footer" .}}{{template "ui_script" .}}</body></html>`
-	out := render(t, "full", page, Data{Title: "T", NavActive: "docs", PublicBaseURL: "https://tg.mctl.ai"})
+	// CanonicalPath "/" because the SoftwareApplication block (with the
+	// organization id asserted below) is the landing page only.
+	out := render(t, "full", page, Data{Title: "T", NavActive: "docs", PublicBaseURL: "https://tg.mctl.ai", CanonicalPath: "/"})
 
 	for _, s := range []string{
 		// Shared public-site shell (site.css): full-bleed header and footer,
@@ -30,10 +33,11 @@ func TestFullChrome(t *testing.T) {
 		`<footer class="mctl-site-footer">`,
 		`<div class="mctl-site-container mctl-site-footer__inner">`,
 		`<nav class="mctl-site-footer__links"`,
-		"ui.mctl.ai/0.20.2/mctl.css",
+		// The pin comes from DesignVersion, so a bump is one edit in chrome.go.
+		"ui.mctl.ai/" + DesignVersion + "/mctl.css",
 		// global.css and site.css are pinned as a set with mctl.css.
-		"ui.mctl.ai/0.20.2/global.css",
-		"ui.mctl.ai/0.20.2/site.css",
+		"ui.mctl.ai/" + DesignVersion + "/global.css",
+		"ui.mctl.ai/" + DesignVersion + "/site.css",
 		"family=Onest:wght@300;400;500;600;700;800",
 		"Instrument+Serif",
 		"JetBrains+Mono",
@@ -95,6 +99,18 @@ func TestStylesheetIsVersionPinned(t *testing.T) {
 	}
 	if strings.Contains(out, `"https://ui.mctl.ai/mctl.css"`) {
 		t.Error("the floating (unversioned) stylesheet URL is back")
+	}
+	if !strings.Contains(out, `"https://ui.mctl.ai/`+DesignVersion+`/mctl.css"`) {
+		t.Errorf("the stylesheet must be pinned to DesignVersion %s", DesignVersion)
+	}
+}
+
+// The inline token subset names the upstream version it mirrors. That line is
+// prose, so a bump of DesignVersion that forgets to refresh the subset fails
+// here instead of drifting silently.
+func TestTokensCSSMirrorNamesPinnedVersion(t *testing.T) {
+	if want := "Mirrors @mctlhq/css " + DesignVersion + " "; !strings.Contains(tokensCSS, want) {
+		t.Fatalf("assets/tokens.css header must contain %q (refresh the subset with the pin)", want)
 	}
 }
 
@@ -344,5 +360,108 @@ func TestNoIndexRobotsTag(t *testing.T) {
 	}
 	if !strings.Contains(withoutNoIndex, `<meta name="robots" content="max-image-preview:large, max-snippet:-1, max-video-preview:-1">`) {
 		t.Error("page with NoIndex: false must emit discover robots tag")
+	}
+}
+
+// og:url names the page itself, the same URL as its canonical; a page with
+// no canonical path is the site root, written with its trailing slash.
+func TestOGURLFollowsCanonical(t *testing.T) {
+	page := `<!doctype html><html lang="en"><head>{{template "ui_head" .}}</head><body></body></html>`
+	for _, tc := range []struct{ path, want string }{
+		{"/docs/local-bridge/quickstart", "https://tg.mctl.ai/docs/local-bridge/quickstart"},
+		{"/", "https://tg.mctl.ai/"},
+		{"", "https://tg.mctl.ai/"},
+	} {
+		out := render(t, "og", page, Data{Title: "T", PublicBaseURL: "https://tg.mctl.ai", CanonicalPath: tc.path})
+		if want := `<meta property="og:url" content="` + tc.want + `">`; strings.Count(out, `property="og:url"`) != 1 || !strings.Contains(out, want) {
+			t.Errorf("CanonicalPath %q: want %s", tc.path, want)
+		}
+	}
+}
+
+// The web fonts load with display=swap, so the system fallback is what first
+// paints. Its glyph widths and line metrics must be matched to the web font,
+// or the hero re-wraps on swap and the page below it jumps (mobile CLS 0.134
+// on the home page, PageSpeed Insights 2026-11-18). The font stacks must name
+// the metric-matched faces, and those faces must carry the overrides.
+func TestFontFallbacksMatchMetrics(t *testing.T) {
+	for _, s := range []string{
+		"font-family: 'Onest Fallback';",
+		"font-family: 'JetBrains Mono Fallback';",
+		"--font-display: 'Onest', 'Onest Fallback',",
+		"--font-mono: 'JetBrains Mono', 'JetBrains Mono Fallback',",
+	} {
+		if !strings.Contains(componentsCSS, s) {
+			t.Errorf("components CSS missing %q", s)
+		}
+	}
+	if n := strings.Count(componentsCSS, "size-adjust:"); n < 2 {
+		t.Errorf("want size-adjust on both fallback faces, found %d", n)
+	}
+	if n := strings.Count(componentsCSS, "ascent-override:"); n < 2 {
+		t.Errorf("want ascent-override on both fallback faces, found %d", n)
+	}
+}
+
+// jsonLDBlocks returns the parsed JSON-LD objects in the rendered head, so a
+// test fails on invalid JSON instead of passing on a substring match.
+func jsonLDBlocks(t *testing.T, html string) []map[string]any {
+	t.Helper()
+	re := regexp.MustCompile(`(?s)<script type="application/ld\+json">(.*?)</script>`)
+	var out []map[string]any
+	for _, m := range re.FindAllStringSubmatch(html, -1) {
+		var v map[string]any
+		if err := json.Unmarshal([]byte(m[1]), &v); err != nil {
+			t.Fatalf("JSON-LD does not parse: %v\n%s", err, m[1])
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+func TestJSONLDIsPageSpecific(t *testing.T) {
+	page := `<!doctype html><html lang="en"><head>{{template "ui_head" .}}</head><body></body></html>`
+
+	home := jsonLDBlocks(t, render(t, "home", page, Data{
+		Title: "Home", PublicBaseURL: "https://tg.mctl.ai", CanonicalPath: "/",
+	}))
+	if len(home) != 1 || home[0]["@type"] != "SoftwareApplication" {
+		t.Fatalf("home should carry one SoftwareApplication block, got %v", home)
+	}
+
+	inner := jsonLDBlocks(t, render(t, "inner", page, Data{
+		Title: "MCTL — demo", Description: "A demo & walkthrough.",
+		PublicBaseURL: "https://tg.mctl.ai", CanonicalPath: "/demo",
+	}))
+	if len(inner) != 1 {
+		t.Fatalf("inner page should carry one JSON-LD block, got %d", len(inner))
+	}
+	if inner[0]["@type"] != "WebPage" {
+		t.Errorf("inner page @type = %v, want WebPage (not the app markup repeated)", inner[0]["@type"])
+	}
+	if inner[0]["url"] != "https://tg.mctl.ai/demo" {
+		t.Errorf("inner page url = %v, want its own canonical URL", inner[0]["url"])
+	}
+	if inner[0]["name"] != "MCTL — demo" {
+		t.Errorf("inner page name = %v, want its title", inner[0]["name"])
+	}
+	if inner[0]["description"] != "A demo & walkthrough." {
+		t.Errorf("inner page description = %v, want its own description", inner[0]["description"])
+	}
+}
+
+func TestJSONLDWithoutCanonicalPathIsNotTheHomeBlock(t *testing.T) {
+	page := `<!doctype html><html lang="en"><head>{{template "ui_head" .}}</head><body></body></html>`
+	blocks := jsonLDBlocks(t, render(t, "nocanon", page, Data{
+		Title: "Some page", PublicBaseURL: "https://tg.mctl.ai",
+	}))
+	if len(blocks) != 1 {
+		t.Fatalf("want one JSON-LD block, got %d", len(blocks))
+	}
+	if blocks[0]["@type"] != "WebPage" {
+		t.Errorf("@type = %v, want WebPage: a page with no canonical path is not the landing page", blocks[0]["@type"])
+	}
+	if _, has := blocks[0]["url"]; has {
+		t.Errorf("url = %v, want it omitted rather than the site root", blocks[0]["url"])
 	}
 }

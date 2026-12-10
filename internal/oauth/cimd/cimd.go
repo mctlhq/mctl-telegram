@@ -57,6 +57,26 @@ var (
 	ErrRateLimited     = errors.New("cimd: fetch refused by rate limit")
 )
 
+// fetchError is an ErrFetch that records whether the failure is transient:
+// a transport error or timeout, or a 5xx or 429 answer. Those say nothing
+// about the document, so Resolve may answer them from the last copy that
+// validated. Every other fetch failure (a 404, 410 or other 4xx, a redirect,
+// a non-public address, a wrong content type, an over-large body) is the
+// client's current answer and refuses at once.
+type fetchError struct {
+	detail    string
+	transient bool
+}
+
+func (e *fetchError) Error() string        { return ErrFetch.Error() + ": " + e.detail }
+func (e *fetchError) Is(target error) bool { return target == ErrFetch }
+
+// isTransientFetch reports whether err is a transient document fetch failure.
+func isTransientFetch(err error) bool {
+	var fe *fetchError
+	return errors.As(err, &fe) && fe.transient
+}
+
 const (
 	maxURLBytes      = 512
 	maxBodyBytes     = 64 << 10
@@ -74,8 +94,16 @@ const (
 	// mctl-api#694 every token request resolves the document, so a fetch
 	// failure refuses the client's refreshes too, not only new sign-ins; it
 	// is kept as short as the fetch floor (mctl-api#702).
-	fetchErrTTL  = minTTL
-	cacheEntries = 1024
+	fetchErrTTL = minTTL
+	// maxStaleGrace caps how long past its expiry a document that validated
+	// is still served when every refetch fails transiently (stale-if-error,
+	// RFC 5861 section 4). The grace is the document's own cache lifetime,
+	// capped here: a client that asks for short caching (or none, minTTL)
+	// gets a short grace, and no document outlives its expiry by more than
+	// an hour. A withdrawn document (404, 410, any other 4xx) or one that no
+	// longer validates is never covered: those refuse at once.
+	maxStaleGrace = time.Hour
+	cacheEntries  = 1024
 	// hostPerMinute budgets fetches per host, shared by every document on
 	// it. It assumes the production policy of one known client per exact
 	// allowlisted host: a host serving 6 or more no-store documents under
@@ -117,6 +145,14 @@ type Document struct {
 	// on the client_id's own host.
 	SigningAlg string
 	JWKSURI    string
+	// AllowEntry is the OAUTH_CIMD_ALLOWED_HOSTS entry that admitted the
+	// client_id. It is set by Resolve and is not part of the document.
+	AllowEntry string
+	// StaleErr is set by Resolve when the document is the last copy that
+	// validated, served because its refetch failed transiently
+	// (stale-if-error): it is that refetch failure, for the caller to log.
+	// nil on a document fetched within its cache lifetime.
+	StaleErr error
 }
 
 // Token endpoint authentication methods a document may declare.
@@ -174,38 +210,122 @@ func parseCIMDURL(s string) (*url.URL, bool) {
 	return u, true
 }
 
+// allowEntry is one parsed OAUTH_CIMD_ALLOWED_HOSTS entry.
+type allowEntry struct {
+	raw    string // normalized entry text, for logs
+	host   string // lowercased host, without the leading "." of a suffix
+	suffix bool   // ".example.com" form
+	prefix string // "" for host-level entries; "/a/b/" for path-scoped ones
+}
+
+// parseAllowEntry validates and normalizes one entry: a host name, a ".suffix",
+// or "host/path-prefix/" (host lowercased, path kept byte for byte).
+func parseAllowEntry(e string) (allowEntry, error) {
+	e = strings.TrimSpace(e)
+	hostPart, pathPart, hasPath := strings.Cut(e, "/")
+	hostPart = strings.ToLower(hostPart)
+	h := strings.TrimPrefix(hostPart, ".")
+	if h == "" || strings.ContainsAny(h, ":@*? #\\") || strings.HasPrefix(h, ".") || strings.HasSuffix(h, ".") {
+		return allowEntry{}, fmt.Errorf("OAUTH_CIMD_ALLOWED_HOSTS: %q is not a host name or .suffix", e)
+	}
+	if net.ParseIP(h) != nil {
+		return allowEntry{}, fmt.Errorf("OAUTH_CIMD_ALLOWED_HOSTS: %q is an IP literal", e)
+	}
+	suffix := strings.HasPrefix(hostPart, ".")
+	if suffix && !belowPublicSuffix(h) {
+		return allowEntry{}, fmt.Errorf("OAUTH_CIMD_ALLOWED_HOSTS: %q covers a public suffix; name a registrable domain", e)
+	}
+	if !hasPath {
+		return allowEntry{raw: hostPart, host: h, suffix: suffix}, nil
+	}
+	if suffix {
+		return allowEntry{}, fmt.Errorf("OAUTH_CIMD_ALLOWED_HOSTS: %q: a .suffix entry cannot carry a path", e)
+	}
+	prefix := "/" + pathPart
+	if prefix == "/" {
+		return allowEntry{}, fmt.Errorf("OAUTH_CIMD_ALLOWED_HOSTS: %q: path prefix \"/\" is a host-wide entry; list the host alone", e)
+	}
+	if !strings.HasSuffix(prefix, "/") {
+		return allowEntry{}, fmt.Errorf("OAUTH_CIMD_ALLOWED_HOSTS: %q: path prefix must end with \"/\"", e)
+	}
+	if strings.ContainsAny(prefix, "%\\?#@* \t\r\n\v\f") {
+		return allowEntry{}, fmt.Errorf("OAUTH_CIMD_ALLOWED_HOSTS: %q: path prefix contains a forbidden character", e)
+	}
+	for _, seg := range strings.Split(strings.TrimSuffix(prefix[1:], "/"), "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return allowEntry{}, fmt.Errorf("OAUTH_CIMD_ALLOWED_HOSTS: %q: empty, \".\" or \"..\" path segment", e)
+		}
+	}
+	if _, ok := parseCIMDURL("https://" + h + prefix + "x"); !ok {
+		return allowEntry{}, fmt.Errorf("OAUTH_CIMD_ALLOWED_HOSTS: %q: not a valid client_id prefix", e)
+	}
+	return allowEntry{raw: h + prefix, host: h, prefix: prefix}, nil
+}
+
 // ParseAllowedHosts parses OAUTH_CIMD_ALLOWED_HOSTS: a comma list of exact
-// host names or ".suffix" entries (matching subdomains). An empty list, an
-// empty entry, or an entry that is not a plain host name is an error. A
-// ".suffix" entry must name a registrable domain or something below it: a
-// single label (".com") or a public suffix (".co.uk", ".github.io") would
-// admit every site registered under it.
+// host names, ".suffix" entries (matching subdomains), or path-scoped
+// "host/path-prefix/" entries that admit only client_ids whose path starts
+// with the prefix on whole segments. An empty list, an empty entry, or an
+// entry that is not one of these is an error. A ".suffix" entry must name a
+// registrable domain or something below it: a single label (".com") or a
+// public suffix (".co.uk", ".github.io") would admit every site registered
+// under it.
 func ParseAllowedHosts(raw string) ([]string, error) {
 	var out []string
 	for _, e := range strings.Split(raw, ",") {
-		e = strings.ToLower(strings.TrimSpace(e))
+		e = strings.TrimSpace(e)
 		if e == "" {
 			if strings.TrimSpace(raw) == "" {
 				break
 			}
 			return nil, errors.New("OAUTH_CIMD_ALLOWED_HOSTS: empty entry")
 		}
-		h := strings.TrimPrefix(e, ".")
-		if h == "" || strings.ContainsAny(h, "/:@*? #\\") || strings.HasPrefix(h, ".") || strings.HasSuffix(h, ".") {
-			return nil, fmt.Errorf("OAUTH_CIMD_ALLOWED_HOSTS: %q is not a host name or .suffix", e)
+		ent, err := parseAllowEntry(e)
+		if err != nil {
+			return nil, err
 		}
-		if net.ParseIP(h) != nil {
-			return nil, fmt.Errorf("OAUTH_CIMD_ALLOWED_HOSTS: %q is an IP literal", e)
+		if ent.suffix {
+			out = append(out, "."+ent.host)
+		} else {
+			out = append(out, ent.host+ent.prefix)
 		}
-		if strings.HasPrefix(e, ".") && !belowPublicSuffix(h) {
-			return nil, fmt.Errorf("OAUTH_CIMD_ALLOWED_HOSTS: %q covers a public suffix; name a registrable domain", e)
-		}
-		out = append(out, e)
 	}
 	if len(out) == 0 {
 		return nil, errors.New("OAUTH_CIMD_ALLOWED_HOSTS: required (and non-empty) when OAUTH_CIMD_ACCEPT=true")
 	}
 	return out, nil
+}
+
+// AdmitsBelow reports whether any client_id below prefix could be admitted
+// by allowed, the entries ParseAllowedHosts returned. prefix is a
+// client_id_prefix of MCP_CLIENT_PROFILES ("https://host/" or
+// "https://host/path/", validated by toolprofile.ValidateClientIDPrefix). A
+// host entry or a ".suffix" entry admits the whole host; a path-scoped entry
+// admits it when one path is a prefix of the other. A prefix nothing admits
+// can never match a client: a mistyped host there would leave the clients it
+// was meant for without their ceiling, silently.
+func AdmitsBelow(allowed []string, prefix string) bool {
+	host, path, ok := strings.Cut(strings.TrimPrefix(prefix, "https://"), "/")
+	if !ok || host == "" {
+		return false
+	}
+	path = "/" + path
+	for _, e := range allowed {
+		a, err := parseAllowEntry(e)
+		if err != nil {
+			continue
+		}
+		switch {
+		case a.suffix:
+			if strings.HasSuffix(host, "."+a.host) {
+				return true
+			}
+		case a.host != host:
+		case a.prefix == "" || strings.HasPrefix(a.prefix, path) || strings.HasPrefix(path, a.prefix):
+			return true
+		}
+	}
+	return false
 }
 
 // belowPublicSuffix reports whether h is a registrable domain or a name under
@@ -236,7 +356,7 @@ type Options struct {
 
 // Resolver fetches, validates and caches metadata documents.
 type Resolver struct {
-	allowed []string
+	allowed []allowEntry
 	client  *http.Client
 	now     func() time.Time
 	perHost int
@@ -267,6 +387,10 @@ type cacheEntry struct {
 	// refetchErr is why the last refetch failed while keys were kept. It
 	// answers a kid the kept keys lack until the next refetch is allowed.
 	refetchErr error
+	// staleUntil is set on a document entry that validated: until then the
+	// entry outlives expires so a transient refetch failure can be answered
+	// from it (see Resolve). Zero on every other entry.
+	staleUntil time.Time
 }
 
 // NewResolver builds a Resolver.
@@ -291,9 +415,11 @@ func NewResolver(o Options) *Resolver {
 	if timeout <= 0 {
 		timeout = fetchTimeout
 	}
-	allowed := make([]string, 0, len(o.AllowedHosts))
+	allowed := make([]allowEntry, 0, len(o.AllowedHosts))
 	for _, h := range o.AllowedHosts {
-		allowed = append(allowed, strings.ToLower(strings.TrimSpace(h)))
+		if ent, err := parseAllowEntry(h); err == nil {
+			allowed = append(allowed, ent)
+		}
 	}
 	return &Resolver{
 		allowed: allowed, client: c, now: now, perHost: per, timeout: timeout,
@@ -307,21 +433,46 @@ func NewResolver(o Options) *Resolver {
 // it is refused while it is full of hosts seen within the last minute.
 const maxRateHosts = 1024
 
-func (r *Resolver) hostAllowed(host string) bool {
-	host = strings.ToLower(host)
+// match returns the entry that admits u, or ok=false. Host-level entries are
+// checked first. Path-scoped entries need an equal host and a clean escaped
+// path (no encoded separators or percent signs) that starts with the prefix.
+func (r *Resolver) match(u *url.URL) (string, bool) {
+	host := strings.ToLower(u.Hostname())
 	for _, a := range r.allowed {
-		if a == "" {
+		if a.prefix != "" {
 			continue
 		}
-		if strings.HasPrefix(a, ".") {
-			if strings.HasSuffix(host, a) && len(host) > len(a) {
-				return true
+		if a.suffix {
+			if strings.HasSuffix(host, "."+a.host) && len(host) > len(a.host)+1 {
+				return a.raw, true
 			}
-		} else if host == a {
-			return true
+		} else if host == a.host {
+			return a.raw, true
 		}
 	}
-	return false
+	p := u.EscapedPath()
+	lp := strings.ToLower(p)
+	if strings.Contains(lp, "%2f") || strings.Contains(lp, "%5c") || strings.Contains(lp, "%25") {
+		return "", false
+	}
+	for _, a := range r.allowed {
+		if a.prefix != "" && host == a.host && strings.HasPrefix(p, a.prefix) {
+			return a.raw, true
+		}
+	}
+	return "", false
+}
+
+// missError wraps ErrNotAllowed, noting when the host is named by
+// path-scoped entries only.
+func (r *Resolver) missError(u *url.URL) error {
+	host := strings.ToLower(u.Hostname())
+	for _, a := range r.allowed {
+		if a.prefix != "" && a.host == host {
+			return fmt.Errorf("%w; host has path-scoped entries only", ErrNotAllowed)
+		}
+	}
+	return ErrNotAllowed
 }
 
 // Resolve returns the validated document for clientID.
@@ -330,10 +481,14 @@ func (r *Resolver) Resolve(ctx context.Context, clientID string) (Document, erro
 	if !ok {
 		return Document{}, fmt.Errorf("%w: not a CIMD URL", ErrInvalidDocument)
 	}
-	if !r.hostAllowed(u.Hostname()) {
-		return Document{}, ErrNotAllowed
+	entry, allowed := r.match(u)
+	if !allowed {
+		return Document{}, r.missError(u)
 	}
 	if doc, err, hit := r.cached(clientID); hit {
+		if err == nil {
+			doc.AllowEntry = entry
+		}
 		return doc, err
 	}
 	v, err, _ := r.sf.Do(clientID, func() (any, error) {
@@ -355,13 +510,25 @@ func (r *Resolver) Resolve(ctx context.Context, clientID string) (Document, erro
 			// The caller went away: that says nothing about the document.
 			return Document{}, err
 		}
+		if isTransientFetch(err) {
+			if old, until, ok := r.staleDoc(clientID); ok {
+				// stale-if-error: answer from the last copy that validated,
+				// and floor the next attempt like any fetch failure, never
+				// past the grace the copy was given when it validated.
+				old.StaleErr = err
+				r.storeEntry(&cacheEntry{key: clientID, doc: old, expires: minTime(r.now().Add(fetchErrTTL), until), staleUntil: until})
+				return old, nil
+			}
+		}
 		r.store(clientID, doc, err, ttl)
 		return doc, err
 	})
 	if err != nil {
 		return Document{}, err
 	}
-	return v.(Document), nil
+	doc := v.(Document)
+	doc.AllowEntry = entry
+	return doc, nil
 }
 
 func (r *Resolver) cached(key string) (Document, error, bool) {
@@ -382,8 +549,12 @@ func (r *Resolver) cachedEntry(key string) (cacheEntry, bool) {
 	}
 	e := el.Value.(*cacheEntry)
 	if !r.now().Before(e.expires) {
-		r.lru.Remove(el)
-		delete(r.cache, key)
+		// An expired document that validated is kept until staleUntil, for
+		// staleDoc; it is no longer a hit.
+		if !r.now().Before(e.staleUntil) {
+			r.lru.Remove(el)
+			delete(r.cache, key)
+		}
 		return cacheEntry{}, false
 	}
 	r.lru.MoveToFront(el)
@@ -400,7 +571,35 @@ func (r *Resolver) store(key string, doc Document, err error, ttl time.Duration)
 	case err != nil:
 		ttl = negativeTTL
 	}
-	r.storeEntry(&cacheEntry{key: key, doc: doc, err: err, expires: r.now().Add(ttl)})
+	e := &cacheEntry{key: key, doc: doc, err: err, expires: r.now().Add(ttl)}
+	if err == nil {
+		e.staleUntil = e.expires.Add(min(ttl, maxStaleGrace))
+	}
+	r.storeEntry(e)
+}
+
+// staleDoc returns the document entry for key that validated and is within
+// its stale-if-error grace, with the end of that grace. It ignores whether
+// the entry has expired: Resolve calls it only after a refetch failed.
+func (r *Resolver) staleDoc(key string) (Document, time.Time, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	el, ok := r.cache[key]
+	if !ok {
+		return Document{}, time.Time{}, false
+	}
+	e := el.Value.(*cacheEntry)
+	if e.err != nil || !r.now().Before(e.staleUntil) {
+		return Document{}, time.Time{}, false
+	}
+	return e.doc, e.staleUntil, true
+}
+
+func minTime(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
 }
 
 func (r *Resolver) storeEntry(e *cacheEntry) {
@@ -512,19 +711,25 @@ func (r *Resolver) fetch(ctx context.Context, u *url.URL, clientID string) (Docu
 	req.Header.Set("Accept", "application/json")
 	resp, err := r.client.Do(req)
 	if err != nil {
-		return Document{}, 0, fmt.Errorf("%w: %v", ErrFetch, err)
+		// A refused redirect or a non-public destination is the host's
+		// current answer, not an outage.
+		transient := !errors.Is(err, netsafe.ErrRedirect) && !errors.Is(err, netsafe.ErrNonPublic)
+		return Document{}, 0, &fetchError{detail: err.Error(), transient: transient}
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return Document{}, 0, fmt.Errorf("%w: status %d", ErrFetch, resp.StatusCode)
+		transient := resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests
+		return Document{}, 0, &fetchError{detail: fmt.Sprintf("status %d", resp.StatusCode), transient: transient}
 	}
 	mt, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	if err != nil || mt != "application/json" {
-		return Document{}, 0, fmt.Errorf("%w: content type %q", ErrFetch, resp.Header.Get("Content-Type"))
+		return Document{}, 0, &fetchError{detail: fmt.Sprintf("content type %q", resp.Header.Get("Content-Type"))}
 	}
 	body, err := netsafe.ReadLimited(resp, maxBodyBytes)
 	if err != nil {
-		return Document{}, 0, fmt.Errorf("%w: %v", ErrFetch, err)
+		// A body cut off mid-read is an outage; one over the size limit is
+		// the document itself.
+		return Document{}, 0, &fetchError{detail: err.Error(), transient: !errors.Is(err, netsafe.ErrTooLarge)}
 	}
 	doc, err := parseDocument(body, clientID)
 	if err != nil {
@@ -637,16 +842,16 @@ func parseDocument(body []byte, clientID string) (Document, error) {
 			return bad("redirect_uri %q must not contain a fragment or userinfo", s)
 		}
 		// An allowlist, not a denylist: https with a host, or http on a
-		// loopback IP literal (RFC 8252 section 7.3). url.Parse lower-cases
-		// the scheme. Any other entry that passed the checks above is
-		// dropped rather than refusing the document, so a client that also
-		// lists, say, http://localhost/callback (Codex does) keeps its usable
-		// entries; RedirectAllowed only ever sees the accepted set. A
+		// loopback host (see isLoopback). url.Parse lower-cases the scheme.
+		// Any other entry that passed the checks above is dropped rather
+		// than refusing the document, so a client that also lists, say, a
+		// private-use scheme keeps its usable entries; RedirectAllowed only
+		// ever sees the accepted set. A
 		// malformed entry (relative, fragment, userinfo, too long) stays
 		// fatal by choice, even when its scheme would have been dropped.
 		switch {
 		case u.Scheme == "https" && u.Host != "" && u.Hostname() != "":
-		case u.Scheme == "http" && isLoopbackIP(u.Hostname()):
+		case u.Scheme == "http" && isLoopback(u.Hostname()):
 		default:
 			dropped = append(dropped, s)
 			continue
@@ -670,9 +875,10 @@ func parseDocument(body []byte, clientID string) (Document, error) {
 }
 
 // RedirectAllowed reports whether uri matches an entry of the document's
-// redirect_uris: exactly, or (RFC 8252 §7.3) for an http entry on the IP
-// literal 127.0.0.1 or [::1], with any port. Scheme, host, path and query
-// must still match exactly. "localhost" gets no port exemption (§8.3).
+// redirect_uris: exactly, or (RFC 8252 §7.3) for an http entry on a loopback
+// host (see isLoopback), with any port. Scheme, host, path and query must
+// still match exactly, so a localhost entry never admits 127.0.0.1 and the
+// reverse.
 func RedirectAllowed(entries []string, uri string) bool {
 	if uri == "" || strings.Contains(uri, "\\") {
 		return false
@@ -683,7 +889,7 @@ func RedirectAllowed(entries []string, uri string) bool {
 		}
 	}
 	u, err := url.Parse(uri)
-	if err != nil || u.Scheme != "http" || u.User != nil || u.Fragment != "" || !isLoopbackIP(u.Hostname()) {
+	if err != nil || u.Scheme != "http" || u.User != nil || u.Fragment != "" || !isLoopback(u.Hostname()) {
 		return false
 	}
 	for _, e := range entries {
@@ -691,7 +897,7 @@ func RedirectAllowed(entries []string, uri string) bool {
 			continue
 		}
 		eu, err := url.Parse(e)
-		if err != nil || eu.Scheme != "http" || eu.User != nil || eu.Fragment != "" || !isLoopbackIP(eu.Hostname()) {
+		if err != nil || eu.Scheme != "http" || eu.User != nil || eu.Fragment != "" || !isLoopback(eu.Hostname()) {
 			continue
 		}
 		if eu.Hostname() == u.Hostname() && eu.EscapedPath() == u.EscapedPath() && eu.RawQuery == u.RawQuery && eu.ForceQuery == u.ForceQuery {
@@ -701,9 +907,12 @@ func RedirectAllowed(entries []string, uri string) bool {
 	return false
 }
 
-// isLoopbackIP accepts only the host text 127.0.0.1 or ::1, so other spellings
-// of the same addresses are refused too. This is deliberately stricter
-// than RFC 8252 section 7.3, which allows any loopback address: no known native
-// client uses another one, and every accepted form widens what a document can
-// name. Do not widen it to 127.0.0.0/8 without such a client (mctl-api#687).
-func isLoopbackIP(h string) bool { return h == "127.0.0.1" || h == "::1" }
+// isLoopback accepts only the host text 127.0.0.1, ::1 or localhost, so other
+// spellings of the same addresses are refused too. This is deliberately
+// stricter than RFC 8252 section 7.3, which allows any loopback address: no
+// known native client uses another one, and every accepted form widens what a
+// document can name. Do not widen it to 127.0.0.0/8 without such a client
+// (mctl-api#687). localhost is accepted although section 8.3 advises against
+// it: Claude Code lists it and calls back on it with an ephemeral port, and
+// the implicit and DCR paths of this server already accept it.
+func isLoopback(h string) bool { return h == "127.0.0.1" || h == "::1" || h == "localhost" }

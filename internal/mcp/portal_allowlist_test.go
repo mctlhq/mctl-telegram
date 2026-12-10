@@ -285,7 +285,7 @@ func TestPortalAllowlist_CoversEveryRegisteredTool(t *testing.T) {
 	// could only be enabled via selfOnlyTools, but the honest failure is here.
 	// apps.go registers prepare_send_message (only reachable with
 	// AppsEnabled=true above), so it must be scanned too.
-	fset, parsed := parseSources(t, "tools.go", "media_tools.go", "apps.go", "broadcast_tools.go", "reply_tools.go", "assistant_tools.go", "fork_tools.go", "draft_tools.go", "mark_read_tools.go")
+	fset, parsed := parseSources(t, "tools.go", "message_context.go", "media_tools.go", "apps.go", "broadcast_tools.go", "reply_tools.go", "assistant_tools.go", "fork_tools.go", "draft_tools.go", "mark_read_tools.go", "dialog_settings_tools.go", "message_read_tools.go", "pa_admin_tools.go", "dashboard_tools.go", "workspace.go")
 	fromSource, err := gatesFromSource(fset, parsed...)
 	if err != nil {
 		t.Fatal(err)
@@ -306,7 +306,7 @@ func TestPortalAllowlist_CoversEveryRegisteredTool(t *testing.T) {
 	}
 	for name := range registered {
 		if _, ok := fromSource[name]; !ok {
-			t.Errorf("%s: registered by the server but not found by the source scan (tools.go, media_tools.go); extend gatesFromSource if registrations moved", name)
+			t.Errorf("%s: registered by the server but not found by the source scan; extend gatesFromSource if registrations moved", name)
 		}
 	}
 	for name := range fromSource {

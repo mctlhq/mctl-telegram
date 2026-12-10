@@ -39,6 +39,7 @@ to do about it), see [docs/troubleshooting.md](troubleshooting.md) instead.
 - [MctlTelegramLoginSendCodeStalls — logins stalling at SendCode](#mctltelegramloginsendcodestalls)
 - [MctlTelegramLoginSlow — SendCode p95 above 30s](#mctltelegramloginslow)
 - [MctlBridgeDaemonsFlapping — Local Bridge daemons reconnecting](#mctlbridgedaemonsflapping)
+- [MctlWorkerTokenRevocationRefreshFailing — worker-token revocation list cannot be refreshed](#mctlworkertokenrevocationrefreshfailing)
 - [Auditing accounts with send disabled](#auditing-accounts-with-send-disabled)
 - [Canary](#canary)
 - [Deployment compatibility boundaries](#deployment-compatibility)
@@ -134,6 +135,67 @@ service outage unless new authorization-code flows also fail.
 - The profile is stamped into each access token (`prf`) at code exchange
   and at every refresh, so a binding change reaches existing connections at
   their next refresh (access token lifetime at most).
+- **Scope ceilings (#1326).** A `client_id` record may carry
+  `"scope_ceiling": ["telegram:dialogs:read", "telegram:messages:read"]`,
+  with or without a `profile`. It is an allowlist: every access token
+  minted for that exact `client_id`, at the code exchange and at every
+  refresh, carries only the scopes it names, and no groups. Unlike the
+  client's `scope` request, it also strips the membership-granted
+  `admin:users`, `admin:users:read` and `admin:broadcast`, so an admin
+  signing in through a read-only client gets a read-only token. It is
+  re-applied at each refresh, so adding or tightening it reaches existing
+  connections at their next refresh. A `redirect_uri` record may carry a
+  ceiling too, with or without a `profile`: it bounds every client that
+  authorizes with that exact callback, which is how a client without a
+  stable `client_id` gets one, provided every registration of the product
+  shares the callback (claude.ai, dynamic registration). A product that
+  registers one CIMD client per install shares neither: ChatGPT's
+  connectors use `https://chatgpt.com/oauth/<id>/client.json` and call back
+  to `https://chatgpt.com/connector/oauth/<id>`, Codex to
+  `http://127.0.0.1/callback/<id>`. Bound those with a `client_id_prefix`
+  record, `{"client_id_prefix": "https://chatgpt.com/oauth/",
+  "scope_ceiling": [...]}`: `https://`, a lowercase host name and a path
+  ending in `/` (`https://host/` covers the whole host). It bounds every
+  URL `client_id` on that host whose path starts with that path, carries a
+  ceiling only (no `profile`), and with `OAUTH_CIMD_ACCEPT=true` must be
+  reachable through `OAUTH_CIMD_ALLOWED_HOSTS`, or the server does not
+  start (`client_id_prefix ... can never match`). Before writing a
+  `redirect_uri` or `client_id_prefix` record, read the client's metadata
+  document (`curl <client_id>`) and copy the value from it: a record for a
+  callback the client does not use is accepted and bounds nobody. When
+  several ceilings match, the exact `client_id` wins, then the longest
+  `client_id_prefix`, then the `redirect_uri`. A refresh family
+  that stored no `redirect_uri` is refused while any `redirect_uri`
+  ceiling exists (`authorize again`), never minted unbounded, unless its
+  `client_id` selects a ceiling of its own (exact or by prefix). A `null` or
+  empty list, a blank,
+  padded, space-joined or repeated entry, a repeated JSON key (a second
+  `scope_ceiling` or `client_id` in one record) and a key spelled other
+  than exactly `client_id`, `client_id_prefix`, `redirect_uri`, `profile`,
+  `scope_ceiling` stop the server at startup
+  (`MCP_CLIENT_PROFILES: record N: ...`), and so does an entry naming a
+  scope the server never grants (`oauth init failed: ... scope ceiling for
+  client_id ...`, `... for client_id_prefix ...` or `... for redirect_uri ...`). A client without a ceiling keeps its grant exactly. The
+  code-exchange log line carries `scope_ceiling_applied`; a bounded refresh
+  logs `oauth: token refresh_token grant` with the same field. A principal
+  holding nothing within the ceiling (for example a lookup admin, whose
+  only scope is `admin:users:read`) gets no token: the code exchange
+  answers `invalid_scope` and a refresh `invalid_grant`, both with
+  "this account holds no scope within this client's scope ceiling"; the
+  refresh family is left intact.
+
+  The Personal Assistant client record MUST carry both a profile and the
+  ceiling, e.g.
+  `{"client_id": "<pa client id>", "profile": "core-readonly",
+  "scope_ceiling": ["telegram:dialogs:read", "telegram:messages:read"]}`.
+  The ceiling bounds the scopes; the profile is defence in depth that
+  confines the token to the MCP endpoint (see below), so it cannot reach
+  `/api/mcp/worker-token`, `/api/account` or the bridge even if a later
+  change widened a scope. Its registered callback host must be neither on
+  `OAUTH_ALLOWED_IMPLICIT_HOSTS` nor a loopback host (`localhost`,
+  `127.0.0.1`, `[::1]`): either would let a client other than the PA
+  register a redirect on the same host and obtain codes outside the
+  ceiling's intent.
 - A profiled token is admitted only on the MCP endpoint. Every other
   authenticated route (`/api/account`, `/api/mcp/worker-token`,
   `/api/bridge/token`, `/telegram/connect/manage`, ...) answers 403 and
@@ -304,6 +366,38 @@ to the Communication Agent: see
 [`docs/reports/mcp-apps-spike.md`](reports/mcp-apps-spike.md) for the
 flag-gated MCP Apps prototype's own technical report.)
 
+**Old updates after switching on or after an outage.** Telegram delivers
+everything past the listener's stored watermark. An incoming message or a
+Saved Messages command sent before the listener was last switched on
+(`agent_profiles.listener_enabled_at`), or older than 24 hours, creates no
+job and runs no command. `/mctl pause`, `/mctl takeover` and `/mctl reject`
+still run when only the 24-hour limit applies, because they can only restrict
+the agent. A profile already listening when the column was added has no
+stamp until its listener is switched off and on; the 24-hour limit covers it.
+
+**New or existing chat.** When the audience setting excludes `new_chats` or
+`existing_chats`, a non-contact conversation first seen after the install is
+checked against Telegram's history before the install time
+(`conversations.prior_message_at`, `history_clear_before`). If the history
+cannot be read, the message is not answered, a Warn line `agent listener:
+chat history unknown` names the conversation id and the cause, and the
+peer's next message tries again. Conversations that predate this check read
+as unknown until their next incoming message: a draft or approval pending
+across the upgrade can be denied with `audience: chat history unknown`.
+
+**A chat that got no reply.** When a job ends with its draft denied, or fails
+for good (`failed`, `dead_letter`), the owner gets a Saved Messages notice
+naming the chat, the conversation id and, for a denial, the policy reason
+(`owner_notifications.kind=unanswered`). It carries no message or draft text
+and repeats for one chat at most once in 6 hours. It stays quiet when a reply
+is sent, approved or waiting for approval, when the job ended without a
+draft, when the conversation is not active or the account is paused or off,
+and for denials the owner caused (blocked sender, an audience exclusion,
+install change, kill switch) or that newer work replaces (edited or deleted
+source). Any audience reason other than an exclusion (`audience: ... are
+excluded`) does raise the notice: a class that could not be told
+(`... unknown`) or an install with no install time.
+
 ### Safe bootstrap and test-window procedure
 
 1. Start dark: server deployed by exact commit SHA with
@@ -364,8 +458,10 @@ New `agent_jobs` status label values: `coalesced` (member of a coalesced turn, t
 | profile `autopilot_paused` | `true` on bootstrap | Per-account pause on autonomous recruiter-facing replies. Does not stop owner-facing notifications (send_owner_summary, request_owner_approval, or the throttled pause alert described above) — issue #581. |
 | profile `mode` | `observe` | `observe` always requires owner approval; `guarded` is production-gated. |
 | worker `AGENT_API_TOKEN` | required | Tenant-scoped bearer capability. Current JWTs are stateless and cannot be revoked individually before expiry. |
-| `MANAGED_RUNTIME_ENABLED` | `false` | Managed runtime (ADR 0008). Mounts `POST /api/agent/pool-token` and accepts the claim-only `aud=agent-pool` credential on `POST /api/agent/v1/jobs/claim`. Off: the mint route is 404 and a pool token is 401; jobs of accounts on `runtime: managed` are not claimed by anyone (own workers never claim them), so they wait, or are routed to the operator after `AGENT_UNCLAIMED_ROUTE_AFTER` when operator routing is on, until the account is switched back to `runtime: own`. The server logs `managed runtime disabled: jobs of managed accounts are paused` with the account count at start. |
-| `MANAGED_RUNTIME_MAX_ACCOUNTS` | `1` | Most accounts that may be on `runtime: managed` at once (>= 0); further switches are refused with `managed_quota`. The managed flag also needs the JWT signing secret (`OAUTH_JWT_SIGNING_KEY`): without it the pool route is not mounted even with `MANAGED_RUNTIME_ENABLED` on. |
+| `MANAGED_RUNTIME_ENABLED` | `false` | Managed runtime (ADR 0008). Mounts `POST /api/agent/pool-token` and accepts the claim-only `aud=agent-pool` credential on `POST /api/agent/v1/jobs/claim`. Off: that route refuses a pool token with 401 and the mint route is 404 unless `PA_ENABLED` is on; jobs of accounts on `runtime: managed` are not claimed by anyone (own workers never claim them), so they wait, or are routed to the operator after `AGENT_UNCLAIMED_ROUTE_AFTER` when operator routing is on, until the account is switched back to `runtime: own`. The server logs `managed runtime disabled: jobs of managed accounts are paused` with the account count at start. |
+| `MANAGED_POOL_NAMES` | `agent-worker-managed,agent-worker-managed-preview` | Pool token names (comma separated) the managed claim route accepts. A set but empty value, an invalid name, or a name that is also in `PA_POOL_NAMES` refuses to start. |
+| `PA_POOL_NAMES` | `agent-worker-pa,agent-worker-pa-preview` | Pool token names the Personal Assistant claim route accepts. Same rules as `MANAGED_POOL_NAMES`. |
+| `MANAGED_RUNTIME_MAX_ACCOUNTS` | `1` | Most accounts that may be on `runtime: managed` at once (>= 0); further switches are refused with `managed_quota`. `MANAGED_RUNTIME_ENABLED=true` requires `AUTH_MODE=local-jwt` with the dedicated `OAUTH_JWT_SIGNING_KEY`; the server refuses to start otherwise (#1351). The pool and managed job tokens are signed and verified with that key only: `OAUTH_JWT_SECRET` (api.mctl.ai's shared secret in `shared-hmac`, the legacy fallback in `local-jwt`) is never accepted for them, because anyone holding it could mint a pool token and claim managed jobs. An `OAUTH_JWT_SIGNING_KEY` equal to `OAUTH_JWT_SECRET` is refused too. Deliberately, `AUTH_MODE=local-dev` (and `cmd/login`, which calls `config.Load`) also refuses to start with the managed runtime on, even with `OAUTH_JWT_SIGNING_KEY` set. |
 | `MANAGED_MAX_INFLIGHT_PER_ACCOUNT` | `1` | Processing jobs a managed account may have at once (>= 1). Enforced inside the claim transaction (a per-account advisory lock on Postgres), so concurrent pool workers cannot exceed it. |
 | `MANAGED_MAX_JOB_COST_USD` | `0.50` | Managed spend: the amount reserved against the budgets for every claimed managed job, and the `max_job_cost_usd` the claim envelope hands the worker (> 0, not above any cap below). ADR 0008 section 5. |
 | `MANAGED_BUDGET_USD_PER_ACCOUNT_DAY` | `1.00` | Managed spend cap per account per UTC day (> 0). Overridable per account through the admin profile route (`managed_budget_usd_day`). |
@@ -510,8 +606,14 @@ it can claim the jobs of every managed account. It can call
 and the worker uses that for everything else. Treat it like a signing key:
 it goes straight to Vault and is never pasted into a chat, a ticket or a log.
 
-**Mint.** With an `admin:users` bearer (`$ADMIN_BEARER`), and with
-`MANAGED_RUNTIME_ENABLED` on (otherwise the route is 404):
+**Mint.** With an `admin:users` bearer (`$ADMIN_BEARER`). The route exists
+with `MANAGED_RUNTIME_ENABLED` on (together with `AGENT_ENABLED`), or with
+`PA_ENABLED` on for the Personal Assistant worker; otherwise it is 404. Both
+need the dedicated `OAUTH_JWT_SIGNING_KEY`. The pool name scopes the
+credential to one claim route: the managed route answers only the names in
+`MANAGED_POOL_NAMES`, the PA route only those in `PA_POOL_NAMES`, and a token
+with any other name gets 401 there (the Warn line of the refusal names the
+pool). Keep one token per worker so that each can be revoked alone.
 
 ```sh
 resp=$(curl -fsS -X POST "$TG_BASE/api/agent/pool-token" \
@@ -528,7 +630,9 @@ echoed. Each step runs only if the previous one succeeded, so a failed mint
 (404 with the flag off, 401, a body without `pool_token`) never reaches
 `vault kv put`: during a rotation the working token in Vault is left as it
 was. `pool_name` must match `^[a-z0-9][a-z0-9-]{0,62}$`, and the TTL is
-clamped to the agent-token TTL bounds. The ExternalSecret
+clamped to the agent-token TTL bounds. Mint accepts any valid name; a claim
+route answers only the names on its list, so use one that is on it. The
+ExternalSecret
 `labs-agent-worker-managed-preview-api` maps the Vault property `token` to
 `AGENT_API_TOKEN` of the pool worker.
 
@@ -674,8 +778,9 @@ disappear and no credential outlives the worker:
 3. Revoke the pool token with `revoke_worker_token` by `jti`.
 4. Set `MANAGED_RUNTIME_ENABLED: "false"` on `mctl-telegram-preview`.
 
-With the flag off, the mint route is 404, a pool token is 401, and jobs of
-accounts still on `managed` wait. At the next start the server logs
+With the flag off, a pool token is 401 on the managed claim route, the mint
+route is 404 unless `PA_ENABLED` is on, and jobs of accounts still on
+`managed` wait. At the next start the server logs
 `managed runtime disabled: jobs of managed accounts are paused`.
 
 ### Managed runtime preview soak (A6)
@@ -1183,9 +1288,12 @@ mctl_agent_managed_accounts
 
 ### Symptom
 
-- Alert `MctlAgentManagedPoolWorkerDown` fires when
-  `max(mctl_agent_managed_accounts) > 0` and the `up` series of
-  `labs-agent-worker-managed-preview-base-service` is absent for 10 minutes.
+- Alert `MctlAgentManagedPoolWorkerDown` covers preview. It fires when the
+  preview server reports managed accounts and no `up` series of
+  `labs-agent-worker-managed-preview-base-service` has been positive for 10
+  minutes.
+- Alert `MctlAgentManagedProdWorkerDown` covers production
+  (`labs-agent-worker-managed-base-service`) and also links here.
 - Managed accounts exist but nothing is claiming their jobs; jobs wait.
 
 ### Likely causes
@@ -1200,8 +1308,12 @@ mctl_agent_managed_accounts
 ### Diagnostic queries
 
 ```promql
-max(mctl_agent_managed_accounts)
+# preview
+max(mctl_agent_managed_accounts{namespace="labs", service="labs-mctl-telegram-preview-base-service"})
 up{namespace="labs", service="labs-agent-worker-managed-preview-base-service"}
+# production
+max(mctl_agent_managed_accounts{namespace="labs", service="labs-mctl-telegram-base-service"})
+up{namespace="labs", service="labs-agent-worker-managed-base-service"}
 ```
 
 Check the Argo CD Application, the pod state and the worker log for the
@@ -1216,7 +1328,8 @@ refusal reason. Check the ExternalSecrets for `SecretSynced`.
 
 ### Escalation
 
-- **Warning**: investigate within 1 business day.
+- **Preview (warning)**: investigate within 1 business day.
+- **Production (critical)**: investigate at once; recruiters are not answered.
 
 <a id="mctlagentmanagedaccountmonthcaphit"></a>
 ## MctlAgentManagedAccountMonthCapHit — managed account monthly budget exhausted
@@ -1747,9 +1860,11 @@ ChatGPT got a token and then posted to `/` instead of `/mcp`.
   only separates loopback clients. Rows and series from before this split carry
   `other` for all of these, so compare only `claude` and `chatgpt` across it.
   No client id or user id is ever a label.
-- `outcome="ok"`: a successful call within 5 minutes of the grant.
-- `outcome="none_within_window"`: none within 5 minutes. A call that
-  comes later does not change it.
+- `outcome="ok"`: a successful call within 1 hour of the grant.
+- `outcome="none_within_window"`: none within 1 hour. A call that
+  comes later does not change it. The window was 5 minutes before
+  mctl-telegram#1657: a working client need not call right after it
+  connects, so a short window reported healthy connects.
 - `outcome="unknown"`: the process could not observe the answer, and
   `reason` says why. `insert_error` means the grant's row could not be
   written. `restart` means it was granted before the current process
@@ -1757,26 +1872,35 @@ ChatGPT got a token and then posted to `/` instead of `/mcp`.
   `close_error` means a close failed while the row's window was open.
   `unknown` is never folded into `none_within_window`.
 
-Each grant is a row in `connect_first_call`, so the correlation survives a
+The unit counted is a connection attempt. A re-authorization by the same
+user and client while their earlier grant is still open joins it and adds
+nothing to the counter. The window stays anchored at the first grant, so a
+client that re-authorizes in a loop is still judged once an hour; a call that
+comes more than an hour after that first grant does not close it, however
+recent the last re-authorization was. A grant is never joined to a row from
+before the current process started.
+
+Each attempt is a row in `connect_first_call`, so the correlation survives a
 restart. The first successful call closes it with
 `UPDATE ... WHERE outcome IS NULL RETURNING`, so a concurrent call or a retry
 cannot count twice. A reconciler inside the server runs every minute. It
 classifies rows whose window ended more than a minute ago (the grace for a
 close still in flight) and deletes classified rows after 7 days. The counter
-is incremented once per row, when its outcome is decided. Rows left open
-while the pod was down are classified on the next start, as
-`unknown/restart`. Self-connect (`/telegram/connect`) is not recorded: it is
-the browser's own sign-in, not a connector.
+is incremented once per row, when its outcome is decided. A row left open
+across a restart can still be closed by a call inside its window; otherwise
+it is classified `unknown/restart` once that window has ended. Self-connect
+(`/telegram/connect`) is not recorded: it is the browser's own sign-in, not a
+connector.
 
 `mctl_connect_first_call_errors_total{op}` (`insert`, `close`, `classify`,
 `sweep`) counts store errors. A non-zero `classify` rate means outcomes are
 waiting, not lost: open rows stay open until a pass succeeds.
 
 ```promql
-# Share of grants with no successful call within 5 minutes, per client
-sum by (client) (increase(mctl_connect_first_call_total{outcome="none_within_window"}[1h]))
+# Share of grants with no successful call within 1 hour, per client
+sum by (client) (increase(mctl_connect_first_call_total{outcome="none_within_window"}[6h]))
 /
-sum by (client) (increase(mctl_connect_first_call_total{outcome=~"ok|none_within_window"}[1h]))
+sum by (client) (increase(mctl_connect_first_call_total{outcome=~"ok|none_within_window"}[6h]))
 ```
 
 Unknown outcomes stay out of both sides of that ratio. Watch them separately:
@@ -1786,7 +1910,7 @@ healthy. To find the grants behind a spike, read the table, not the logs:
 ```sql
 SELECT client, outcome, reason, granted_at, classified_at
 FROM connect_first_call
-WHERE granted_at > now() - interval '1 hour'
+WHERE granted_at > now() - interval '6 hours'
 ORDER BY granted_at DESC;
 ```
 
@@ -2312,7 +2436,10 @@ client faults and the JSON-RPC rejections that never resolve a handler.
 `status` is `ok`, `error`, `caller_error` or `no_session`, and only the first
 two enter the SLI) counts only records staged by a handler's own
 `Server.audit` call, and of those not the ones Telegram refused as the
-caller's mistake, which are `caller_error`, nor calls by a user with no
+caller's mistake, which are `caller_error` (as are a peer missing from a
+successfully read dialog list of the 200 most recent chats, a message id that is missing or belongs to
+another chat, and a `file_url` its own server answers with a 4xx), nor calls
+by a user with no
 connected account, which are `no_session`. Records
 synthesized by `flushRecordedCall` — every Rule 1 appended error record, every
 Rule 2 record (a failure that never reached `Server.audit`) and every Rule 3
@@ -2956,6 +3083,159 @@ Open a postmortem if a local-mode account was revoked by the idle sweeper
 while in active use — that is the known correctness gap described in
 `internal/bridge/DESIGN.md`, and each occurrence is evidence for fixing it
 rather than re-applying the exemption.
+
+---
+
+<a id="mctlworkertokenrevocationrefreshfailing"></a>
+## MctlWorkerTokenRevocationRefreshFailing — worker-token revocation list cannot be refreshed
+
+### Symptom
+
+- Alert `MctlWorkerTokenRevocationRefreshFailing` fires with severity
+  **critical** when the worker-token revocation snapshot of some pod has been
+  past its 15-second bound in every minute for 5 minutes running
+  (`max by (job) (max_over_time(mctl_worker_token_revocation_snapshot_age_seconds[1m])) > 15`).
+  The gauge is the snapshot's age from when its read began, the same measure
+  the bound uses, computed at each scrape. `> 15` is the bound itself: the
+  server refuses at an age above 15 seconds. `max_over_time` over `[1m]`
+  keeps a store that flaps between failing and healthy from resetting the
+  hold; the window is shorter than the hold, so one stale minute during a
+  failover cannot page.
+- What it means: since mctl-telegram#1346 (release 0.140.0) the revocation
+  cache fails closed. It serves its last good snapshot for at most 15
+  seconds (`localjwt.MaxRevocationSnapshotAge`). Past that, **every** token
+  checked against it is refused with 401: worker tokens, the managed pool
+  token, Local Bridge daemon tokens, agent job tokens and PA job tokens. All
+  of them share one cache in the server.
+- Why the age and not request traffic: an agent worker **exits** on its
+  first 401 (it reads its token once at start, so retrying cannot help) and
+  comes back only through Kubernetes `CrashLoopBackOff`, with restarts 10s,
+  20s, 40s … apart up to 5 minutes. The PA worker stops. After the first
+  minute of an outage there are almost no worker-token requests, so a signal
+  driven by requests goes quiet exactly when the outage is real. The server
+  therefore refreshes on its own: a background refresher reloads the list
+  every 5 seconds (`localjwt.RevocationRefreshInterval`), one read at a time,
+  each bounded by a 5-second deadline (`localjwt.RevocationRefreshTimeout`).
+  On a healthy store, even a slow one, the age stays at or under 10 seconds.
+  While the store is unreadable it climbs without limit, traffic or not.
+- A pod that starts into the outage and never loads the list reports its
+  age since the cache was created, never 0, so it pages too.
+- How the failure counter moves (diagnostic only):
+  `mctl_worker_token_revocation_refresh_failures_total` counts failed reads.
+  The refresher adds one per tick (at least one per 10 seconds while the
+  store hangs to its deadline), and a request that finds the snapshot stale
+  and refreshes inline adds its own. A read its caller abandons
+  (`context.Canceled`, including server shutdown) is not counted; a read
+  that hits its own deadline is.
+- On the client side: agent workers log the 401 and exit, then crash-loop
+  (`get_service_pods` shows restarts climbing); Local Bridge daemons
+  reconnect in a loop. `mctl_auth_failures_total` rises with
+  `reason="other"` (the refusal is a store failure, not a bad token) for the
+  worker providers.
+- The gauge exists only from the release containing #1360, the first one
+  after 0.140.0. **0.140.0 itself refuses tokens (#1347) and exports no
+  gauge, so on 0.140.0 a shared-pg outage stops every agent worker and pages
+  nothing**; the gap closes only when the release containing #1360 is
+  deployed, so ship it promptly. Releases before 0.140.0 fail open and have
+  nothing to page on. On any release without the gauge this rule has no
+  data and is silent. A server that is down or not scraped gives this rule
+  no data at all; that case is `ServiceUnavailable` (the `/healthz` probe),
+  not this alert.
+
+### Likely causes
+
+1. **shared-pg is down, restarting or failing over** for longer than the
+   15-second bound. The most likely cause, and usually visible as a
+   `SharedPg*` alert (`SharedPgNoPrimary`, `SharedPgInstanceDown`) at the
+   same time.
+2. **The database refuses the query**: connections exhausted on the
+   shared-pg side (`SharedPgConnectionsHigh`, `SharedPgRoleConnectionsHigh`),
+   credentials rotated without a restart, or the `worker_token_revocations`
+   table missing or unreadable after a bad migration.
+3. **Network path to shared-pg broken** from the mctl-telegram pod (network
+   policy change, DNS).
+
+4. **shared-pg hangs instead of failing**, or the server's own connection
+   pool is held by slow queries. Each refresh read has its own 5-second
+   deadline (`localjwt.RevocationRefreshTimeout`), derived from the
+   refresher's or the request's context, so a hung read ends as a counted
+   failure and the age climbs exactly as in an outright failure. A request
+   that has to refresh inline waits at most those 5 seconds and is then
+   refused: an inline refresh starts only once the snapshot is a TTL (10s)
+   old, so a read that runs to the deadline returns past the 15-second
+   bound. That is the fail-closed outcome, not a stale answer.
+
+### Diagnostic queries
+
+```promql
+# Snapshot age per pod, in seconds; above 15 that pod refuses worker tokens.
+mctl_worker_token_revocation_snapshot_age_seconds
+
+# Failed refresh reads per minute (refresher ticks plus inline refreshes).
+sum by (job) (rate(mctl_worker_token_revocation_refresh_failures_total[5m])) * 60
+
+# The refusals the outage causes, by provider.
+sum by (provider) (increase(mctl_auth_failures_total{reason="other"}[5m]))
+```
+
+Server logs (the platform MCP `get_service_logs` tool, for the
+mctl-telegram service in the `labs` tenant):
+
+- `auth failed` with `err` containing `check worker token revocation` or
+  `check pool token revocation`, followed by either
+  `revocation cache snapshot is older than its bound` (the snapshot aged
+  past 15s) or `revocation cache cold-start refresh` (a fresh pod that never
+  loaded the list). The wrapped database error after
+  `refresh worker token revocation cache:` names the real cause
+  (connection refused, too many clients, missing relation, or
+  `revocation refresh read exceeded RevocationRefreshTimeout` when the read
+  hung until its own deadline).
+- `worker token revocation refresher: refresh failing` (logged once when
+  the background refresher's reads start failing, with the same wrapped
+  error) and `worker token revocation refresher: refresh recovered`.
+- Unrelated database errors from other paths at the same time confirm the
+  store, not this cache, is the problem.
+
+Database: check the `SharedPg*` alerts in vmalert and the shared-pg cluster
+status (read only). The platform MCP `get_service_status` and
+`get_service_pods` tools show whether mctl-telegram itself is healthy and how
+many pods serve.
+
+### Impact
+
+Every agent worker, the managed pool worker, PA jobs and Local Bridge
+daemons are refused for as long as the store stays unreadable. Interactive
+users (OAuth sessions) are not affected: their tokens skip the revocation
+check. No data is lost; jobs stay pending and are claimed once workers are
+back. The server itself recovers within one refresher tick (5 seconds) of
+the database coming back; workers recover on their next CrashLoopBackOff
+restart, which can be up to 5 minutes later.
+
+### Mitigation
+
+1. Restore the database. This is the only fix. Within 5 seconds the
+   refresher loads a fresh snapshot (the age gauge drops under 10) and
+   token checks pass again. Crashed agent workers come back on their next
+   CrashLoopBackOff restart, up to 5 minutes later; to skip the wait,
+   restart the worker pods once the gauge is back under 10.
+2. If only mctl-telegram cannot reach a healthy shared-pg, restart the
+   mctl-telegram pods after fixing the path or credentials.
+3. **Do not raise or disable the 15-second bound** (no
+   `WORKER_TOKEN_REVOCATION_CACHE_TTL` change helps either: it is clamped to
+   15s). The bound is the promised propagation delay for a revocation; an
+   outage is exactly when a stolen or leaked worker token must not keep
+   working. Waiting for the store is the designed behaviour.
+
+### Escalation
+
+If shared-pg is healthy and refreshes still fail, or the outage lasts longer
+than 15 minutes, escalate to the platform owner with the wrapped database
+error from the log.
+
+### Postmortem trigger
+
+Any firing: every agent worker was stopped. Record how long the store was
+unreadable and whether a `SharedPg*` alert fired first.
 
 ---
 
@@ -3890,3 +4170,689 @@ row of a fork write names `fork:<name>@<version> <digest>`. A claim that
 answers `500 assistant instructions unavailable` for a fork account means
 the pinned fork version or its base snapshot is missing: the owner
 reinstalls a version that exists (`list_assistants` shows them).
+
+## Schema migrations on Postgres
+
+Every replica runs `db.Migrate` at startup. On Postgres it first takes the
+session-level advisory lock `0x6d63746c74670001` (7882271781986697217) on
+one connection and runs every migration step on that connection, so two
+replicas starting together migrate one after the other instead of racing
+`CREATE ... IF NOT EXISTS` into a duplicate-key error on `pg_class`. A
+replica that has to wait logs `migrate: another instance holds the
+migration lock; waiting`. A startup stuck there means the holder is stuck:
+find it with
+
+```sql
+SELECT pid, state, query_start, query FROM pg_stat_activity
+ WHERE pid IN (SELECT pid FROM pg_locks WHERE locktype = 'advisory'
+               AND ((classid::bigint << 32) | objid::bigint) = 7882271781986697217);
+```
+
+and terminate that backend (`pg_terminate_backend(pid)`) only once its pod
+is gone; ending the session releases the lock. A failed lock or unlock
+fails startup, and a connection whose lock state is unknown is closed, not
+returned to the pool. SQLite takes no lock (one process).
+
+## Personal Assistant bot webhook and outbox (issue #1313 slice d2)
+
+Everything here exists only while `PA_ENABLED=true`. With the PA off the
+monitor does not start, its gauges are never created and no alert below
+can fire. The rules are in `deploy/alerts/mctl-telegram.rules.yaml`
+(group `mctl-telegram-pa`) and are not deployed yet: porting them to the
+mctl-gitops vm-rules is part of enabling the PA (#1318).
+
+- **Server wiring (#1343).** With `PA_ENABLED=true` the server builds the
+  run loop: the webhook's update handler is `pa.Conversations`, and the
+  worker routes `/api/pa/v1/jobs/{claim,turn,reply}` are mounted. Startup
+  refuses an enabled PA without `ENCRYPTION_KEY` (it keys the conversation
+  state, under its own HKDF info) or without `AUTH_MODE=local-jwt` and a
+  set `OAUTH_JWT_SIGNING_KEY` (it signs the pool and pa-job tokens, issuer
+  `PUBLIC_BASE_URL`; shared-hmac's shared secret and the legacy
+  `OAUTH_JWT_SECRET` fallback are refused, because another service holds
+  them). The run loop has no
+  tools: the connector's tool route is not mounted and the dispatcher does
+  not run until the tools slice (#1314). The outbox retry loop runs every
+  15s. On shutdown the server stops serving first and then waits, at most
+  20s, for deliveries already started; one still running is abandoned and
+  its row becomes `unknown`, never resent.
+- **Fragment format and rollback (#1664).** New conversation fragments are
+  sealed in format v2, which also binds `pa_fragments.after_seq`. v1 rows
+  written before the upgrade stay readable. A release older than this change
+  cannot open v2 rows: after a rollback, a job whose conversation holds one is
+  cancelled as unreadable until that conversation expires
+  (`PA_CONVERSATION_TTL`, at most 24h).
+- **Consent prompt and command answers (#1348).** The conversation's own
+  answers -- the consent prompt with its "I agree" button, and the answers
+  to `/new`, `/forget`, `/consent`, a pressed button and a refused message
+  (rate limit, too long) -- are `pa_outbox` rows of their own: no job,
+  keyed by principal and Telegram update (`update_id`), with
+  `kind` naming the server text and, for the prompt only, `button` holding
+  the opaque callback id. They are written in the update's transaction,
+  so an update that rolls back leaves none, and the webhook starts
+  delivering them once the update committed. They follow every outbox
+  rule below (order per principal, send-once, `unknown` never resent) and
+  count to the same `mctl_pa_outbox_total` outcomes. `/forget` and consent
+  withdrawal do not delete them: they carry no conversation content. A
+  prompt is sent with exactly `convo.ConsentText`, the text its button's
+  hash binds; a button pressed after the text changed is answered with a
+  fresh prompt. Startup migrates a `pa_outbox` created before #1348 (it
+  drops the `NOT NULL` of `job_id` in place on Postgres, and rebuilds the
+  table on SQLite); its rows are kept.
+- **Rollback below #1348.** A build from before #1348 reads `job_id` as a
+  plain integer, so a single pending conversation row (`job_id` NULL)
+  makes its `ClaimPAOutbox` fail on every pass, for every principal, and
+  its `/forget` would delete such rows. Before rolling back past this
+  release once PA has run, scale to zero and delete them:
+  `DELETE FROM pa_outbox WHERE job_id IS NULL`. Their answers are lost,
+  which is the price of the rollback; roll forward instead where you can.
+  This is also why `PA_ENABLED` must only be turned on once every replica
+  runs a build with #1348: an older pod in the same rollout claims the
+  same table.
+- **Conversation taint (#1321).** The same holds for the durable
+  conversation taint: a build from before #1321 appends forwarded text and
+  returns tool results without raising `pa_conversations.tainted`, so a
+  conversation opened clean by a newer pod could stay clean beside an
+  older one. Turn `PA_ENABLED` on only once every replica runs a build
+  with #1321. The column is added with default 1, so rows from before it
+  read as tainted.
+- **Callback answer.** Once a press's update committed, the server answers
+  its callback query (`answerCallbackQuery`, no text) so the client stops
+  the spinner on the button; the reply itself is an outbox row as above.
+  It is best effort: it runs after the commit, on its own 10s deadline, is
+  never retried, and never fails or repeats the update. A duplicate,
+  failed or given-up update is not answered. Outcomes are counted in
+  `mctl_pa_callback_answers_total{outcome="answered|failed"}`; `failed`
+  (logged as `pa callback not answered`) only leaves the spinner running
+  until the client gives up, and needs no action unless it is most of
+  them, which points at the bot token or egress to api.telegram.org.
+- **Expired prompt button.** A consent prompt held back (flood waits, an
+  outage) until its button would resolve for less than 5 more minutes, or
+  whose callback id is gone, is not sent: the row becomes `dropped` and is
+  counted `mctl_pa_outbox_total{outcome="button_expired"}`. The principal
+  got no prompt for that message; their next message gets a fresh one. A
+  button that could not be read is not dropped: the row is retried.
+- **Reused update id.** Telegram may hand out an update id again after a
+  week without updates; the dedup row (48h) is gone by then, so the update
+  runs. If a conversation reply for that principal, update id and kind
+  already exists, the new one is not queued: it is logged
+  (`pa reply not queued: update id already has this reply`) and counted
+  `mctl_pa_outbox_total{outcome="update_reused"}`. The update itself is
+  accepted. Any non-zero count means a principal missed an answer.
+- **Webhook URL.** `PA_ENABLED=true` without a valid `PA_WEBHOOK_URL`
+  refuses to start; there is no fallback to polling (owner decision on
+  #1313, 2026-11-20).
+- **Monitor.** Every 5 minutes the server reads `getWebhookInfo` with
+  `PA_BOT_TOKEN` and compares it with `PA_WEBHOOK_URL` and the expected
+  `allowed_updates` (`message`, `callback_query`). It exports
+  `mctl_pa_webhook_info_up` (1 readable, 0 not), `mctl_pa_webhook_info_ok`,
+  `mctl_pa_webhook_problem{problem}`,
+  `mctl_pa_webhook_problem_checks_total{problem}` (readable checks that
+  found the problem), `mctl_pa_webhook_pending_updates`,
+  `mctl_pa_webhook_info_last_error_timestamp_seconds` and
+  `mctl_pa_webhook_info_last_success_timestamp_seconds`. A failed read sets
+  `up` and `ok` to 0 and withdraws the per-state series: an unreadable
+  webhook is an unknown state, never a healthy one. Logs name problems and
+  counts only, never the URL Telegram reports or its error text.
+- **setWebhook.** The server never registers the webhook. `pa.SetWebhook`
+  exists for the operator step of #1318 and nothing in the server calls it
+  (a guard test enforces that).
+- **Outbox.** Every PA reply and notice (budget hold, run failed, request
+  dropped, answer too long, and the conversation-level answers above) is written to `pa_outbox` in the transaction of
+  the state change that owes it. Delivery starts after the request that
+  wrote the row has been answered, on a context of its own, so neither a
+  slow Telegram nor a worker that hangs up delays or cuts it off; the
+  background pass (every 15s) retries whatever is left due. Each row is
+  claimed right before its own send, so its 2-minute lease covers one send.
+  Send-once: only a failure known to have left the message undelivered is
+  retried (a failure before the request was written, or an explicit Bot API
+  429 or 5xx, honouring `retry_after`), with backoff (15s doubling, at most
+  10m, 8 attempts). A Bot API 4xx other than 429 fails the row at once. It
+  is counted `refused` when the principal caused it: a 403 saying the bot
+  was blocked or kicked, the user is deactivated or never started the bot,
+  or a 400 "chat not found". Every other 4xx, an unexplained 403 included,
+  is `failed`, which pages. Anything
+  that may have reached Telegram (a connection dropped after the request
+  was written, an unreadable or malformed answer) makes the row `unknown`,
+  and so does a row still `sending` when its lease runs out: it is never
+  sent again, because a duplicate is worse than a gap (owner decision on
+  #1313, 2026-11-20: a lost reply is an accepted residual risk). A long reply goes out
+  in parts and `sent_parts` records each part Telegram accepted, so a retry
+  resumes after them. A reply whose conversation was closed, forgotten or
+  withdrawn before it went out is dropped with it; `/forget` also deletes
+  the principal's pending job notices.
+- **Draft streaming (#1431, `PA_STREAMING_ENABLED`).** Off by default. With
+  `PA_STREAMING_ENABLED=true` on the server and `AGENT_PA_STREAMING=true`
+  on the worker, a run shows its answer as it is written, and a fixed
+  status line while a tool runs ("Reading messages…"), as a Telegram
+  draft (`sendMessageDraft`) in the principal's private chat. The server
+  reads the flag from its environment on every claim, draft, tool status
+  and refresh; any value but `true`/`false` is logged as unreadable and
+  treated as off (drafts refused, replies unaffected). The answer is
+  streamed only with both switches on. The tool status line needs the
+  server flag alone, so it also shows for a worker that does not stream.
+  A server without the flag runs exactly as before. Turn the server flag on only once
+  every replica runs a build with the draft route; a worker that gets
+  `404` from it stops streaming that job and still replies. What does not
+  change with the flag on: the reply is stored, rendered, queued in the
+  outbox and sent once, and the run's cost is settled the same way (a
+  streamed model call that reports no usage settles at the full
+  reservation). Limits: at most one draft per 700 ms and 120 per attempt
+  per job (`429` beyond that, counted on the replica that got the
+  request); a shown draft is re-sent every 20 s, each time only after the
+  run gate (consent, conversation, allowlist, kill switches) passed again;
+  the typing status stops once the first draft is shown. Presence lives
+  on the replica that handed out the claim: a draft request that lands on
+  another replica is answered `{"shown": false}` and nothing is shown.
+  Rollback: set the flag to `false` (or unset it); drafts stop at the
+  next request and the one on screen lapses within about 30 s.
+- **Where a run's time goes.** `mctl_pa_run_phase_seconds{phase}` is a
+  histogram per phase: `queue` (job created to claimed), `model` and `tool`
+  (each summed over the run), `run` (claimed to reply) and `total` (created
+  to reply). Each finished run also logs one `pa run timing` line with the
+  job id, turns, tool calls and the same durations in milliseconds; it
+  carries no principal and no text. `tool` is absent for a run that called
+  no tool. The timing is kept in the replica's memory, so a run whose
+  requests reached more than one replica is not given phase samples: a
+  missing sample means "not observed", never "fast". A run that ended
+  without a reply is observed in `mctl_pa_run_unanswered_seconds{outcome}`,
+  and every terminal run is counted once in
+  `mctl_pa_run_observations_total{completeness,reason}`. The `delivery`
+  phase is the time from the reply being queued to its terminal send
+  outcome. See [PA telemetry inventory](#pa-telemetry-inventory).
+  `queue` and `total` start at the job's creation, so a job claimed again
+  after a released or expired attempt counts the earlier attempts as wait.
+
+<a id="mctlpawebhookinfounreadable"></a>
+### MctlPAWebhookInfoUnreadable
+
+More than a fifth of the checks in the last 30 minutes were unreadable
+(`avg_over_time(mctl_pa_webhook_info_up[30m]) < 0.8` for 5 minutes),
+in a row or on and off. The server log has
+`pa webhook info unreadable` with the reason (`refused (HTTP 401)` means
+the bot token is revoked; a transport error means egress to
+api.telegram.org is failing). Until it reads again the webhook state is
+unknown: check it by hand with `getWebhookInfo` from a trusted machine.
+
+<a id="mctlpawebhookinfostale"></a>
+### MctlPAWebhookInfoStale
+
+No readable check for 30 minutes. If `up` is 0 this follows the alert
+above. If `up` is 1, the monitor goroutine stopped: restart the pod and
+open an issue.
+
+<a id="mctlpawebhookmisconfigured"></a>
+### MctlPAWebhookMisconfigured
+
+`url_changed`: Telegram delivers PA updates somewhere other than
+`PA_WEBHOOK_URL`. Treat it as a possible token compromise: rotate
+`PA_BOT_TOKEN` with BotFather, then re-register the webhook (#1318).
+`allowed_updates_changed`: the webhook was registered with another update
+list; re-register it with the operator helper. The alert fires once two
+checks within 20 minutes have seen the same problem, counted by
+`mctl_pa_webhook_problem_checks_total{problem}`: one bad check stays
+silent, while a URL that flips between checks, or an unreadable check in
+between, still fires on the second bad one. It counts checks rather than
+samples of `mctl_pa_webhook_problem`, which holds one check's value for
+the whole 5-minute interval and so shows a single check as several
+samples. The gauge must also have read 1 within the same 20 minutes, so an
+old count from an earlier incident cannot page after a scrape gap. Under
+Prometheus the first check after a start is not counted, so there it fires
+at the third bad check.
+
+<a id="mctlpawebhooksecretrejected"></a>
+### MctlPAWebhookSecretRejected
+
+Telegram's latest delivery error is our 401: the `secret_token` it was
+given differs from `PA_WEBHOOK_SECRET` (usually a secret rotated in Vault
+without re-registering the webhook). Re-register with the current secret;
+`mctl_pa_updates_total{outcome="bad_secret"}` rises at the same time.
+Telegram never reports the configured secret, so this alert is inferred
+from a recent 401 in `last_error_message`; the owner accepted that heuristic
+on #1313 (2026-11-20).
+
+<a id="mctlpawebhookdeliveryerrors"></a>
+### MctlPAWebhookDeliveryErrors
+
+Most checks in 30 minutes saw a new delivery error. Check the ingress and
+the pod; `mctl_pa_updates_total` by outcome shows what the webhook answers.
+
+<a id="mctlpawebhookbacklog"></a>
+### MctlPAWebhookBacklog
+
+More than 100 updates are waiting at Telegram for 15 minutes. This
+threshold and the bad-secret one below were confirmed by the owner on #1313
+(2026-11-20) and are revisited once there is real traffic. Usually it
+follows delivery errors; once they stop, Telegram drains the queue.
+
+<a id="mctlpawebhookbadsecretburst"></a>
+### MctlPAWebhookBadSecretBurst
+
+More than 20 requests without the right secret in 15 minutes. Without
+`MctlPAWebhookSecretRejected` it is someone probing the public URL; the
+webhook refuses them before reading the body.
+
+<a id="mctlpaoutboxundelivered"></a>
+### MctlPAOutboxUndelivered
+
+`failed`: a message used its attempts, could not be built, or got a Bot
+API 4xx that is not the principal's doing: any 400 other than "chat not
+found" (a request we built wrong), or a 401 or 404 (a bad or revoked
+`PA_BOT_TOKEN`; check the token first after a rotation). None of these is
+retried. `unknown`: a send may have reached Telegram (connection lost after
+the request went out, an unreadable answer, or the pod died mid-send) and
+is not resent; ask the principal whether it arrived if it matters.
+`refused` is counted but does not fire this alert: it is only a 403 (the
+principal blocked the bot) or a 400 whose description says the chat was
+not found, both the principal's choice. `claim_error`: `pa_outbox` could
+not be read; nothing was sent and the rows stay due. `button_expired` and
+`update_reused` do not fire this alert either: see "Expired prompt button"
+and "Reused update id" in the outbox section above. Inspect rows by principal with `Store.PAOutboxRows`;
+rows carry no message text.
+
+## MctlPAWorkerDown — production PA worker down (issue #1539)
+
+### Symptom
+
+- Fewer than 10 of the about 20 expected successful scrapes of
+  `labs-agent-worker-pa-base-service` in the last 10 minutes, for 5 more
+  minutes. Messages to the production bot wait or go unanswered.
+- The alert does not fire for a worker that serves `/metrics` but cannot
+  claim or finish jobs: if the bot is silent without this alert, read the
+  worker log for `pa worker: claim failed` and `pa worker: job finished`.
+
+### Likely causes
+
+- `replicaCount: 0` in `services/labs/agent-worker-pa/values.yaml`
+  (mctl-gitops), for example after a rollback. Silence the alert then.
+- A crash loop: the pool token is expired or revoked (the worker stops when
+  its credential is refused), an env value is refused at startup, or one of
+  the three ExternalSecrets is not synced.
+- The scrape itself is gone: `VMServiceScrape` `mctl-telegram-pa-worker`.
+
+### Diagnostic queries
+
+```promql
+up{namespace="labs", service="labs-agent-worker-pa-base-service"}
+sum(sum_over_time(up{namespace="labs", service="labs-agent-worker-pa-base-service"}[10m]))
+```
+
+### Remediation
+
+- Check the pod state, restart count and last termination reason, then the
+  log of the previous container.
+- Pool token: mint a new one (`POST /api/agent/pool-token`, pool_name
+  `agent-worker-pa`), write it to its Vault path without printing it, wait for
+  the ExternalSecret to sync and restart the pod, because the token is read
+  from the environment at start. Revoke the old token's jti.
+
+## Personal Assistant: who may use it, and disabling one principal (issue #1318)
+
+Both controls exist only while `PA_ENABLED=true`, and both are checked at
+ingress (every update) and again at every run step (claim, turn, tool
+admission, reply), so neither needs a restart.
+
+- **Preview allowlist (`PA_ALLOWED_PRINCIPALS`).** A comma-separated list
+  of Telegram user ids. Only those principals may use the PA. Unset or
+  empty allows nobody: the server starts, logs `pa allowlist is empty:
+  every principal is refused`, and answers every message with the fixed
+  "not available" reply (owner decision on #1318, 2026-11-21). A malformed
+  entry (empty, not a positive integer) refuses startup with an error that
+  names the variable but not its value. Changing the list takes a rollout.
+- **Disable one principal.** Call the tg MCP tool
+  `set_pa_principal_disabled` (scope `admin:users`; not on the shared
+  portal surface) with `telegram_id`, `disabled: true` and a one-line
+  `reason` (at most 200 characters). Re-enable with `disabled: false`.
+  Read the state with `get_pa_principal_status` (`admin:users` or
+  `admin:users:read`). The call is audited to the admin; the row in
+  `pa_principal_disables` records the admin's user id, the time and the
+  reason, and survives the principal's account deletion.
+- **What the principal sees.** A disabled (or not allowed) principal gets
+  one fixed reply, "The assistant is not available for your account.
+  /forget still deletes your conversations.", to each message; nothing they
+  send is stored or queued and no consent prompt is offered. `/forget` and
+  `/consent withdraw` still run. A request already running is cancelled at
+  its next step, its reservation is held, and the principal is told once
+  (outbox kind `principal_stopped`). A tool call refused for this reason is
+  audited `refused` with `reason=principal_disabled` or
+  `reason=principal_not_allowed`.
+- **Unreadable status.** If `pa_principal_disables` cannot be read, the
+  update is answered 5xx for Telegram to retry and nothing is stored; a
+  run step is refused as unreadable and the job is kept, never treated as
+  "not disabled".
+
+## Personal Assistant catalog pin (issue #1315)
+
+The PA dispatcher compares each catalog server's live `tools/list` with the
+committed pin (`internal/pa/catalog/pin.json`) before every call, cached at
+most 60s per connection and authority revision. A pinned tool whose
+descriptor changed or disappeared is denied (`tool_changed`); a tool the pin
+does not know is denied (`not_pinned`) and is not drift. Everything here is
+inert unless `PA_ENABLED` and `PA_EXTERNAL_TOOLS_ENABLED` are both on.
+
+The card emitter asks the server for the tool, uncached, when a write is
+decided, and the write executor once more before it sends an approved or
+lowered write. A call that either listing refuses is
+counted in `mctl_pa_write_listing_refusals_total{server,reason}`: the
+listing could not be read or used (`server_unavailable`, `listing_stale`,
+`internal`), or the tool in it is not the one the pin and the card name
+(`not_pinned`, `no_write_path`, `unknown_server`, `tool_changed`). The same
+refusal is in `mctl_pa_dispatch_total{status="refused"}` under the same
+reason when the executor refused it, where it cannot be told from a refusal
+that asked no listing. `MctlPAWriteListingRefused` reads the counter. It stays
+at 0 while `PA_WRITES_ENABLED` is off.
+
+<a id="mctlpawritelistingrefused"></a>
+### MctlPAWriteListingRefused
+
+A write was refused because of the server's fresh `tools/list`
+(`mctl_pa_write_listing_refusals_total{server,reason}` grew). Nothing was
+sent, and the principal was told.
+
+1. `server_unavailable` or `listing_stale`: check the server and its last
+   release, and `mctl_pa_pin_listing_failures_total`.
+2. `tool_changed` or `not_pinned`: follow `MctlPAPinDrift`.
+3. `no_write_path`, `unknown_server` or `internal`: a wiring defect. Switch
+   writes off (`PA_WRITES_ENABLED=false`) and read the server log.
+
+<a id="mctlpaauditeventsstuck"></a>
+### MctlPAAuditEventsStuck
+
+The minute sweep that appends queued audit events (a permission granted or
+revoked, an approval cancelled) to the per-user audit chain keeps failing.
+`mctl_pa_audit_events_queued` is the queue after the last pass; it is absent
+while the queue cannot be counted.
+
+1. `queue_unreadable`: check the database.
+2. `append_failed`: the log line `pa audit event not appended` names the queue
+   id, the tries and the error. The event stays queued; fix the cause and the
+   next pass appends it. Do not delete the row.
+
+<a id="mctlpapindrift"></a>
+### MctlPAPinDrift
+
+`mctl_pa_pin_drift{server}` has read 1 for 5 minutes. The drifted tools are
+already refused, so there is no data exposure to stop; the work is deciding
+whether the change is legitimate.
+
+1. Break the denials down by reason:
+   `mctl_pa_pin_denied_tools{server="<server>"}` and
+   `sum by (reason) (rate(mctl_pa_dispatch_total{server="<server>",status="refused"}[15m]))`.
+2. If every pinned name is denied and the live names carry a `tg_` prefix,
+   the endpoint points at the MCP gateway instead of tg directly. Fix the
+   endpoint configuration; do not pin the prefixed names.
+3. If the upstream release changed a descriptor on purpose, update the pin
+   through a reviewed PR
+   (`go test ./internal/pa/catalog -run TestPinMatchesUpstream -update-pin`). Do not loosen the comparison.
+4. If nobody released the server, treat it as tampering: disable the
+   server's flag (`PA_SERVER_<NAME>_ENABLED=false`) and investigate.
+
+<a id="mctlpapinlistingunknown"></a>
+### MctlPAPinListingUnknown
+
+`mctl_pa_pin_listing_unknown{server}` has read 1 for 15 minutes while PA calls
+reached the server: no connection has read the server's `tools/list`
+successfully in the last 5 minutes (each connection's last observation
+counts; the gauges aggregate them). Observations age out even with no
+traffic, so an idle server also reads unknown; the alert expression leaves
+that case out by requiring failed listing attempts
+(`mctl_pa_pin_listing_failures_total` with a reason other than
+`unauthorized`) in the same 15 minutes, rather than letting a stale 0 stand
+in for a listing. Calls refused before the listing step (`flag_off`,
+`tool_not_in_set`, `job_stale`, `tool_cap`) do not count, so switching a
+server off does not raise this alert. Drift is
+unknown (the drift and denied-tool series are removed, never 0) and PA calls
+to the server are refused as `server_unavailable`. Check the server's own
+health and the egress logs of the `mcp` purpose;
+`mctl_pa_pin_listing_failures_total{server="<server>"}` breaks the failures
+down by reason: `unavailable` (the read failed) or `invalid` (it was read but
+did not parse); either one alone raises the alert. Every reason of every
+configured server exists at 0 from the dispatcher's start, so the first
+failure is an increase. A server refusing one user's token (`reason="unauthorized"`)
+does not raise this alert: that user's calls are refused as `server_refused`
+and the user has to reconnect (see MctlPAPinListingUnauthorized). The alert
+clears on the next successful listing. A failed listing never erases a
+fresh successful one: a connection whose last good listing drifted keeps
+`mctl_pa_pin_drift` at 1 for the 5-minute window even if it then answers
+errors. Both the gauges and the 60s listing cache are ordered by when a
+read started: a slow read that finishes late neither replaces nor drops a
+newer listing, and the call that made the slow read is authorized against
+the newer cached listing rather than its own, so calls authorize against
+the listing the gauges report.
+
+### PA refusal audit bound
+
+Refusals are written to the principal's audit chain at most 30 general
+(`bad_request`, `flag_off`, `tool_cap`, ...) and, separately, 300 security
+(`connection_unbound`, `tool_not_in_set`, `job_stale`, `token_*`) per
+principal per minute per replica. The first refusal of each reason in a
+minute is always written. Past the bounds, refusals are counted as
+`mctl_pa_dispatch_total{status="refused_unaudited"}` and the closed window
+writes a `refusals_suppressed` or `refusals_suppressed_security` row with
+the count (` suppressed=N` in the record). A steady
+`refused_unaudited` rate for security reasons means a worker is probing at
+line rate: find the principal from its `refusals_suppressed_security` rows
+and stop its runs.
+
+### PA token refresh and expired connections
+
+A connection's access token is refreshed through the server's
+refresh-token grant (#1318 slice C2b):
+
+- ahead of time, when its expiry is known (the token response's
+  `expires_in`, counted from receipt) and less than 60s remains. An unknown
+  expiry is never treated as "does not expire" and is never refreshed
+  ahead;
+- after a 401 from the MCP server, once per tool request, followed by one
+  retry. A 403 is never retried.
+
+Concurrent calls share one refresh (per replica a single flight, across
+replicas the store lease), and a flight for a generation that another
+flight already replaced does not rotate again. A refresh that fails for a
+transient reason, or whose lease another replica holds, is not retried. A
+refresh ahead that fails that way still hands out the current token while
+it has not expired; past its expiry, and after a 401, the call fails as
+`refresh_unavailable` (503). A refresh the server
+answers `invalid_grant`, or a 401 on a connection without a refresh token,
+moves the connection to `expired`: its secrets are destroyed, every later
+call is refused as `connection_expired` (403) without contacting the
+server, `/connections` lists it as expired with the `/connect` hint, and
+the user gets one "link it again" message. That message is a
+`connection_expired` row in `pa_outbox`, written in the transaction of the
+`active -> expired` change and unique per (principal, connection), so a
+restart or a second replica never sends it twice. A new `/connect` on the
+same server revokes the expired connection (and any other active one there)
+when it is confirmed, so the user never has two connections a run could
+bind. A run bound after the expiry gets none of that server's tools: only
+`active` connections are bound.
+
+Rolling back past this change is safe for the outbox. A
+`connection_expired` row stores minus its own id as `update_id`, so the
+previous build's `idx_pa_outbox_update`, which its Migrate recreates at
+start, still builds when one principal has several such rows. The previous
+build has no template for that kind: it marks a pending row `failed` rather
+than sending it, so a "link it again" message still pending at rollback is
+not delivered. The connection itself stays `expired` and `/connections`
+still shows it.
+
+<a id="mctlpapinlistingunauthorized"></a>
+### MctlPAPinListingUnauthorized
+
+`mctl_pa_pin_listing_failures_total{server,reason="unauthorized"}` has grown
+for 30 minutes: the server answers 401 to PA connection tokens on
+`tools/list`. Since #1318 slice C2b a 401 is answered by one refresh of
+that connection's tokens and one retry; only a 401 after the refresh is
+refused as `server_refused` (a 403 is refused at once, never retried). Each
+401 is counted, the recovered first one included, so a server whose tokens
+carry no `expires_in` (never refreshed ahead) adds one count per token
+lifetime per active user. One user with
+a broken connection fires this only if they keep retrying; several users at
+once usually means the server stopped accepting our tokens (key rotation,
+changed audience, revoked client).
+
+The alert is per server on purpose, not per connection and not on a count of
+distinct connections: connection ids are private and unbounded, so they are
+not a metric label. A single user retrying a broken connection for 30
+minutes does fire it. That is a real, user-visible failure (every call they
+make is refused), and step 2 sorts it out.
+
+1. Compare with the server's own auth logs and its last release.
+2. If only some connections are refused, those users reconnect; nothing is
+   wrong with the server.
+3. If every connection is refused, treat it like an outage of the server and
+   check the token exchange configuration before anything else.
+
+<a id="pa-telemetry-inventory"></a>
+## PA telemetry inventory
+
+Every Personal Assistant (PA) series and log line, so a change to one is made
+knowingly. Correlation, metrics and logs do not depend on an OpenTelemetry
+SDK: they are on whenever `PA_ENABLED` is. The only new per-job state is the
+`pa_jobs.trace_context` column (a server-generated W3C traceparent, empty for
+jobs queued before it existed). Inbound `traceparent`, `tracestate` and
+`baggage` headers are ignored everywhere in the PA.
+
+Server series (`internal/metrics/pa.go`):
+
+| Series | Labels | Notes |
+|---|---|---|
+| `mctl_pa_run_phase_seconds` | `phase` = queue, model, tool, run, total, delivery | Existing semantics kept. `delivery` is new: the reply outbox row's creation to its terminal send outcome. |
+| `mctl_pa_run_unanswered_seconds` | `outcome` = failed, cancelled, lease_expired | New. Claim-to-end of a run that ended without a reply, only when this replica saw the claim. It also includes a claim this request committed and then released terminally before the token was handed out (a conversation read that cannot open, a tool set the pin does not know, a signer outage at the claim-failure cap): that run is observed from the claim time it holds, as complete/none, or partial/unknown_created_at when the creation time is unknown, never partial/timer_missing, and it has no `queue` sample because the claim never reached a worker. A release that puts the job back in the queue records nothing. |
+| `mctl_pa_run_observations_total` | `completeness`, `reason` | New. One count per terminal run, from the process whose conditional terminal update affected the row. Pairs: complete/none, partial/timer_missing, partial/unknown_created_at, missing/no_trace_context. |
+| `mctl_pa_trace_spans_dropped_total` | none | Spans not confirmed exported: queue overflow, a span ended after shutdown, a batch whose export failed or timed out, or spans still held when shutdown's deadline passed. A timed-out batch may still have reached the Collector, so this is an upper bound on loss. Always 0 while tracing is disabled. Present on the server and the worker `/metrics`. |
+| `mctl_pa_job_failures_total` | `reason` | Untouched. |
+| `mctl_pa_updates_total` | `outcome` | Untouched. |
+| `mctl_pa_outbox_total` | `outcome` | Untouched. |
+| `mctl_pa_callback_answers_total` | `outcome` | Untouched. |
+| `mctl_pa_webhook_*` | (see the webhook monitor section) | Untouched. |
+| `mctl_pa_run_settled_usd_total`, `mctl_pa_run_settled_usd`, `mctl_pa_run_usage_reports_total`, `mctl_pa_run_tokens_total` | (usage telemetry, #1446) | Owned by #1446 and untouched by tracing: tracing on or off changes none of them. |
+
+Worker series (the worker's own `/metrics`):
+
+| Series | Labels | Notes |
+|---|---|---|
+| `mctl_pa_worker_model_attempts_total`, `mctl_pa_worker_tokens_total`, `mctl_pa_worker_estimated_cost_usd_total`, `mctl_pa_worker_run_usage_total` | (usage telemetry, #1446) | Owned by #1446 and untouched by tracing. |
+| `mctl_pa_worker_stage_seconds` | `stage` = model_call, tool_call, reply_post; `result` = ok, error, timeout, cancelled, denied, approval_pending | New. `model_call` is the model call alone and differs from the server's `model` phase. A scrape gap loses samples: the per-run totals in the worker log are the durable record, and the histogram is a lower bound. |
+
+The shared `mctl_agent_*` series (the communication-agent and managed
+runtime) are not PA series and are untouched.
+
+Log lines (ids and durations only; no message text, principal, chat or
+prompt):
+
+- `pa run timing` (server, replied runs): `job_id`, `trace_id` (when the job
+  has a parsable context), turns, tool calls and the millisecond totals.
+- `pa run failed` (server, every counted failure): `reason`, `job_id`,
+  `trace_id`.
+- `pa run dropped` (server, a run cancelled because its conversation closed
+  or its principal stopped): `job_id`, `trace_id` when this replica claimed
+  it.
+- `pa worker: job finished` (worker): `job_id`, `attempt`, `outcome`,
+  `trace_id` (from the claim's `trace_parent`), and `model_ms`,
+  `model_calls`, `tool_ms`, `tool_calls` for the stages that happened.
+
+A stage that did not happen (no tool call, no delivery yet, an unknown
+creation time, a boundary held by another replica or lost on restart) leaves
+no sample and no field. It is never recorded as zero.
+
+To follow one run, find its `job_id` in the server log and read `trace_id`
+from the same run's lines; the worker log line of the same attempt carries
+the same `trace_id`.
+
+## Query one PA run
+
+This section follows one Personal Assistant run from a log line to its spans
+and its latency. Every id below is a synthetic placeholder.
+
+Tracing is off by default and this change does not enable it. Spans exist only
+when `PA_TRACING_ENABLED=true` and `OTEL_EXPORTER_OTLP_ENDPOINT` is set (and
+`OTEL_SDK_DISABLED` is not `true`). Without them, the logs and metrics above
+still carry `trace_id`, and nothing here opens a connection.
+
+1. Loki: find the run by its job id and read its trace id.
+
+   ```
+   {app="mctl-telegram"} | json | job_id="1234"
+   ```
+
+   The `pa run timing` or `pa run failed` line carries `trace_id`, for example
+   `0af7651916cd43dd8448eb211c80319c`. The worker line `pa worker: job
+   finished` for the same attempt carries the same `trace_id`.
+
+2. Tempo: open the trace by that id. One sampled run is one trace:
+
+   ```
+   pa.job (root, created to terminal)
+     pa.update         the webhook delivery that queued the run
+     pa.queue          created (or retry) to claim
+     pa.attempt        claim to reply, release or failure
+       pa.turn, pa.tool.dispatch (pa.mcp.call), pa.reply
+       pa.worker.model_call, pa.worker.tool_call, pa.worker.reply_post
+     pa.delivery       reply outbox row to its terminal send outcome
+   ```
+
+   Spans carry ids, closed result labels and attempt numbers only: no message
+   text, principal, chat, token, tool arguments or results, model name, token
+   counts or cost, and no error text. Model, token and cost data stay in the
+   usage series above.
+
+3. PromQL: latency by phase and by worker stage (p50, p95, p99).
+
+   ```
+   histogram_quantile(0.95, sum by (le, phase) (rate(mctl_pa_run_phase_seconds_bucket[5m])))
+   histogram_quantile(0.95, sum by (le, stage) (rate(mctl_pa_worker_stage_seconds_bucket[5m])))
+   ```
+
+   Use 0.5 and 0.99 for p50 and p99. Coverage of the phase series is
+   `sum by (completeness, reason) (rate(mctl_pa_run_observations_total[5m]))`.
+
+Sampling. The ratio `PA_TRACE_SAMPLE_RATIO` (default 1) is applied once, when
+the job is queued, and stored in the flag of the job's trace context. The
+worker's spans follow the flag of the claim's `trace_parent`. Changing the
+ratio affects only new jobs. A job with flag `00`, or queued before the column
+existed, records no span at all.
+
+Absent and partial observations. A stage that did not happen has no span and no
+sample. A `partial` observation (`timer_missing`, `unknown_created_at`) means
+the process that ended the run did not see the claim (a restart or another
+replica) or the creation time is unknown: its `pa.attempt` span has
+`mctl.pa.observation=partial` and starts at its end, and no duration is
+invented. `missing/no_trace_context` is a job with no stored context. The
+`pa.job` span is written once, by the process whose conditional terminal update
+affected the row.
+
+Drops. `rate(mctl_pa_trace_spans_dropped_total[5m])` is the exporter health. A
+slow, unreachable or refusing Collector makes the bounded in-memory queue drop
+spans, and every span is counted exactly once, as exported or as dropped.
+"Dropped" means not confirmed exported: a batch whose export timed out is
+counted although the Collector may have received it, so the counter is an
+upper bound on loss, never an undercount. Export has a 2 s timeout and no
+retry, and no claim, turn, tool, reply or delivery path waits on it: a
+Collector outage never changes a run, only its spans. The one read a span adds
+on a delivery path (the stored context behind `pa.delivery`) is bounded at
+250 ms and skipped on error. Shutdown flushes for at most 2 s; what is left
+then is counted as dropped and never sent.
+
+Destination. Spans go only to the in-cluster Collector:
+`OTEL_EXPORTER_OTLP_ENDPOINT` must be an `http`/`https` URL whose host is a
+`*.svc` or `*.svc.cluster.local` name or loopback, with no user info, query or
+fragment; anything else leaves tracing off and logs `pa tracing disabled:
+setup failed reason=endpoint`. `OTEL_EXPORTER_OTLP_HEADERS`,
+`OTEL_EXPORTER_OTLP_TRACES_HEADERS` and `HTTP(S)_PROXY` are not used by the
+PA exporter, and it follows no redirect (a 3xx answer counts the batch as
+dropped). The short form `otel-collector.monitoring:4318` is not accepted:
+use the full `*.svc.cluster.local` name, as the chart does. Each exported span carries only `service.name` (fixed per
+process: `mctl-telegram` or `agent-worker-pa`; `OTEL_SERVICE_NAME` does not
+change it), `service.namespace` when `OTEL_RESOURCE_ATTRIBUTES` sets a valid
+namespace name, and `mctl.pa.*` attributes; any other resource or span
+attribute is removed before export.
+
+Kill switch. Set `PA_TRACING_ENABLED=false` (or `otel.enabled: false` in
+gitops) and roll out. The provider becomes a no-op; correlation, the metrics and
+the logs stay on. No code change or migration is involved.
+
+Enablement preconditions. Tracing must not be enabled in any environment until
+the retention, RBAC, access isolation and deletion or expiry of the
+`job_id` -> `trace_id` -> Loki and Tempo path have been confirmed for the
+target tenant and recorded here. They are not recorded yet, so tracing stays
+off. Enabling it for the preview is a separate, separately approved gitops
+change.

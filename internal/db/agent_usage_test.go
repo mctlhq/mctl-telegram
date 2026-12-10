@@ -886,7 +886,7 @@ func TestAgentUsage_ReservedPartialIndex(t *testing.T) {
 	t.Run("postgres", func(t *testing.T) {
 		s := newFreshSchemaPostgresStore(t)
 		var def string
-		if err := s.DB.QueryRow(`SELECT indexdef FROM pg_indexes WHERE indexname = 'idx_agent_usage_reserved'`).Scan(&def); err != nil {
+		if err := s.DB.QueryRow(`SELECT indexdef FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'idx_agent_usage_reserved'`).Scan(&def); err != nil {
 			t.Fatalf("index missing: %v", err)
 		}
 		if !strings.Contains(def, "WHERE (status = 'reserved'") {

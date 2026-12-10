@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -154,11 +155,11 @@ const (
 // wording ever changed. PolicyReasons is the "; "-joined reason list, and
 // the caller compares whole elements of it rather than the joined string,
 // so appending a second reason to this denial does not break the match.
-const ReasonAutopilotPaused = "autopilot paused for this account"
+const ReasonAutopilotPaused = db.ReasonAutopilotPaused
 
 // ReasonInstallChanged is the reason an install-revision denial carries.
 // Exported so the executor and /mctl approve can recognise it.
-const ReasonInstallChanged = "the assistant install changed since this work began"
+const ReasonInstallChanged = db.ReasonInstallChanged
 
 // ReasonInstallRevisionMissing is the reason an Evaluate input without an
 // install revision carries.
@@ -193,6 +194,22 @@ func (r Result) DenyCode() DenyCode {
 func deny(code DenyCode, reasons ...string) Result {
 	return Result{Decision: Deny, Reasons: reasons, Code: code}
 }
+
+const (
+	reasonReplyTooLong = "reply exceeds max length once the disclosure is appended"
+	reasonReplyURL     = "reply contains a URL"
+)
+
+// RedraftableReasons returns the stored reasons of the denials that concern
+// only the shape of a draft, so the same job may propose a corrected one
+// (#1646). Every other denial is final for its job: it follows from the
+// account, the conversation or the sender, or (a never intent, a never field,
+// credential-like text) a second try would only be a way around the rule.
+func RedraftableReasons() []string { return []string{reasonReplyTooLong, reasonReplyURL} }
+
+// Redraftable reports whether a stored policy_reasons value is one of
+// RedraftableReasons.
+func Redraftable(stored string) bool { return slices.Contains(RedraftableReasons(), stored) }
 
 const riskyTLD = `com|net|org|io|ru|me|dev|co|ai|app|xyz|zip|link|click|top|info|biz|site|online|live|shop|store|cloud|tech|space|website|fun|icu|cc|tv|ly|sh|to|gg|fm|gl|be|us|uk|de|fr|es|it|nl|pl|cz|eu|in|id|ua|by|kz|tr|cn|jp|br|mx|ca|au|nz|jobs|agency|careers|career|work|works|team|company|group|consulting|solutions|network|community|recruiting|staffing|hr`
 
@@ -418,7 +435,7 @@ func phoneDigitsAndGroups(s string) (string, []string) {
 // Evaluate applies hard denials first, then accumulates approval requirements.
 func Evaluate(in Input) Result {
 	if in.GlobalKill {
-		return deny(DenyGlobalKill, "global kill switch engaged")
+		return deny(DenyGlobalKill, db.ReasonGlobalKill)
 	}
 	// A worker that accidentally pairs one user's AgentProfile with another
 	// user's Conversation must not authorize a reply under the wrong
@@ -480,7 +497,7 @@ func Evaluate(in Input) Result {
 		return deny(DenyConvStateUnknown, "unrecognized conversation state "+strconv.Quote(in.Conversation.State))
 	}
 	if isBlocked(in.Profile.BlockedSenders, in.Conversation.PeerTGID) {
-		return deny(DenySenderBlocked, "sender is blocked")
+		return deny(DenySenderBlocked, db.ReasonSenderBlocked)
 	}
 	if reason, out := AudienceExcluded(in.Profile, in.Conversation); out {
 		return deny(DenyAudienceExcluded, reason)
@@ -551,10 +568,10 @@ func Evaluate(in Input) Result {
 		replyLen += len([]rune(DisclosureSep)) + len([]rune(disclosure))
 	}
 	if replyLen > maxChars {
-		return deny(DenyReplyTooLong, "reply exceeds max length once the disclosure is appended")
+		return deny(DenyReplyTooLong, reasonReplyTooLong)
 	}
 	if containsURL(text) {
-		return deny(DenyReplyURL, "reply contains a URL")
+		return deny(DenyReplyURL, reasonReplyURL)
 	}
 	if containsCredentialLike(text) {
 		return deny(DenyReplyCredentials, "reply contains credentials-like content")
@@ -745,10 +762,12 @@ func ValidAudienceExcludes(csv string, installed bool) error {
 // send, so a peer that drops out of the audience mid-conversation gets no
 // further replies.
 //
-// A chat is existing when its conversation began before the assistant was
-// installed, or the peer is a contact; every other chat is new. Anything
-// the decision needs but cannot see excludes rather than admits: an
-// unknown contact status, no install time, or an unrecognised class.
+// A chat is existing when it began before the assistant was installed, or
+// the peer is a contact; every other chat is new. "Began" is judged by
+// Telegram's history as well as by the local row, which is only as old as
+// the first message the listener saw (#1647). Anything the decision needs
+// but cannot see excludes rather than admits: an unknown contact status, a
+// history never read, no install time, or an unrecognised class.
 func AudienceExcluded(p db.AgentProfile, c db.Conversation) (string, bool) {
 	ex := map[string]bool{}
 	for _, part := range strings.Split(p.AudienceExcludes, ",") {
@@ -771,28 +790,61 @@ func AudienceExcluded(p db.AgentProfile, c db.Conversation) (string, bool) {
 	if ex[AudienceContacts] || ex[AudienceNonContacts] {
 		switch {
 		case !known:
-			return "audience: contact status unknown", true
+			return db.AudienceReasonPrefix + "contact status unknown", true
 		case contact && ex[AudienceContacts]:
-			return "audience: contacts are excluded", true
+			return db.AudienceReasonPrefix + "contacts" + db.AudienceExcludedSuffix, true
 		case !contact && ex[AudienceNonContacts]:
-			return "audience: non-contacts are excluded", true
+			return db.AudienceReasonPrefix + "non-contacts" + db.AudienceExcludedSuffix, true
 		}
 	}
 	if ex[AudienceNewChats] || ex[AudienceExistingChats] {
 		if p.AssistantInstalledAt.IsZero() {
-			return "audience: no install time to judge new chats against", true
+			return db.AudienceReasonPrefix + "no install time to judge new chats against", true
 		}
-		existing := contact || (!c.CreatedAt.IsZero() && c.CreatedAt.Before(p.AssistantInstalledAt))
+		existing := contact || BeganBeforeInstall(p, c)
 		switch {
 		case existing && ex[AudienceExistingChats]:
-			return "audience: existing chats are excluded", true
+			return db.AudienceReasonPrefix + "existing chats" + db.AudienceExcludedSuffix, true
 		case !existing && !known:
 			// Only a contact makes a chat begun after the install existing;
 			// without the contact status the class cannot be told.
-			return "audience: contact status unknown", true
+			return db.AudienceReasonPrefix + "contact status unknown", true
+		case !existing && !HistoryClearBeforeInstall(p, c):
+			return db.AudienceReasonPrefix + "chat history unknown", true
 		case !existing && ex[AudienceNewChats]:
-			return "audience: new chats are excluded", true
+			return db.AudienceReasonPrefix + "new chats" + db.AudienceExcludedSuffix, true
 		}
 	}
 	return "", false
+}
+
+// BeganBeforeInstall reports evidence that the chat predates the assistant
+// install: the conversation row or a message in Telegram's history is older.
+// Telegram dates have second resolution, so the comparison does too.
+func BeganBeforeInstall(p db.AgentProfile, c db.Conversation) bool {
+	installed := p.AssistantInstalledAt.Truncate(time.Second)
+	older := func(t time.Time) bool { return !t.IsZero() && t.Before(installed) }
+	return older(c.CreatedAt) || older(c.PriorMessageAt)
+}
+
+// HistoryClearBeforeInstall reports that Telegram's history was read up to
+// the install and held no message.
+func HistoryClearBeforeInstall(p db.AgentProfile, c db.Conversation) bool {
+	return !c.HistoryClearBefore.IsZero() &&
+		!c.HistoryClearBefore.Truncate(time.Second).Before(p.AssistantInstalledAt.Truncate(time.Second))
+}
+
+// NeedsHistoryCheck reports that the audience setting depends on whether the
+// chat is new and neither the peer's contact status, the row nor an earlier
+// history read settles it.
+func NeedsHistoryCheck(p db.AgentProfile, c db.Conversation) bool {
+	if p.AssistantInstalledAt.IsZero() || c.PeerContact == db.PeerContactYes {
+		return false
+	}
+	asks := false
+	for _, part := range strings.Split(p.AudienceExcludes, ",") {
+		part = strings.TrimSpace(part)
+		asks = asks || part == AudienceNewChats || part == AudienceExistingChats
+	}
+	return asks && !BeganBeforeInstall(p, c) && !HistoryClearBeforeInstall(p, c)
 }

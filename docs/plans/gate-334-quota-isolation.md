@@ -15,8 +15,8 @@ closed (and the #889 Part B soak), as a separate owner decision.
 #334 was written for the Option C worker that shells out to `claude -p`. Its
 failure story is a shared Claude credential pool used by interactive sessions
 and `claude-review.yml`. The managed runtime (ADR 0008) does not use Claude at
-all: the pool worker `labs/agent-worker-managed-preview` calls GLM-5.1 on
-Nebius through the Cloudflare AI Gateway `mctl-telegram` with a dedicated key.
+all: the pool worker `labs/agent-worker-managed-preview` calls GLM-5.3-Flash
+(GLM-5.1 until 2026-11-05) on Nebius through the Cloudflare AI Gateway `mctl-telegram` with a dedicated key.
 The list below is a paraphrase of the seven acceptance criteria of #334, in some
 places stricter than the issue text. The issue text is the gate until the owner
 accepts a change (section 3). The invariants stay mandatory:
@@ -34,8 +34,9 @@ accepts a change (section 3). The invariants stay mandatory:
 
 What changes is the wording of the evidence. "The interactive or review pool is
 unavailable" cannot be produced on demand against a third-party pool, and for
-Nebius the relevant neighbours are other Nebius consumers (for example the
-support agent pilot, which also uses GLM-5.1 on Nebius with its own Vault key),
+Nebius the relevant neighbours are other Nebius consumers (the support agent
+pilot keeps a Nebius fallback with its own Vault key; it has run on Anthropic
+since 2026-11-05),
 not Claude Code.
 
 ## 2. Gap matrix
@@ -131,7 +132,10 @@ Recorded 2026-11-04. Production budget and production rollout are not approved.
 
 - D2. Open: is the Nebius key for the managed runtime in its own Nebius project,
   and if not, will one be created. Reading this needs the owner's console.
-- D3. Open: production budget numbers (day, month, global).
+- D3. Decided: production budget numbers are 5.00 USD per account per day,
+  30.00 USD per account per month and 25.00 USD global per day, as set in
+  mctl-gitops (`MANAGED_BUDGET_USD_*` of `labs/mctl-telegram`). The owner
+  confirmed the monthly figure of 30 on 2026-12-05, over an earlier 10.
 - D4. Granted: lowering a preview cap temporarily through GitOps for the alert
   test, restored before the #889 window. The four alerts also route to the operator
   Telegram channel, and firing and resolving must both be observed.

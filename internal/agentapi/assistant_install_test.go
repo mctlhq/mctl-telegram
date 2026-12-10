@@ -67,7 +67,11 @@ func TestAdminAgentProfileHandler_AcceptsHRAssistantInstall(t *testing.T) {
 		AssistantName:      "hr-recruiter",
 		Runtime:            "own",
 	}
+	if got.ListenerEnabledAt.IsZero() {
+		t.Fatal("listener switched on without a stamp")
+	}
 	got.UserID, got.CreatedAt, got.UpdatedAt = 0, want.CreatedAt, want.UpdatedAt
+	got.ListenerEnabledAt = want.ListenerEnabledAt
 	if *got != want {
 		t.Fatalf("stored profile\n got %+v\nwant %+v", *got, want)
 	}

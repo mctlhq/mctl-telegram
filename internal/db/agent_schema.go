@@ -2,7 +2,6 @@ package db
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"time"
 )
@@ -25,7 +24,7 @@ const legacyHRRecruiterDigest = "sha256:715ac8851f4c7a0600d74a1a8acfdaa1c58bec3d
 // tg_update_state / tg_channel_state persist gotd's updates.Manager pts/qts
 // watermark so a restarted listener can recover missed updates via
 // getDifference instead of silently dropping them.
-func migrateAgent(ctx context.Context, dbConn *sql.DB, pg bool) error {
+func migrateAgent(ctx context.Context, dbConn migrateDB, pg bool) error {
 	var stmts []string
 	if pg {
 		stmts = agentSchemaPG()
@@ -167,6 +166,23 @@ func migrateAgent(ctx context.Context, dbConn *sql.DB, pg bool) error {
 	if err := addColumnIfMissing(ctx, dbConn, pg, "agent_profiles", "assistant_installed_at", "TIMESTAMPTZ", "DATETIME"); err != nil {
 		return err
 	}
+	// agent_profiles.listener_enabled_at: when the listener was last switched
+	// on. Updates Telegram dates before it are a replay of an earlier period
+	// and never become jobs or commands (#1647). NULL for a profile that was
+	// already listening when the column appeared.
+	if err := addColumnIfMissing(ctx, dbConn, pg, "agent_profiles", "listener_enabled_at", "TIMESTAMPTZ", "DATETIME"); err != nil {
+		return err
+	}
+	// conversations.prior_message_at and history_clear_before (#1647): what
+	// Telegram's own history said about the chat. The first is the date of a
+	// message found before the assistant install, the second the moment
+	// before which the history was read and held nothing. Both NULL means
+	// never observed.
+	for _, col := range []string{"prior_message_at", "history_clear_before"} {
+		if err := addColumnIfMissing(ctx, dbConn, pg, "conversations", col, "TIMESTAMPTZ", "DATETIME"); err != nil {
+			return err
+		}
+	}
 	// Managed runtime (ADR 0008): which worker runs the account's jobs, and
 	// the consent the owner gave to the managed data flow.
 	if err := addColumnIfMissing(ctx, dbConn, pg, "agent_profiles", "runtime",
@@ -194,6 +210,11 @@ func migrateAgent(ctx context.Context, dbConn *sql.DB, pg bool) error {
 	// agent_jobs.runtime: the runtime the job was last claimed under
 	// (own|managed). NULL means never claimed since the column existed.
 	if err := addColumnIfMissing(ctx, dbConn, pg, "agent_jobs", "runtime", "TEXT", "TEXT"); err != nil {
+		return err
+	}
+	// conversations.unanswered_alert_at (#1646): when the owner was last told
+	// this chat got no reply.
+	if err := addColumnIfMissing(ctx, dbConn, pg, "conversations", "unanswered_alert_at", "TIMESTAMPTZ", "DATETIME"); err != nil {
 		return err
 	}
 	// conversations.peer_contact: whether the peer was in the owner's
@@ -369,7 +390,7 @@ func migrateAgent(ctx context.Context, dbConn *sql.DB, pg bool) error {
 	return nil
 }
 
-func retirePlaintextApprovalCodes(ctx context.Context, dbConn *sql.DB) error {
+func retirePlaintextApprovalCodes(ctx context.Context, dbConn migrateDB) error {
 	tx, err := dbConn.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin plaintext approval-code retirement: %w", err)
@@ -402,7 +423,7 @@ func retirePlaintextApprovalCodes(ctx context.Context, dbConn *sql.DB) error {
 // production executor, so they may be arbitrarily stale. The migration marker
 // and status update share one transaction: exactly one replica retires those
 // rows, while later restarts leave newly-approved work untouched.
-func retirePreExecutorApprovedActions(ctx context.Context, dbConn *sql.DB) error {
+func retirePreExecutorApprovedActions(ctx context.Context, dbConn migrateDB) error {
 	tx, err := dbConn.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin pre-executor action retirement: %w", err)
@@ -873,6 +894,37 @@ func agentSchemaSQLite() []string {
 			ON assistant_forks(user_id, digest)`,
 		`CREATE INDEX IF NOT EXISTS idx_assistant_forks_base
 			ON assistant_forks(base_digest)`,
+		// Fork eval runs (P4.3 S2, docs/assistants/adr-forks.md): one run
+		// scores one fork version against one suite. Rows hold ids, states
+		// and an opaque report; never model output text.
+		`CREATE TABLE IF NOT EXISTS assistant_fork_eval_runs (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			fork_digest TEXT NOT NULL,
+			base_digest TEXT NOT NULL,
+			suite_digest TEXT NOT NULL,
+			harness_version TEXT NOT NULL,
+			state TEXT NOT NULL,
+			created_at DATETIME NOT NULL,
+			finished_at DATETIME,
+			report_json BLOB
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_fork_eval_runs_digest
+			ON assistant_fork_eval_runs(user_id, fork_digest, created_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_fork_eval_runs_state
+			ON assistant_fork_eval_runs(state, created_at)`,
+		`CREATE TABLE IF NOT EXISTS assistant_fork_eval_tasks (
+			run_id INTEGER NOT NULL REFERENCES assistant_fork_eval_runs(id) ON DELETE CASCADE,
+			fixture_id TEXT NOT NULL,
+			seq INTEGER NOT NULL,
+			attempt INTEGER NOT NULL DEFAULT 0,
+			state TEXT NOT NULL,
+			deadline DATETIME,
+			result_json BLOB,
+			PRIMARY KEY (run_id, fixture_id)
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_fork_eval_tasks_claim
+			ON assistant_fork_eval_tasks(state, deadline)`,
 	}
 }
 
@@ -1248,5 +1300,36 @@ func agentSchemaPG() []string {
 			ON assistant_forks(user_id, digest)`,
 		`CREATE INDEX IF NOT EXISTS idx_assistant_forks_base
 			ON assistant_forks(base_digest)`,
+		// Fork eval runs (P4.3 S2, docs/assistants/adr-forks.md): one run
+		// scores one fork version against one suite. Rows hold ids, states
+		// and an opaque report; never model output text.
+		`CREATE TABLE IF NOT EXISTS assistant_fork_eval_runs (
+			id BIGSERIAL PRIMARY KEY,
+			user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			fork_digest TEXT NOT NULL,
+			base_digest TEXT NOT NULL,
+			suite_digest TEXT NOT NULL,
+			harness_version TEXT NOT NULL,
+			state TEXT NOT NULL,
+			created_at TIMESTAMPTZ NOT NULL,
+			finished_at TIMESTAMPTZ,
+			report_json BYTEA
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_fork_eval_runs_digest
+			ON assistant_fork_eval_runs(user_id, fork_digest, created_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_fork_eval_runs_state
+			ON assistant_fork_eval_runs(state, created_at)`,
+		`CREATE TABLE IF NOT EXISTS assistant_fork_eval_tasks (
+			run_id BIGINT NOT NULL REFERENCES assistant_fork_eval_runs(id) ON DELETE CASCADE,
+			fixture_id TEXT NOT NULL,
+			seq INTEGER NOT NULL,
+			attempt INTEGER NOT NULL DEFAULT 0,
+			state TEXT NOT NULL,
+			deadline TIMESTAMPTZ,
+			result_json BYTEA,
+			PRIMARY KEY (run_id, fixture_id)
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_fork_eval_tasks_claim
+			ON assistant_fork_eval_tasks(state, deadline)`,
 	}
 }

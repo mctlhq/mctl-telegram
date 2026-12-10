@@ -29,13 +29,16 @@ type MediaInfo struct {
 }
 
 type Message struct {
-	ID        int        `json:"id"`
-	Peer      string     `json:"peer"`
-	PeerTitle string     `json:"peer_title,omitempty"`
-	From      string     `json:"from,omitempty"`
-	Text      string     `json:"text"`
-	Date      time.Time  `json:"date"`
-	MediaInfo *MediaInfo `json:"media_info,omitempty"`
+	ID               int        `json:"id"`
+	ReplyToMessageID int        `json:"reply_to_message_id,omitempty"`
+	Peer             string     `json:"peer"`
+	PeerTitle        string     `json:"peer_title,omitempty"`
+	From             string     `json:"from,omitempty"`
+	Text             string     `json:"text"`
+	Date             time.Time  `json:"date"`
+	MediaInfo        *MediaInfo `json:"media_info,omitempty"`
+	// Links are the text-URL entities of the message (see DecodeLinks).
+	Links []Link `json:"links,omitempty"`
 	// MediaData holds the raw bytes of the message's media as a
 	// standard-base64 string. It is non-nil only when the caller requested
 	// inline bulk media fetch (get_messages/get_unread_messages
@@ -512,13 +515,15 @@ func decodeMessagesRaw(r tg.MessagesMessagesClass, hint *Dialog, users map[int64
 			continue
 		}
 		out = append(out, Message{
-			ID:        msg.ID,
-			Peer:      hint.ID,
-			PeerTitle: hint.Title,
-			From:      resolveSender(msg.FromID, users, chats),
-			Text:      msg.Message,
-			Date:      time.Unix(int64(msg.Date), 0).UTC(),
-			MediaInfo: DecodeMediaInfo(msg.Media),
+			ID:               msg.ID,
+			ReplyToMessageID: replyToMessageID(msg),
+			Peer:             hint.ID,
+			PeerTitle:        hint.Title,
+			From:             resolveSender(msg.FromID, users, chats),
+			Text:             msg.Message,
+			Date:             time.Unix(int64(msg.Date), 0).UTC(),
+			MediaInfo:        DecodeMediaInfo(msg.Media),
+			Links:            messageLinks(msg),
 		})
 		rawOut = append(rawOut, msg)
 		if len(out) >= max {
@@ -621,8 +626,13 @@ func GetMessages(ctx context.Context, c *telegram.Client, peerSpec string, limit
 // without a second Telegram API round-trip. GetMessages is a thin wrapper
 // that discards the raw slice.
 func GetMessagesRaw(ctx context.Context, c *telegram.Client, peerSpec string, limit int, beforeID int, cache *PeerCache, userID int64, bc BroadcastContent) ([]Message, []*tg.Message, int, *Sponsored, error) {
+	// getMessagesWith scans the dialog list before it resolves, so the
+	// resolution here does not read it again.
 	resolve := func(ctx context.Context) (tg.InputPeerClass, error) {
-		return ResolvePeerCached(ctx, c, peerSpec, cache, userID)
+		direct := func(ctx context.Context) (tg.InputPeerClass, error) {
+			return ResolvePeer(ctx, c, peerSpec)
+		}
+		return resolvePeerCachedWith(ctx, nil, direct, peerSpec, cache, userID)
 	}
 	var reResolve func(context.Context) (tg.InputPeerClass, error)
 	if cache != nil {

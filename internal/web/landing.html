@@ -91,7 +91,10 @@
     background: color-mix(in srgb, var(--surface-fg) 4%, transparent);
     font-size: 13px; color: var(--surface-fg-muted);
   }
-  .hero-chips + .stats-strip { margin-top: 56px; }
+  .hero-chips a { color: inherit; text-decoration: underline; }
+  .support-note { margin: 14px 0 0; text-align: center; font-size: 14px; color: var(--surface-fg-muted); }
+  .support-note a { color: inherit; text-decoration: underline; }
+  .hero-chips + .stats-strip, .support-note + .stats-strip { margin-top: 56px; }
   /* Telegram API terms 2.2: the Telegram-API fact stays in the first screen. */
   .hero-legal {
     margin: 20px auto 0; max-width: 70ch;
@@ -199,13 +202,6 @@
   .tabpanel pre .c { color: var(--surface-fg-subtle); }
   .tabpanel .foot { margin: 6px 0 0; font-size: 13px; color: var(--surface-fg-subtle); text-align: center; }
   .tabpanel .after { margin: 0; text-align: center; color: var(--surface-fg-muted); }
-  .tag-untested {
-    align-self: center; padding: 2px 8px;
-    font-family: var(--font-mono); font-size: 10.5px; font-weight: 600;
-    letter-spacing: .08em; text-transform: uppercase;
-    border-radius: var(--mctl-radius-md);
-    background: var(--status-warn-soft); color: var(--status-warn-text);
-  }
 
   /* Your data: three cells divided by 1px gaps over the line colour. */
   .data-grid {
@@ -232,6 +228,19 @@
   .bridge .title { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 18px; font-weight: 600; color: var(--surface-fg); }
   .bridge .sub { font-size: 14px; color: var(--surface-fg-muted); }
   .bridge .btn-secondary { white-space: nowrap; }
+  .hosted {
+    max-width: 960px; margin: 0 auto; padding: 24px 28px;
+    display: flex; align-items: center; gap: 24px;
+    background: var(--surface-elevated);
+    border: 1px solid var(--surface-line);
+    border-radius: var(--mctl-radius-lg);
+  }
+  .hosted-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+  .hosted .title { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 18px; font-weight: 600; color: var(--surface-fg); }
+  .hosted .sub { font-size: 14px; color: var(--surface-fg-muted); }
+  .hosted-list { margin: 4px 0 0; padding-left: 18px; font-size: 14px; color: var(--surface-fg); display: flex; flex-direction: column; gap: 4px; }
+  .hosted .disclosure { font-size: 12px; color: var(--surface-fg-muted); }
+  .hosted .cta-btn { white-space: nowrap; text-decoration: none; }
   .beta {
     padding: 2px 8px;
     font-family: var(--font-mono); font-size: 10.5px; font-weight: 600;
@@ -273,7 +282,7 @@
     .flow-link { width: auto; flex-direction: row; gap: 10px; padding: 8px 0; }
     .flow-link::after { width: 1px; height: 22px; }
     .mctl-site-hero__actions { flex-direction: column; align-items: stretch; }
-    .bridge { flex-direction: column; align-items: flex-start; }
+    .bridge, .hosted { flex-direction: column; align-items: flex-start; }
   }
 </style>
 </head>
@@ -302,11 +311,13 @@
       <a class="btn-secondary" href="https://claude.ai/new#customize/connectors/yours" target="_blank" rel="noopener">Open Claude connectors &#8599;</a>
     </div>
     <div class="hero-chips">
-      <span>Claude web · desktop · mobile · Code</span>
+      <span>Claude web · desktop · mobile</span>
       <span>ChatGPT by URL</span>
+      <span>Other MCP clients: <a href="/docs#client-status">see status</a></span>
       <span>Read-only by default</span>
       <span>Open source</span>
     </div>
+    <p class="support-note">Your client does not work? Write to <a href="mailto:support@mctl.ai">support@mctl.ai</a></p>
     {{if .Stats}}
     <div class="stats-strip" id="stats" aria-label="Usage so far">
       <div class="stat"><span class="stat__value" data-stat="tool_calls_total">{{fmtCount .Stats.ToolCallsTotal}}</span><span class="stat__label">tool calls, last 90 days</span></div>
@@ -381,13 +392,12 @@
 
       <div class="tabpanel" id="panel-other" role="tabpanel" aria-labelledby="tab-other">
         <h3>Other clients</h3>
-        <span class="tag-untested">not yet tested</span>
         <pre><code><span class="c">// Cursor · ~/.cursor/mcp.json</span>
 { "mcpServers": { "mctl": { "url": "{{.MCPURL}}" } } }
 
 <span class="c">// VS Code · .vscode/mcp.json</span>
 { "servers": { "mctl": { "type": "http", "url": "{{.MCPURL}}" } } }</code></pre>
-        <p class="foot">Cursor sign-in may fail today: <code>cursor://</code> redirects are refused. Details in <a href="/docs#setup">/docs</a>.</p>
+        <p class="foot">Cursor Desktop sign-in and a read-only tool call were verified. VS Code is not yet tested. See the <a href="/docs#client-status">client status table</a>.</p>
       </div>
     </div>
   </section>
@@ -430,6 +440,26 @@
     </div>
   </section>
 
+  {{if .PartnerURL}}
+  <!-- ============ Hosted agent (partner link) ============ -->
+  <section id="hosted-agent" class="mctl-site-container mctl-site-section">
+    <div class="hosted">
+      <div class="hosted-body">
+        <span class="title">Run it in an always-on agent <span class="beta">Partner</span></span>
+        <span class="sub">Hermes Agent on <a href="https://agentspodium.com/" target="_blank" rel="noopener">AgentsPodium</a> runs around the clock in its own hosted pod and connects to MCTL through the same OAuth sign-in. We checked this setup end to end, read-only.</span>
+        <ul class="hosted-list">
+          <li>An agent that keeps working when your laptop is closed.</li>
+          <li>Sign-in uses a client identity document on agentspodium.com: no secret to paste.</li>
+          <li>Start read-only by limiting the agent to <code>telegram:dialogs:read telegram:messages:read</code>.</li>
+          <li>Signing in needs no model key; tool calls from chat need your own.</li>
+        </ul>
+        <span class="disclosure">Partner link: AgentsPodium pays MCTL a share of what a pod costs. The link carries only a referral code and campaign tags, nothing about your Telegram account.</span>
+      </div>
+      <a class="cta-btn" href="{{.PartnerURL}}" target="_blank" rel="sponsored noopener" data-umami-event="agentspodium-partner-click" data-umami-event-placement="landing">Try Hermes on AgentsPodium &#8594;</a>
+    </div>
+  </section>
+  {{end}}
+
   <!-- ============ FAQ ============ -->
   <section id="faq" class="mctl-site-container mctl-site-section">
     <h2 class="mctl-site-section__title">Questions</h2>
@@ -452,7 +482,7 @@
       </details>
       <details>
         <summary>Which assistants does it work with?</summary>
-        <p class="answer">Claude on web, desktop, mobile and Claude Code; ChatGPT by URL. Other MCP clients (Cursor, VS Code, Windsurf) may work but are not yet tested.</p>
+        <p class="answer">Claude on web, desktop and mobile, ChatGPT by URL, Claude Code, Cursor Desktop, Grok and Town work (see the <a href="/docs#client-status">client status table</a>). Gemini, VS Code, Notion, Rayrun, Hermes Agent and other MCP clients are not yet tested, and some are not admitted yet. Your client does not work? Write to <a href="mailto:support@mctl.ai">support@mctl.ai</a>.</p>
       </details>
       <details>
         <summary>Is it open source?</summary>
@@ -472,101 +502,6 @@
 {{template "ui_footer" .}}
 
 {{template "ui_script" .}}
-<script>
-  // Copy MCP URL button.
-  var copyBtn = document.getElementById('copy-mcp-url');
-  if (copyBtn) {
-    copyBtn.addEventListener('click', function () {
-      var url = copyBtn.dataset.url;
-      var label = copyBtn.textContent;
-      if (navigator.clipboard) {
-        navigator.clipboard.writeText(url).then(function () {
-          copyBtn.textContent = 'Copied!';
-          setTimeout(function () { copyBtn.textContent = label; }, 2000);
-        }).catch(function () {
-          copyBtn.textContent = url;
-          setTimeout(function () { copyBtn.textContent = label; }, 4000);
-        });
-      } else {
-        copyBtn.textContent = url;
-        setTimeout(function () { copyBtn.textContent = label; }, 4000);
-      }
-    });
-  }
-
-  // Usage strip refresh: once a minute while the tab is visible, re-read
-  // /api/stats (same origin, allowed by connect-src 'self') and rewrite the
-  // four values in place. Any failure leaves the server-rendered numbers as
-  // they are. Grouping matches ui.FormatCount ("57,339").
-  var strip = document.getElementById('stats');
-  if (strip && window.fetch) {
-    var fmt = function (n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); };
-    var refresh = function () {
-      if (document.visibilityState === 'hidden') return;
-      fetch('/api/stats', { cache: 'no-store', credentials: 'omit' }).then(function (r) {
-        if (!r.ok) return null;
-        return r.json();
-      }).then(function (s) {
-        if (!s) return;
-        var els = strip.querySelectorAll('[data-stat]');
-        for (var i = 0; i < els.length; i++) {
-          var v = s[els[i].getAttribute('data-stat')];
-          if (typeof v === 'number') els[i].textContent = fmt(v);
-        }
-        var t = document.getElementById('stats-updated');
-        if (t && s.updated_at) {
-          var d = new Date(s.updated_at);
-          if (!isNaN(d)) {
-            t.setAttribute('datetime', d.toISOString());
-            t.textContent = ('0' + d.getUTCHours()).slice(-2) + ':' + ('0' + d.getUTCMinutes()).slice(-2) + ' UTC';
-          }
-        }
-      }).catch(function () {});
-    };
-    setInterval(refresh, 60000);
-    document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'visible') refresh();
-    });
-  }
-
-  // Connect tabs. Without this script every panel is visible under its own
-  // heading. With it the headings become a tablist: click, arrow keys, and the
-  // old anchors (#claude, #connect, #chatgpt) pick the tab.
-  (function () {
-    var root = document.getElementById('connect-tabs');
-    if (!root) return;
-    var list = root.querySelector('[role="tablist"]');
-    var tabs = Array.prototype.slice.call(root.querySelectorAll('[role="tab"]'));
-    if (!list || !tabs.length) return;
-    var ids = { claude: 'panel-claude', code: 'panel-code', chatgpt: 'chatgpt', other: 'panel-other' };
-    var hashes = { claude: 'claude', connect: 'other', chatgpt: 'chatgpt', code: 'code', other: 'other' };
-    var show = function (name, focus) {
-      tabs.forEach(function (t) {
-        var on = t.getAttribute('data-tab') === name;
-        t.setAttribute('aria-selected', on ? 'true' : 'false');
-        t.tabIndex = on ? 0 : -1;
-        if (on && focus) t.focus();
-        document.getElementById(ids[t.getAttribute('data-tab')]).hidden = !on;
-      });
-    };
-    root.classList.add('js-tabs');
-    list.hidden = false;
-    tabs.forEach(function (t, i) {
-      t.addEventListener('click', function () { show(t.getAttribute('data-tab')); });
-      t.addEventListener('keydown', function (e) {
-        var d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-        if (!d) return;
-        e.preventDefault();
-        show(tabs[(i + d + tabs.length) % tabs.length].getAttribute('data-tab'), true);
-      });
-    });
-    var fromHash = function () {
-      var name = hashes[(location.hash || '').replace('#', '')];
-      return name || null;
-    };
-    window.addEventListener('hashchange', function () { var n = fromHash(); if (n) show(n); });
-    show(fromHash() || 'claude');
-  })();
-</script>
+<script defer src="{{asset "landing.js"}}"></script>
 </body>
 </html>

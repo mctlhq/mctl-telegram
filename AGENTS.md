@@ -7,10 +7,12 @@ This file is a helper for Codex and other AI coding agents. Canonical contributo
 ## Stack
 - Go 1.26, `net/http` + `chi` router, `gotd/td` MTProto client, `mark3labs/mcp-go`
 - Structured logging with `slog` (JSON handler + redaction handler)
-- Multi-stage Docker (`golang:1.26.10-alpine` → `alpine:3.20`), non-root user 1000
+- Multi-stage Docker (`golang:1.26.11-alpine` → `alpine:3.20`), non-root user 1000
 - SQLite (local dev) or Postgres (production)
 
 ## Key paths
+- [Telegram Workspace plan](docs/plans/telegram-workspace.md) — active MCP Apps
+  audit, isolation and operator validation under #650.
 - `docs/plans/local-bridge-review.md` — active Local Bridge 0.62.1 review,
   manual verification procedure and result log.
 - `cmd/server/main.go` — HTTP + MCP entrypoint
@@ -43,6 +45,7 @@ This file is a helper for Codex and other AI coding agents. Canonical contributo
 - Do not commit Telegram session data, OAuth tokens, API credentials (`TG_API_ID`/`TG_API_HASH`), or local SQLite databases.
 - Do not add logging of message bodies, phone numbers, Telegram session strings, or JWT secrets — the `internal/audit/redact.go` slog handler enforces this; new sensitive field names must be added there.
 - Treat all Telegram data as private user data.
+- Metric labels are an egress path into shared, long-retained storage (VictoriaMetrics): never put a Telegram id, handle or phone number in one. A new label name must be a bounded enum and is added to `boundedLabelNames` in `internal/metrics/metrics_test.go`; identifier labels (`user_id` is the internal `users.id`) are pinned per metric there.
 - Test fixtures must use synthetic Telegram identifiers — never a real account's
   numeric id, first name or @handle, including your own. This repository is public,
   and a fixture is committed forever. Reuse one of the personas already in the
