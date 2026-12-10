@@ -1,0 +1,25 @@
+name: test-macos
+
+# The macOS half of the cross-platform tests (see test-cross-platform in
+# build.yml for what they cover). It runs after the merge and on demand, not on
+# pull requests: hosted macOS runners are often not assigned. A failure here is
+# a real finding about main and needs a fix.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-cross-platform:
+    name: test-cross-platform (macos-latest)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.11"
+      - run: go build ./...
+      - run: go test ./...
