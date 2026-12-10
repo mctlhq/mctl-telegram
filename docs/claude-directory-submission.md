@@ -54,7 +54,14 @@ account decides what the listing shows.
   delivery. A new account defaults to read-only sending (commit 953447db), and
   that is fine for the sync.
 - Connect without a tool profile. `draft_reply` and `send_reply` exist only
-  in the `core-reply` profile, so the default listing shows 44 tools.
+  in the `core-reply` profile.
+- Production runs the MCP Apps surface in workspace-only mode
+  (`AppsWorkspaceOnly`, `legacyAppsEnabled()` in `internal/mcp/server.go`), so
+  the six legacy App tools (`prepare_send_message`, `prepare_dashboard_action`
+  and the four `*_dashboard_template` tools) are not registered there. The
+  listing therefore shows **38 tools**. Verified on 2026-12-11 with the
+  connector signed in as the non-admin demo identity: 38 tools, no operator
+  tools, `get_my_send_status` reports the send scope with `send_enabled=false`.
 
 ## 1. Connection
 
@@ -63,8 +70,11 @@ account decides what the listing shows.
 
 ## 2. Tools
 
-63 tools are registered; 46 are user tools and 17 are operator tools hidden
-from non-admins. Every tool has a `title` and explicit `readOnlyHint`,
+63 tools exist in the code; 46 are user tools and 17 are operator tools hidden
+from non-admins. Production lists 38 of the user tools (see
+[Which account to connect](#which-account-to-connect-for-the-tool-sync)); the
+tables below cover every user tool and mark the ones production does not
+register. Every tool has a `title` and explicit `readOnlyHint`,
 `destructiveHint`, `idempotentHint` and `openWorldHint`, enforced by
 `internal/mcp/annotations_test.go` and `internal/mcp/toolclasses_test.go`.
 The longest name is 31 characters. The generated source of truth is
@@ -75,7 +85,7 @@ The longest name is 31 characters. The generated source of truth is
 | Tool | Title |
 |---|---|
 | `draft_reply` | Draft Telegram Reply (core-reply profile only) |
-| `get_dashboard_template` | Get a dashboard template |
+| `get_dashboard_template` | Get a dashboard template (not on production) |
 | `get_media` | Download media from a Telegram message |
 | `get_message_context` | Get Message Context |
 | `get_message_reactions` | Get Message Reaction Counts |
@@ -86,7 +96,7 @@ The longest name is 31 characters. The generated source of truth is
 | `get_my_send_status` | Check whether your account can send |
 | `get_unread_messages` | Get Unread Messages |
 | `list_assistants` | List assistants you can install |
-| `list_dashboard_templates` | List dashboard templates |
+| `list_dashboard_templates` | List dashboard templates (not on production) |
 | `list_dialogs` | List Telegram Dialogs |
 | `list_folders` | List Telegram Chat Folders |
 | `list_pinned_messages` | List Pinned Messages |
@@ -100,17 +110,17 @@ The longest name is 31 characters. The generated source of truth is
 | Tool | Title |
 |---|---|
 | `fork_assistant` | Fork a catalog assistant privately |
-| `prepare_dashboard_action` | Prepare a dashboard action |
+| `prepare_dashboard_action` | Prepare a dashboard action (not on production) |
 | `prepare_pin_message` | Prepare a pin/unpin |
-| `prepare_send_message` | Prepare a message to send |
-| `save_dashboard_template` | Save a dashboard template |
+| `prepare_send_message` | Prepare a message to send (not on production) |
+| `save_dashboard_template` | Save a dashboard template (not on production) |
 | `update_fork` | Change your private assistant fork |
 
 **Destructive (20)**
 
 | Tool | Title |
 |---|---|
-| `delete_dashboard_template` | Delete a dashboard template |
+| `delete_dashboard_template` | Delete a dashboard template (not on production) |
 | `delete_fork` | Delete your private assistant fork |
 | `delete_messages` | Delete Telegram Messages |
 | `delete_telegram_account` | Delete Telegram account (hard delete) |
@@ -137,15 +147,16 @@ The longest name is 31 characters. The generated source of truth is
 - The six "write, not destructive" tools change this server's own state
   (a confirmation record, a template, a private fork) and never touch the
   Telegram account. They are classified `tierWrite` on purpose in
-  `internal/mcp/toolclasses.go`. Keep the classification and be ready to
+  `internal/mcp/toolclasses.go`. Only `fork_assistant` and `update_fork` are
+  in the production listing. Keep the classification and be ready to
   explain it, or mark them destructive before submitting.
 - `draft_reply` is read-only but issues a confirmation id that `send_reply`
   consumes. It is outside the default listing (core-reply profile only).
 
-**MCP App UI.** 18 tools carry a `ui://mctl-telegram/...` resource
-(`telegram_dashboard`, `list_dialogs`, `get_messages`, `get_unread_messages`,
-`search_messages`, the dashboard template tools and others). Prepare carousel
-screenshots of the dashboard before submitting.
+**MCP App UI.** In the code, 18 tools carry a `ui://mctl-telegram/...`
+resource. In production's workspace-only mode Claude shows one interactive
+tool, `telegram_dashboard` (the Telegram Workspace app). Prepare carousel
+screenshots of that app before submitting.
 
 **Operator tools (hidden, not in the listing).** `list_telegram_identities`,
 `get_user_audit_log`, `get_acquisition_report`, `get_connect_audience_report`,
@@ -284,7 +295,8 @@ Proposed answer text:
 1. The owner decides whether to submit with the third-party API answer in
    step 7. Nothing else in the criteria blocks a Community listing.
 2. Prepare MCP App carousel screenshots.
-3. Decide on the `destructiveHint` question for the six server-state writes.
+3. Decide on the `destructiveHint` question for `fork_assistant` and
+   `update_fork`, the server-state writes in the production listing.
 4. Close or update issue mctlhq/mctl-telegram#852; the disclosure it asks for
    is live on `/privacy` and `/terms`.
 5. Check whether the reviewer login is armed on production, only if a
