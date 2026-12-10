@@ -80,6 +80,12 @@ Not changed: the one-shot migration `retire_pre_executor_approved_v1`, which
 retires pre-executor rows once per database. Its rows stay `NULL`, like every
 other legacy row.
 
+Also not changed: three audit-only refusals outside the policy, job-binding and
+tool-gate paths still write a best-effort `denied` audit row with `NULL`: the
+managed-runtime pool credential on a route that names an existing job
+(`requireNotPool`), an account token reporting the cost of a managed job, and
+an agent credential trying to resume autopilot.
+
 ## Audit hash chain
 
 Field 10 of the canonical hash input is appended **only when `deny_code` is not

@@ -24,9 +24,10 @@ func jobBound(id *auth.Identity) bool { return id != nil && id.JobID != 0 }
 
 // denyBinding writes the 403 and audits the refusal as "denied".
 //
-// The audit write is checked and typed job_binding_mismatch (#1271); reason is
-// no longer stored, the code carries the refusal.
+// The audit write is checked and typed job_binding_mismatch (#1271): the code
+// is the durable record, and reason goes to the log only.
 func (s *Server) denyBinding(w http.ResponseWriter, r *http.Request, id *auth.Identity, tool, reason string) {
+	slog.Warn("agentapi binding refused", "tool", tool, "deny_code", string(policy.DenyJobBindingMismatch), "detail", reason)
 	if err := s.auditDenied(r.Context(), id.UserID, tool, auditErrBinding(policy.DenyJobBindingMismatch), policy.DenyJobBindingMismatch); err != nil {
 		writeBindingAuditFailure(w, tool, err)
 		return
@@ -35,16 +36,17 @@ func (s *Server) denyBinding(w http.ResponseWriter, r *http.Request, id *auth.Id
 }
 
 // denyBindingCode is denyBinding with a stable typed code (#1267): the audit
-// row's error column reads "conversation binding: <code>: <detail>" (detail
-// holds only numeric ids from the credential and request, never message text)
-// and the denial is counted under that policy.DenyCode. The audit write is
-// checked: when it fails the request is still refused (fail closed) but with a
-// sanitized 500, not the 403 that would imply a recorded denial.
+// row's error column reads "conversation binding: <code>: denied", detail goes
+// to the log only (it holds numeric ids from the credential and request, never
+// message text) and the denial is counted under that policy.DenyCode. The audit
+// write is checked: when it fails the request is still refused (fail closed)
+// but with a sanitized 500, not the 403 that would imply a recorded denial.
 func (s *Server) denyBindingCode(w http.ResponseWriter, r *http.Request, id *auth.Identity, tool string, code policy.DenyCode, detail string) {
 	s.m.CountPolicyDenial(string(code), metrics.PolicySurfaceToolGate)
 	// Ids stay out of the audit text (#1271); the typed code is the durable
-	// record and the numeric-only detail goes to the log.
-	slog.Warn("agentapi binding refused", "tool", tool, "code", string(code), "detail", detail)
+	// record and the numeric-only detail goes to the log. The attribute is
+	// deny_code because the redacting log handler masks a key named "code".
+	slog.Warn("agentapi binding refused", "tool", tool, "deny_code", string(code), "detail", detail)
 	if err := s.auditDenied(r.Context(), id.UserID, tool, auditErrBinding(code), code); err != nil {
 		writeBindingAuditFailure(w, tool, err)
 		return
