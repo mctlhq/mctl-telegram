@@ -70,7 +70,7 @@ func (s *Server) handleRecruiterProfile(w http.ResponseWriter, r *http.Request) 
 		// conversation's peer.
 		conv, err := s.Store.GetConversation(r.Context(), id.UserID, id.ConversationID)
 		if err != nil || conv.PeerTGID != peerTGID {
-			s.denyBinding(w, r, id, "get_recruiter_profile", fmt.Sprintf("peer %d is not the peer of conv=%d", peerTGID, id.ConversationID))
+			s.denyBinding(w, r, id, "get_recruiter_profile", fmt.Sprintf("requested peer is not the peer of conv=%d", id.ConversationID))
 			return
 		}
 		engaged = conv.OwnerEngaged(time.Now())
