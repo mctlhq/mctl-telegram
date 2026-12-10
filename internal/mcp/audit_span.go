@@ -20,21 +20,22 @@ import (
 // arguments, peer values, handles, message text or authorization values are
 // accepted here, or anywhere else this helper is called from.
 func auditSpanAttributes(ec edgectx.Context, tool, status string, userID int64) []attribute.KeyValue {
-	attrs := make([]attribute.KeyValue, 0, 8)
+	attrs := make([]attribute.KeyValue, 0, 7)
 	if ec.RequestID != "" {
 		attrs = append(attrs, attribute.String("mctl.edge.request_id", ec.RequestID))
 	}
 	if ec.Route != "" {
 		attrs = append(attrs, attribute.String("mctl.edge.route", ec.Route))
 	}
+	// The mcp.* namespace belongs to the upstream OpenTelemetry MCP
+	// semantic conventions, so these keys use its spellings
+	// (mctl-telegram#658). Mcp-Name has no upstream attribute and is not
+	// emitted: for a tool call it equals mctl.tool.name, set below.
 	if ec.MCPMethod != "" {
-		attrs = append(attrs, attribute.String("mcp.method", ec.MCPMethod))
-	}
-	if ec.MCPName != "" {
-		attrs = append(attrs, attribute.String("mcp.name", ec.MCPName))
+		attrs = append(attrs, attribute.String("mcp.method.name", ec.MCPMethod))
 	}
 	if ec.ProtocolVersion != "" {
-		attrs = append(attrs, attribute.String("mcp.protocol_version", ec.ProtocolVersion))
+		attrs = append(attrs, attribute.String("mcp.protocol.version", ec.ProtocolVersion))
 	}
 	attrs = append(attrs,
 		attribute.String("mctl.tool.name", tool),

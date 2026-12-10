@@ -47,16 +47,16 @@ func attrMap(attrs []attribute.KeyValue) map[string]attribute.Value {
 }
 
 // T1: every existing edgectx.Context correlation field populated must
-// produce the eight canonical keys with the expected values.
+// produce the seven canonical keys with the expected values. Mcp-Name has no
+// upstream attribute and duplicates mctl.tool.name, so it is not one of them.
 func TestAuditSpanAttributes_MapsAllCanonicalFields(t *testing.T) {
 	got := attrMap(auditSpanAttributes(fullEdgeContext(), "get_my_identity", "ok", 7))
 
 	want := map[string]string{
 		"mctl.edge.request_id": "a39ad476896f4649-IAD",
 		"mctl.edge.route":      edgectx.RoutePortal,
-		"mcp.method":           "tools/call",
-		"mcp.name":             "get_my_identity",
-		"mcp.protocol_version": "2026-07-28",
+		"mcp.method.name":      "tools/call",
+		"mcp.protocol.version": "2026-07-28",
 		"mctl.tool.name":       "get_my_identity",
 		"mctl.tool.status":     "ok",
 	}
@@ -73,8 +73,8 @@ func TestAuditSpanAttributes_MapsAllCanonicalFields(t *testing.T) {
 	if v, ok := got["mctl.user.id"]; !ok || v.AsInt64() != 7 {
 		t.Errorf("mctl.user.id = %v, want 7", got["mctl.user.id"])
 	}
-	if len(got) != 8 {
-		t.Errorf("got %d attributes, want exactly 8: %v", len(got), got)
+	if len(got) != 7 {
+		t.Errorf("got %d attributes, want exactly 7: %v", len(got), got)
 	}
 }
 
@@ -87,9 +87,8 @@ func TestAuditSpanAttributes_OmitsEmptyOptionalFields(t *testing.T) {
 	for _, k := range []string{
 		"mctl.edge.request_id",
 		"mctl.edge.route",
-		"mcp.method",
-		"mcp.name",
-		"mcp.protocol_version",
+		"mcp.method.name",
+		"mcp.protocol.version",
 	} {
 		if _, ok := got[k]; ok {
 			t.Errorf("attribute %s must be omitted when the edge value is empty, got %v", k, got[k])
@@ -106,6 +105,26 @@ func TestAuditSpanAttributes_OmitsEmptyOptionalFields(t *testing.T) {
 	}
 	if len(got) != 3 {
 		t.Errorf("got %d attributes, want exactly 3: %v", len(got), got)
+	}
+}
+
+// The mcp.* namespace is upstream's (OpenTelemetry MCP semantic conventions,
+// mctl-telegram#658). The pre-#658 spellings looked standard and were not, and
+// mcp.name extended a namespace MCTL does not own; none of them may come back.
+func TestAuditSpanAttributes_UsesUpstreamMCPNamesOnly(t *testing.T) {
+	got := attrMap(auditSpanAttributes(fullEdgeContext(), "get_my_identity", "ok", 7))
+
+	for _, k := range []string{"mcp.method", "mcp.name", "mcp.protocol_version"} {
+		if _, ok := got[k]; ok {
+			t.Errorf("non-conforming attribute %s is emitted; use the upstream name", k)
+		}
+	}
+	for k := range got {
+		switch {
+		case k == "mcp.method.name", k == "mcp.protocol.version":
+		case len(k) >= 4 && k[:4] == "mcp.":
+			t.Errorf("attribute %s is in the upstream mcp.* namespace but is not an upstream MCP attribute", k)
+		}
 	}
 }
 
