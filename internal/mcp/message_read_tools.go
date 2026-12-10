@@ -21,7 +21,7 @@ func (s *Server) toolGetMessageReactions() (mcplib.Tool, mcpserver.ToolHandlerFu
 		mcplib.WithDestructiveHintAnnotation(false),
 		mcplib.WithOpenWorldHintAnnotation(true),
 		outputSchema[telegram.MessageReactionCounts](),
-		mcplib.WithDescription("Read aggregate reaction counts for one message in the named peer. reported=true with an empty counts array means nobody reacted. reported=false means Telegram sent no reaction data: either nobody has reacted or reactions are not offered here, and the two cannot be told apart. Local Bridge accounts are unsupported."),
+		mcplib.WithDescription("Read aggregate reaction counts for one message in the named peer. reported=true with an empty counts array means nobody reacted. reported=false means Telegram sent no reaction data, and availability says why: offered (reactions are on, nobody reacted), not_offered (reactions are off in this chat) or unknown (Telegram did not say). Local Bridge accounts are unsupported."),
 		mcplib.WithString("peer", mcplib.Required(), mcplib.Description("Peer username or user/chat/channel id.")),
 		mcplib.WithInteger("message_id", mcplib.Required(), mcplib.Description("Message ID in the named peer."), mcplib.Min(1)),
 	)

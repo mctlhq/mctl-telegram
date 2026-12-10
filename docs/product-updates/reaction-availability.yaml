@@ -1,0 +1,23 @@
+schema: mctl-telegram.product-update/v1
+id: reaction-availability
+kind: changed_behavior
+title: Reaction counts say whether a chat offers reactions
+summary: >-
+  When a message has no reaction data, get_message_reactions now returns
+  availability: offered means reactions are on in the chat and nobody has
+  reacted, not_offered means reactions are off there, and unknown means
+  Telegram did not say. It still returns counts only, never who reacted.
+locale: en
+delivery: docs_only
+high_value: false
+tools: [get_message_reactions]
+evidence:
+  from: 0.164.0
+  changes:
+    - {tool: get_message_reactions, change: schema}
+    - {tool: get_message_reactions, change: text}
+status: draft
+provenance:
+  author: mashkovd
+  assisted_by: claude
+created_at: "2026-12-10"
