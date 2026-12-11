@@ -62,8 +62,9 @@ on the legacy path).
 
 **First send after granting consent is still a dry-run** — the
 credential your MCP client presents has not picked up the send scope
-yet. Refresh that credential. Confirm `set_send_consent` reports
-`send_enabled: true`. See [Owner controls](/docs/local-bridge/owner).
+yet. Refresh that credential. Confirm with `get_my_send_status` that
+sending is on; if it is off, turn it on at the manage page
+(`/telegram/connect/manage`). No tool call can turn it on. See [Owner controls](/docs/local-bridge/owner).
 
 **Between finishing `activate` and starting the daemon, tools fail.**
 The mode switch lands as part of `activate`. In the gap your assistant

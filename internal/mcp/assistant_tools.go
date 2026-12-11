@@ -14,7 +14,6 @@ import (
 
 	"github.com/mctlhq/mctl-telegram/internal/assistantinstall"
 	"github.com/mctlhq/mctl-telegram/internal/auth"
-	"github.com/mctlhq/mctl-telegram/internal/db"
 )
 
 // The assistant catalog tools (#1021): list_assistants, install_assistant
@@ -91,6 +90,32 @@ func installResult(res *assistantinstall.Result) installAssistantResult {
 // {error, message, retryable, current_revision?}. message never quotes an
 // install value (assistantinstall.Error.Msg). The audit row gets only the
 // error code.
+// managedConsentAction is the next step of managed_consent_required. The
+// consent to the managed data flow is the user's own act in a browser, so
+// no tool argument can give it: the action names the manage page.
+func (s *Server) managedConsentAction() string {
+	if s.ManageURL == "" {
+		return "Nothing changed. The managed runtime needs the account owner's consent to its data flow, which no tool call can give."
+	}
+	return "Nothing changed. The managed runtime needs the account owner's consent to its data flow, given at " + s.ManageURL + " after signing in with Telegram. No tool call can give it."
+}
+
+// consentArgRefused answers a call that passes a managed-data-flow consent
+// as an argument. Older clients sent one; it is refused rather than
+// ignored, so the caller learns where the consent is given instead.
+func (s *Server) consentArgRefused(ctx context.Context, id *auth.Identity, tool string, startedAt time.Time) (*mcplib.CallToolResult, error) {
+	refusal := errors.New("consent is not accepted as a tool argument")
+	s.auditRefusal(ctx, id, tool, "", refusal, startedAt, ReasonInvalidArgument)
+	b, err := json.Marshal(map[string]any{
+		"error": "managed_consent_required", "message": refusal.Error(),
+		"retryable": false, "action": s.managedConsentAction(),
+	})
+	if err != nil {
+		return mcplib.NewToolResultError(refusal.Error()), nil
+	}
+	return mcplib.NewToolResultError(string(b)), nil
+}
+
 func (s *Server) assistantErrResult(ctx context.Context, tool string, err error) (*mcplib.CallToolResult, error) {
 	code, reason, retryable := "internal_error", ReasonStoreError, false
 	msg := "internal error"
@@ -143,7 +168,7 @@ func (s *Server) assistantErrResult(ctx context.Context, tool string, err error)
 		env["action"] = "Nothing changed. Call list_assistants to see the current install, then retry with expected_revision set to current_revision."
 	}
 	if code == "managed_consent_required" {
-		env["action"] = "Nothing changed. Show the user this text: \"" + db.ManagedConsentText + "\" If they agree, retry with consent set to \"" + db.ManagedConsentCurrent + "\"."
+		env["action"] = s.managedConsentAction()
 	}
 	b, mErr := json.Marshal(env)
 	if mErr != nil {
@@ -285,8 +310,7 @@ Inputs:
   name, version — required. The exact catalog version from list_assistants; there is no "latest". name may also be the full name of one of your own forks (list_assistants' forks), which installs that fork version; a fork runs in observe or off mode only, so mode "guarded" is refused for it.
   values — object: the assistant's variables, keyed by variable name.
   mode — "observe" | "guarded" | "off"; default the assistant's default mode.
-  runtime — "own" or "managed"; omitted keeps the account's current runtime (own for a new account). managed means a platform worker runs the jobs and messages needed for assistant tasks are sent to MCTL's configured third-party AI provider through MCTL's AI gateway (gateway logging and caching are disabled). Switching own to managed needs consent: consent "managed-data-flow/v1" records that the user agreed to that data flow. Switching managed back to own needs no consent and erases the stored consent, so going back to managed needs a new one.
-  consent — "managed-data-flow/v1", only with runtime "managed", asserting the user agreed to the text above. It is never stored with the install.
+  runtime — "own" or "managed"; omitted keeps the account's current runtime (own for a new account). managed means a platform worker runs the jobs and messages needed for assistant tasks are sent to MCTL's configured third-party AI provider through MCTL's AI gateway (gateway logging and caching are disabled). Switching own to managed needs the user's consent to that data flow, which the user gives only in a browser, on the manage page; until then runtime "managed" is refused with managed_consent_required and nothing changes. Switching managed back to own needs no consent and erases the stored consent, so going back to managed needs a new one from the user.
   paused — boolean; default true. listening — boolean; default false. A new install starts paused and not listening: going live is an explicit choice.
   limits — {maxAutonomousTurns, maxMsgsPerMinute, maxReplyChars}, at most the assistant's ceilings.
   intentTiers — {intent: "auto"|"approve"|"never"}, within what the assistant allows. disclosureLevels — {variable: level}, stricter only.
@@ -298,13 +322,12 @@ Inputs:
 
 Output: {assistant, version, install_revision, settings}. settings is what the install resolved to (mode, paused, listening, limits, auto and never intents, schedule, audience); values and ownerNotes are never echoed.
 
-Errors are JSON: {error, message, retryable, current_revision?}. error is one of invalid_install, assistant_not_found, lifecycle_refused (disabled, or deprecated for an account not already running it; for a fork, its base's lifecycle), revision_conflict (with current_revision; nothing changed), forks_disabled, registry_unavailable (retryable; nothing changed), registry_invalid, managed_disabled (the managed runtime is not enabled on this server), managed_consent_required (nothing changed; the action names the consent to send), managed_quota (no managed capacity), internal_error. Work queued under the previous install is refused once this one is saved.`),
+Errors are JSON: {error, message, retryable, current_revision?}. error is one of invalid_install, assistant_not_found, lifecycle_refused (disabled, or deprecated for an account not already running it; for a fork, its base's lifecycle), revision_conflict (with current_revision; nothing changed), forks_disabled, registry_unavailable (retryable; nothing changed), registry_invalid, managed_disabled (the managed runtime is not enabled on this server), managed_consent_required (nothing changed; the user switches to managed on the manage page), managed_quota (no managed capacity), internal_error. Work queued under the previous install is refused once this one is saved.`),
 		mcplib.WithString("name", mcplib.Required(), mcplib.Description("Assistant name, as list_assistants returns it.")),
 		mcplib.WithString("version", mcplib.Required(), mcplib.Description("Exact assistant version, e.g. 0.1.0.")),
 		mcplib.WithObject("values", mcplib.Description("Variable values keyed by variable name.")),
 		mcplib.WithString("mode", mcplib.Enum("observe", "guarded", "off"), mcplib.Description("Agent mode; default the assistant's.")),
-		mcplib.WithString("runtime", mcplib.Enum("own", "managed"), mcplib.Description("Which worker runs the jobs; omitted keeps the current one (own for a new account). managed needs consent.")),
-		mcplib.WithString("consent", mcplib.Description("managed-data-flow/v1, to switch to managed after the user agreed to the data flow text.")),
+		mcplib.WithString("runtime", mcplib.Enum("own", "managed"), mcplib.Description("Which worker runs the jobs; omitted keeps the current one (own for a new account). Switching to managed needs the user's consent on the manage page.")),
 		mcplib.WithBoolean("paused", mcplib.Description("Default true.")),
 		mcplib.WithBoolean("listening", mcplib.Description("Default false.")),
 		mcplib.WithObject("limits", mcplib.Description("{maxAutonomousTurns, maxMsgsPerMinute, maxReplyChars}.")),
@@ -327,7 +350,10 @@ Errors are JSON: {error, message, retryable, current_revision?}. error is one of
 			return s.assistantsUnavailable(ctx)
 		}
 		args := req.GetArguments()
-		if extra := unknownArgs(args, append([]string{"name", "version", "expected_revision", "consent"}, installArgKeys...)...); len(extra) > 0 {
+		if _, has := args["consent"]; has {
+			return s.consentArgRefused(ctx, id, "install_assistant", startedAt)
+		}
+		if extra := unknownArgs(args, append([]string{"name", "version", "expected_revision"}, installArgKeys...)...); len(extra) > 0 {
 			hintReason(ctx, ReasonInvalidArgument)
 			return mcplib.NewToolResultError("unknown arguments: " + strings.Join(extra, ", ")), nil
 		}
@@ -349,9 +375,6 @@ Errors are JSON: {error, message, retryable, current_revision?}. error is one of
 			if v, ok := args[k]; ok && v != nil {
 				spec[k] = v
 			}
-		}
-		if v, ok := args["consent"]; ok && v != nil {
-			spec["consent"] = v
 		}
 		raw, err := json.Marshal(map[string]any{
 			"apiVersion": "assistants.mctl.ai/v1alpha1",
@@ -388,14 +411,12 @@ func (s *Server) toolUpdateInstall() (mcplib.Tool, mcpserver.ToolHandlerFunc) {
 
 Inputs:
   patch — object, required. An RFC 7396 JSON merge patch over the install's spec (the same fields install_assistant takes, with assistant as {name, version}): a member replaces the stored one, a nested object merges, null removes a member, an array replaces the whole array. Example: {"paused": false, "values": {"headline": null}, "ownerNotes": "Reply in English."}. Changing assistant.name or assistant.version switches or upgrades the assistant like an install.
-  consent — optional string: "managed-data-flow/v1", to switch runtime to "managed" after the user agreed to the text install_assistant shows. managed back to own needs none and erases the stored consent. It is never stored with the install.
   expected_revision — integer, required: mine.install_revision from list_assistants. The change applies only if the install is still at that revision.
 
 The server decrypts the stored install, applies the patch, validates the result as a whole install and saves it; if the result is invalid or the revision moved, nothing changes.
 
 Output: same as install_assistant. Errors: same JSON envelope (including managed_disabled, managed_consent_required, managed_quota); also no_install when the account has nothing to patch (use install_assistant), and revision_conflict carries current_revision.`),
 		mcplib.WithObject("patch", mcplib.Required(), mcplib.Description("JSON merge patch over the install spec.")),
-		mcplib.WithString("consent", mcplib.Description("managed-data-flow/v1, to switch to managed after the user agreed to the data flow text.")),
 		mcplib.WithNumber("expected_revision", mcplib.Required(), mcplib.Description("The install revision the patch was written against.")),
 	)
 	handler := func(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
@@ -409,7 +430,10 @@ Output: same as install_assistant. Errors: same JSON envelope (including managed
 			return s.assistantsUnavailable(ctx)
 		}
 		args := req.GetArguments()
-		if extra := unknownArgs(args, "patch", "expected_revision", "consent"); len(extra) > 0 {
+		if _, has := args["consent"]; has {
+			return s.consentArgRefused(ctx, id, "update_install", startedAt)
+		}
+		if extra := unknownArgs(args, "patch", "expected_revision"); len(extra) > 0 {
 			hintReason(ctx, ReasonInvalidArgument)
 			return mcplib.NewToolResultError("unknown arguments: " + strings.Join(extra, ", ")), nil
 		}
@@ -417,6 +441,11 @@ Output: same as install_assistant. Errors: same JSON envelope (including managed
 		if !ok {
 			hintReason(ctx, ReasonInvalidArgument)
 			return mcplib.NewToolResultError("patch is required and must be an object"), nil
+		}
+		// The install service honours a consent inside the merge patch too,
+		// so it is refused here, not only as a top-level argument.
+		if _, has := patch["consent"]; has {
+			return s.consentArgRefused(ctx, id, "update_install", startedAt)
 		}
 		expected, ok := expectedRevisionArg(args)
 		if !ok || expected == nil {
@@ -428,8 +457,7 @@ Output: same as install_assistant. Errors: same JSON envelope (including managed
 			hintReason(ctx, ReasonInvalidArgument)
 			return mcplib.NewToolResultError("patch does not encode as JSON"), nil
 		}
-		consent, _ := args["consent"].(string)
-		res, err := s.Assistants.PatchWithConsentAs(ctx, id.UserID, raw, *expected, consent, id.HasScope("admin:users"))
+		res, err := s.Assistants.PatchWithConsentAs(ctx, id.UserID, raw, *expected, "", id.HasScope("admin:users"))
 		if err != nil {
 			s.audit(ctx, id, "update_install", "", errors.New(assistantErrCode(err)), startedAt)
 			return s.assistantErrResult(ctx, "update_install", err)

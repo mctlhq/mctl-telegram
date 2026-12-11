@@ -59,8 +59,9 @@ account decides what the listing shows.
   (`AppsWorkspaceOnly`, `legacyAppsEnabled()` in `internal/mcp/server.go`), so
   the six legacy App tools (`prepare_send_message`, `prepare_dashboard_action`
   and the four `*_dashboard_template` tools) are not registered there. The
-  listing therefore shows **38 tools**. Verified on 2026-12-11 with the
-  connector signed in as the non-admin demo identity: 38 tools, no operator
+  listing therefore shows **37 tools** (38 until `prepare_pin_message` was
+  retired after the first review). Verified on 2026-12-11 with the
+  connector signed in as the non-admin demo identity (then 38 tools), no operator
   tools, `get_my_send_status` reports the send scope with `send_enabled=false`.
 
 ## 1. Connection
@@ -70,8 +71,8 @@ account decides what the listing shows.
 
 ## 2. Tools
 
-63 tools exist in the code; 46 are user tools and 17 are operator tools hidden
-from non-admins. Production lists 38 of the user tools (see
+62 tools exist in the code; 45 are user tools and 17 are operator tools hidden
+from non-admins. Production lists 37 of the user tools (see
 [Which account to connect](#which-account-to-connect-for-the-tool-sync)); the
 tables below cover every user tool and mark the ones production does not
 register. Every tool has a `title` and explicit `readOnlyHint`,
@@ -101,7 +102,7 @@ The longest name is 31 characters. The generated source of truth is
 | `list_folders` | List Telegram Chat Folders |
 | `list_pinned_messages` | List Pinned Messages |
 | `list_topics` | List Forum Topics |
-| `prepare_get_media` | Prepare a media download |
+| `prepare_get_media` | Read media details |
 | `search_messages` | Search Telegram Messages |
 | `telegram_dashboard` | Telegram Workspace |
 
@@ -111,7 +112,6 @@ The longest name is 31 characters. The generated source of truth is
 |---|---|
 | `fork_assistant` | Fork a catalog assistant privately |
 | `prepare_dashboard_action` | Prepare a dashboard action (not on production) |
-| `prepare_pin_message` | Prepare a pin/unpin |
 | `prepare_send_message` | Prepare a message to send (not on production) |
 | `save_dashboard_template` | Save a dashboard template (not on production) |
 | `update_fork` | Change your private assistant fork |
@@ -138,7 +138,7 @@ The longest name is 31 characters. The generated source of truth is
 | `set_dialog_state` | Set Telegram Chat Archive or Mute State |
 | `set_my_notification_preferences` | Change your notification preferences |
 | `set_reaction` | Set Telegram Reaction |
-| `set_send_consent` | Grant or revoke your own send consent |
+| `set_send_consent` | Turn off sending for your own account |
 | `update_install` | Change your assistant install |
 
 **Annotation points a reviewer may question.** The criteria ask for

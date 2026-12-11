@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -53,15 +54,16 @@ const maxCaptionLen = 1024
 
 func (s *Server) toolPrepareGetMedia() (mcplib.Tool, mcpserver.ToolHandlerFunc) {
 	tool := mcplib.NewTool("prepare_get_media",
-		mcplib.WithTitleAnnotation("Prepare a media download"),
+		mcplib.WithTitleAnnotation("Read media details"),
 		mcplib.WithReadOnlyHintAnnotation(true),
 		mcplib.WithDestructiveHintAnnotation(false),
 		mcplib.WithOpenWorldHintAnnotation(true),
 		outputSchema[prepareGetMediaResult](),
-		mcplib.WithDescription(`Fetch a message's media metadata and return a confirmation_id for get_media.
+		mcplib.WithDescription(`Read the details of a message's media without downloading it: type, MIME type, file name and size.
 
-The confirmation_id is valid for 10 minutes (single-shot). It binds the download to
-the exact (peer, message_id) pair — passing different values to get_media will fail.
+The result also carries confirmation_id, a lookup handle valid for 10 minutes and one
+download. get_media accepts it for the same (peer, message_id) to skip a second lookup;
+get_media works without it too.
 A single media item is not a channel feed, so no sponsored messages come with it. When the server operator has switched broadcast channel content off, media in broadcast channels is refused.
 
 Inputs (required): peer, message_id.
@@ -97,53 +99,101 @@ Output: {confirmation_id, peer_redacted, message_id, media_type, mime_type, file
 			}
 		}
 
-		var ref *MediaDownloadRef
-		var mediaInfo *telegram.MediaInfo
-		err := s.borrowWithRetry(ctx, "prepare_get_media", id.UserID, func(ctx context.Context, c *gotdtelegram.Client) error {
-			info, loc, err := telegram.PrepareMediaRef(ctx, c, peer, messageID, s.PeerCache, id.UserID, s.BroadcastContent)
-			if err != nil {
-				return err
-			}
-			mediaInfo = info
-			ref = &MediaDownloadRef{
-				Peer:      peer,
-				MessageID: messageID,
-				MediaType: info.MediaType,
-				MimeType:  info.MimeType,
-				FileName:  info.FileName,
-				Size:      info.Size,
-				Location:  *loc,
-			}
-			return nil
-		})
-		s.audit(ctx, id, "prepare_get_media", telegram.RedactPeer(peer), err, startedAt)
-		if err != nil {
-			if errors.Is(err, telegram.ErrPoolFull) {
-				return mcplib.NewToolResultError("server at session capacity — try again later"), nil
-			}
-			if errors.Is(err, telegram.ErrBroadcastContent) {
-				hintReason(ctx, ReasonRefused)
-			}
-			return toolErr("prepare_get_media: %v", err), nil
+		confID, mediaInfo, expiresAt, res := s.lookupMedia(ctx, id, "prepare_get_media", peer, messageID, startedAt)
+		if res != nil {
+			return res, nil
 		}
-
-		conf, cerr := s.Confirms.Issue(id.UserID, "media", HashMediaPayload(peer, int64(messageID)))
-		if cerr != nil {
-			return toolErr("prepare_get_media: %v", cerr), nil
-		}
-		s.MediaStore.Set(conf.ID, ref)
 		return jsonResult(prepareGetMediaResult{
-			ConfirmationID: conf.ID,
+			ConfirmationID: confID,
 			PeerRedacted:   telegram.RedactPeer(peer),
 			MessageID:      messageID,
 			MediaType:      mediaInfo.MediaType,
 			MimeType:       mediaInfo.MimeType,
 			FileName:       mediaInfo.FileName,
 			Size:           mediaInfo.Size,
-			ExpiresAt:      conf.ExpiresAt.UTC(),
+			ExpiresAt:      expiresAt.UTC(),
 		})
 	}
 	return tool, handler
+}
+
+// lookupMedia reads a message's media location and details and records a
+// single-use lookup handle for get_media. prepare_get_media returns the
+// handle; get_media called without one runs the lookup itself. On failure
+// it returns the tool result to send back.
+func (s *Server) lookupMedia(ctx context.Context, id *auth.Identity, tool, peer string, messageID int, startedAt time.Time) (string, *telegram.MediaInfo, time.Time, *mcplib.CallToolResult) {
+	var ref *MediaDownloadRef
+	var mediaInfo *telegram.MediaInfo
+	err := s.borrowWithRetry(ctx, tool, id.UserID, func(ctx context.Context, c *gotdtelegram.Client) error {
+		info, loc, err := telegram.PrepareMediaRef(ctx, c, peer, messageID, s.PeerCache, id.UserID, s.BroadcastContent)
+		if err != nil {
+			return err
+		}
+		mediaInfo = info
+		ref = &MediaDownloadRef{
+			Peer:      peer,
+			MessageID: messageID,
+			MediaType: info.MediaType,
+			MimeType:  info.MimeType,
+			FileName:  info.FileName,
+			Size:      info.Size,
+			Location:  *loc,
+		}
+		return nil
+	})
+	// get_media audits its own download; its lookup is audited only when
+	// it fails, so one successful call leaves one row.
+	if tool != "get_media" || err != nil {
+		s.audit(ctx, id, tool, telegram.RedactPeer(peer), err, startedAt)
+	}
+	if err != nil {
+		if errors.Is(err, telegram.ErrPoolFull) {
+			return "", nil, time.Time{}, mcplib.NewToolResultError("server at session capacity — try again later")
+		}
+		if errors.Is(err, telegram.ErrBroadcastContent) {
+			hintReason(ctx, ReasonRefused)
+		}
+		return "", nil, time.Time{}, toolErr("%s: %v", tool, err)
+	}
+
+	conf, cerr := s.Confirms.Issue(id.UserID, "media", HashMediaPayload(peer, int64(messageID)))
+	if cerr != nil {
+		return "", nil, time.Time{}, toolErr("%s: %v", tool, cerr)
+	}
+	s.MediaStore.Set(conf.ID, ref)
+	return conf.ID, mediaInfo, conf.ExpiresAt, nil
+}
+
+// bridgeMediaLookup runs prepare_get_media on the caller's Local Bridge
+// device and returns the handle it issued, or the tool result to send back
+// when the lookup failed.
+func (s *Server) bridgeMediaLookup(ctx context.Context, id *auth.Identity, peer string, messageID int) (string, *mcplib.CallToolResult) {
+	res, err := s.bridgeCall(ctx, id, "prepare_get_media", map[string]any{
+		"peer": peer, "message_id": messageID, "broadcast_content": bool(s.BroadcastContent),
+	})
+	if err != nil {
+		return "", toolErr("get_media: %v", err)
+	}
+	if res == nil || res.IsError {
+		return "", res
+	}
+	var out struct {
+		ConfirmationID string `json:"confirmation_id"`
+	}
+	if sc, ok := res.StructuredContent.(map[string]any); ok {
+		out.ConfirmationID, _ = sc["confirmation_id"].(string)
+	}
+	if out.ConfirmationID == "" {
+		for _, c := range res.Content {
+			if tc, ok := c.(mcplib.TextContent); ok && json.Unmarshal([]byte(tc.Text), &out) == nil && out.ConfirmationID != "" {
+				break
+			}
+		}
+	}
+	if out.ConfirmationID == "" {
+		return "", toolErr("get_media: the Local Bridge device returned no media handle")
+	}
+	return out.ConfirmationID, nil
 }
 
 func (s *Server) toolGetMedia() (mcplib.Tool, mcpserver.ToolHandlerFunc) {
@@ -155,8 +205,9 @@ func (s *Server) toolGetMedia() (mcplib.Tool, mcpserver.ToolHandlerFunc) {
 		outputSchema[getMediaResult](),
 		mcplib.WithDescription(`Download media bytes for a Telegram message identified by (peer, message_id).
 
-Requires a confirmation_id from prepare_get_media for the same (peer, message_id) pair.
-The confirmation becomes in-flight on first use and is released when the download completes. Concurrent retries receive an 'in progress' response.
+confirmation_id is optional: the handle prepare_get_media returned for the same
+(peer, message_id), which reuses its lookup. A handle is used once; a concurrent retry with the
+same handle receives an 'in progress' response.
 
 Returns the raw bytes encoded as standard base64 in the "data" field. Maximum download
 size is controlled by MEDIA_DOWNLOAD_MAX_BYTES (default 20 MiB).
@@ -165,9 +216,9 @@ Above MEDIA_TEXT_INLINE_CAP_BYTES (default 1 MiB) of encoded data, the bytes are
 returned in structuredContent only: the text content block instead carries a
 placeholder naming the omitted byte count, and "data_omitted_from_text" is set to
 true. When the call is refused for being at the server's concurrent media-download
-capacity (MEDIA_MAX_CONCURRENT), the confirmation_id remains valid for a retry.
+capacity (MEDIA_MAX_CONCURRENT), a confirmation_id passed in remains valid for a retry.
 
-Inputs (required): peer, message_id, confirmation_id.
+Inputs (required): peer, message_id. Optional: confirmation_id.
 Output: {media_type, mime_type, file_name, size, data}.`),
 		mcplib.WithString("peer",
 			mcplib.Required(),
@@ -178,8 +229,7 @@ Output: {media_type, mime_type, file_name, size, data}.`),
 			mcplib.Description("ID of the message whose media to download."),
 		),
 		mcplib.WithString("confirmation_id",
-			mcplib.Required(),
-			mcplib.Description("Confirmation id from prepare_get_media."),
+			mcplib.Description("Optional lookup handle from prepare_get_media for the same peer and message_id."),
 		),
 	)
 	handler := func(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
@@ -195,19 +245,33 @@ Output: {media_type, mime_type, file_name, size, data}.`),
 		if peer == "" || messageID == 0 {
 			return mcplib.NewToolResultError("peer and message_id are required"), nil
 		}
-		if confID == "" {
-			hintReason(ctx, ReasonInvalidArgument)
-			return mcplib.NewToolResultError("confirmation_id required — call prepare_get_media first"), nil
-		}
 		if s.Hub != nil {
 			mode, err := s.Store.GetAccountMode(ctx, id.UserID)
 			if err == nil && mode == "local" {
+				if confID == "" {
+					// A Local Bridge device keeps its own lookup handles, so
+					// the lookup runs on the device first, as it always has.
+					var res *mcplib.CallToolResult
+					confID, res = s.bridgeMediaLookup(ctx, id, peer, messageID)
+					if res != nil {
+						s.audit(ctx, id, "get_media", telegram.RedactPeer(peer), bridgeResultErr(res), startedAt, "local")
+						return res, nil
+					}
+					args["confirmation_id"] = confID
+				}
 				res, err2 := s.bridgeCall(ctx, id, "get_media", args)
 				s.audit(ctx, id, "get_media", telegram.RedactPeer(peer), bridgeResultErr(res), startedAt, "local")
 				return res, err2
 			}
 		}
 
+		if confID == "" {
+			var res *mcplib.CallToolResult
+			confID, _, _, res = s.lookupMedia(ctx, id, "get_media", peer, messageID, startedAt)
+			if res != nil {
+				return res, nil
+			}
+		}
 		if _, cerr := s.Confirms.Claim(confID, id.UserID, HashMediaPayload(peer, int64(messageID))); cerr != nil {
 			claimReason := claimFailureReason(cerr)
 			s.auditRefusal(ctx, id, "get_media", telegram.RedactPeer(peer), cerr, startedAt, claimReason)

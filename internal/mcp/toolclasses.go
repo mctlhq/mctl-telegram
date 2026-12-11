@@ -65,7 +65,6 @@ var toolClasses = map[string]toolClass{
 	// Writes that destroy nothing.
 	"fork_assistant":           {tier: tierWrite, idempotent: false},
 	"prepare_broadcast":        {tier: tierWrite, idempotent: false},
-	"prepare_pin_message":      {tier: tierWrite, idempotent: false},
 	"prepare_send_message":     {tier: tierWrite, idempotent: false},
 	"prepare_dashboard_action": {tier: tierWrite, idempotent: false},
 	"save_dashboard_template":  {tier: tierWrite, idempotent: false},

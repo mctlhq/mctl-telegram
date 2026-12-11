@@ -108,7 +108,7 @@ func localBridgePages() []localBridgePage {
 			Summary:     "Turn sending on, revoke a device, confirm the call path.",
 			Kind:        "owner",
 			Title:       "MCTL — Local Bridge owner controls",
-			Description: "Grant send consent with set_send_consent or the manage page, and revoke a Local Bridge device yourself.",
+			Description: "Turn sending on at the manage page, turn it off with set_send_consent, and revoke a Local Bridge device yourself.",
 			Source:      "docs/local-bridge/owner.md",
 			MD:          localBridgeOwnerMD,
 			Marker:      "Turn sending on",

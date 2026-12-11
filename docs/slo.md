@@ -69,7 +69,7 @@ p95 latency across all read-only tools:
 ```promql
 histogram_quantile(0.95, sum by(le)(
   rate(mctl_tool_invocation_duration_seconds_bucket{
-    tool=~"list_dialogs|get_unread_messages|get_messages|get_my_audit_log|prepare_pin_message|list_telegram_identities"
+    tool=~"list_dialogs|get_unread_messages|get_messages|get_my_audit_log|list_telegram_identities"
   }[5m])
 ))
 ```
@@ -166,7 +166,6 @@ call_error, error; for `traffic`: user, canary.
 | `get_unread_messages` | read |
 | `get_messages` | read |
 | `get_my_audit_log` | read |
-| `prepare_pin_message` | read |
 | `list_telegram_identities` | read (admin) |
 | `send_message` | destructive |
 | `pin_message` | destructive |

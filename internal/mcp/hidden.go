@@ -66,7 +66,6 @@ var toolDialogScope = map[string]dialogScope{
 	"mark_read":                scopeDialogs,
 	"pin_message":              scopeDialogs,
 	"prepare_get_media":        scopeDialogs,
-	"prepare_pin_message":      scopeDialogs,
 	"prepare_send_message":     scopeDialogs,
 	"prepare_dashboard_action": scopeDialogs,
 	"search_messages":          scopeDialogs,

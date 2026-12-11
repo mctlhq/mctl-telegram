@@ -102,9 +102,6 @@ var reviewerWriteRules = map[string]reviewerWriteRule{
 	"set_dialog_state": reviewerRefused,
 	"mark_read":        reviewerRefused,
 	"pin_message":      reviewerRefused,
-	// The reviewer may prepare only what it may confirm. prepare_pin_message
-	// also debits the per-peer send budget the allowlisted send needs.
-	"prepare_pin_message": reviewerRefused,
 
 	// An install decides whether the agent answers in Telegram as the
 	// reviewer account, so it is not part of a review either.

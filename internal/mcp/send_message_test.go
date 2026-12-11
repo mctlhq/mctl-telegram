@@ -269,7 +269,8 @@ func TestToolPinMessage_RevokedConsentAndServerGateBlockDispatch(t *testing.T) {
 // guard for the hint logic staying scoped to exactly the one cause it was
 // written for.
 func TestToolSendMessage_HintOnlyForSendDisabled(t *testing.T) {
-	const wantHint = "Your account has never opted into real sends. Enable them with set_send_consent. Call get_my_send_status to confirm this is the reason."
+	const manageURLForHint = "https://tg.example/telegram/connect/manage"
+	const wantHint = "Your account has never opted into real sends. The account owner turns them on at " + manageURLForHint + " after signing in with Telegram; no tool call can. Call get_my_send_status to confirm this is the reason."
 	const manageURL = "https://tg.test/telegram/connect/manage"
 
 	cases := []struct {
@@ -300,7 +301,7 @@ func TestToolSendMessage_HintOnlyForSendDisabled(t *testing.T) {
 			build: func(t *testing.T) (*Server, *auth.Identity) {
 				store := newToolsTestStore(t)
 				uid := seedAccountWithSession(t, store, 424242, false)
-				srv := &Server{Store: store, AllowSend: true}
+				srv := &Server{Store: store, AllowSend: true, ManageURL: manageURLForHint}
 				id := &auth.Identity{UserID: uid, Scopes: []string{"telegram:messages:send", "account:manage"}}
 				return srv, id
 			},

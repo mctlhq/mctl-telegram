@@ -754,76 +754,6 @@ fetch_media (optional bool, default false): when true, also downloads the bytes 
 	return tool, handler
 }
 
-func (s *Server) toolPreparePinMessage() (mcplib.Tool, mcpserver.ToolHandlerFunc) {
-	tool := mcplib.NewTool("prepare_pin_message",
-		mcplib.WithTitleAnnotation("Prepare a pin/unpin"),
-		mcplib.WithReadOnlyHintAnnotation(false),
-		mcplib.WithDestructiveHintAnnotation(false),
-		mcplib.WithOpenWorldHintAnnotation(false),
-		outputSchema[preparePinResult](),
-		mcplib.WithDescription(`Snapshot a pin_message call you intend to confirm momentarily.
-
-Returns a one-shot confirmation_id valid for 10m that pin_message must echo back. The pair is bound to (peer, message_id, unpin) — changing any of those between prepare and confirm invalidates the confirmation. The prepare step makes no Telegram call; it issues the confirmation and counts against the per-peer limit: a pin against the send budget, an unpin against the separate cleanup budget.
-
-Inputs (required): peer, message_id. Optional: unpin (default false).
-Output: {confirmation_id, peer_redacted, message_id, unpin, expires_at}.`),
-		mcplib.WithString("peer",
-			mcplib.Required(),
-			mcplib.Description("Peer containing the message."),
-		),
-		mcplib.WithNumber("message_id",
-			mcplib.Required(),
-			mcplib.Description("ID of the message."),
-		),
-		mcplib.WithBoolean("unpin",
-			mcplib.Description("Set to true to prepare an unpin (default: false)."),
-		),
-	)
-	handler := func(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
-		startedAt := time.Now()
-		id := auth.From(ctx)
-		if err := requireScope(id, "telegram:messages:pin"); err != nil {
-			return mcplib.NewToolResultError(err.Error()), nil
-		}
-		args := req.GetArguments()
-		peer := stringArg(args, "peer", "")
-		messageID := intArg(args, "message_id", 0)
-		unpin := boolArg(args, "unpin", false)
-		if peer == "" || messageID == 0 {
-			return mcplib.NewToolResultError("peer and message_id are required"), nil
-		}
-		peerRedacted := telegram.RedactPeer(peer)
-		// A pin can notify every member, so it spends the send budget; an
-		// unpin only takes one back and spends the cleanup budget.
-		limit := evaluateDirectSendLimiter
-		if unpin {
-			limit = evaluateCleanupLimiter
-		}
-		if blocked, r := limit(s.Limiter, id, peer); blocked {
-			s.auditRefusal(ctx, id, "prepare_pin_message:rate_limited", peerRedacted, errors.New(r), startedAt, limiterRefusalReason(r))
-			return mcplib.NewToolResultError(r), nil
-		}
-		hash := HashPinPayload(peer, int64(messageID), unpin)
-		action := "pin"
-		if unpin {
-			action = "unpin"
-		}
-		c, err := s.Confirms.Issue(id.UserID, action, hash)
-		if err != nil {
-			return toolErr("prepare_pin_message: %v", err), nil
-		}
-		s.audit(ctx, id, "prepare_pin_message", telegram.RedactPeer(peer), nil, startedAt)
-		return jsonResult(preparePinResult{
-			ConfirmationID: c.ID,
-			PeerRedacted:   telegram.RedactPeer(peer),
-			MessageID:      messageID,
-			Unpin:          unpin,
-			ExpiresAt:      c.ExpiresAt.UTC(),
-		})
-	}
-	return tool, handler
-}
-
 func (s *Server) toolPinMessage() (mcplib.Tool, mcpserver.ToolHandlerFunc) {
 	tool := mcplib.NewTool("pin_message",
 		mcplib.WithTitleAnnotation("Pin / Unpin Telegram Message"),
@@ -831,15 +761,14 @@ func (s *Server) toolPinMessage() (mcplib.Tool, mcpserver.ToolHandlerFunc) {
 		mcplib.WithDestructiveHintAnnotation(true),
 		mcplib.WithOpenWorldHintAnnotation(true),
 		outputSchema[pinMessageResult](),
-		mcplib.WithDescription(`Pin or unpin a message in a Telegram chat. Requires the operator to have "Pin Messages" admin rights in the target chat. Real pinning is allowed only when ALLOW_SEND=true and the account's live send consent is enabled.
+		mcplib.WithDescription(`Pin or unpin a message in a Telegram chat. A pin can notify every member of the chat. Requires "Pin Messages" admin rights in the target chat. Real pinning happens only when ALLOW_SEND=true, the telegram:messages:pin scope is granted and the account owner has turned sending on; otherwise the call is refused and nothing is pinned.
 
 Inputs:
   peer — required: "@username", "user:<id>", "chat:<id>", "channel:<id>".
-  message_id — required: integer ID of the message to pin/unpin.
+  message_id — required: integer ID of the message to pin/unpin, as message reads return it.
   unpin — optional bool, default false. Set to true to unpin.
-  confirmation_id — REQUIRED. Obtain it from prepare_pin_message; valid for 10m, single-shot, must echo same (peer, message_id, unpin).
 
-message_id is the id of a message in that chat, as message reads return it. The two-step prepare→confirm flow binds the pin to the (peer, message_id) that was prepared, so the pinned message cannot change between the prepare step and the live pin call.`),
+A pin counts against the per-chat send limit, an unpin against the separate cleanup limit.`),
 		mcplib.WithString("peer",
 			mcplib.Required(),
 			mcplib.Description("Peer (chat/group/channel) containing the message."),
@@ -851,10 +780,6 @@ message_id is the id of a message in that chat, as message reads return it. The 
 		mcplib.WithBoolean("unpin",
 			mcplib.Description("Set to true to unpin instead of pin (default: false)."),
 		),
-		mcplib.WithString("confirmation_id",
-			mcplib.Required(),
-			mcplib.Description("Confirmation id from prepare_pin_message."),
-		),
 	)
 	handler := func(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
 		startedAt := time.Now()
@@ -866,22 +791,15 @@ message_id is the id of a message in that chat, as message reads return it. The 
 		peer := stringArg(args, "peer", "")
 		messageID := intArg(args, "message_id", 0)
 		unpin := boolArg(args, "unpin", false)
-		confID := stringArg(args, "confirmation_id", "")
 		if peer == "" || messageID == 0 {
 			return mcplib.NewToolResultError("peer and message_id are required"), nil
 		}
-		if confID == "" {
-			hintReason(ctx, ReasonInvalidArgument)
-			return mcplib.NewToolResultError("confirmation_id required — call prepare_pin_message first"), nil
-		}
-		canPin, blockReason := evaluateWriteGate(ctx, s.Store, id, s.AllowSend, s.reviewerGateFor("pin_message", peer), "telegram:messages:pin")
-		if !canPin {
-			s.auditRefusal(ctx, id, "pin_message:blocked", telegram.RedactPeer(peer), errors.New(blockReason), startedAt, ReasonRefused)
-			return mcplib.NewToolResultError("pin blocked: " + blockReason), nil
-		}
-		// A pin debits no budget at confirm time, so the PEER_FLOOD pause is
-		// checked here directly. Unpinning only takes something back and
-		// stays allowed, like the cleanup budget.
+		// A confirmation_id from older clients (the retired
+		// prepare_pin_message) is ignored: the call itself is the request.
+		delete(args, "confirmation_id")
+		// The PEER_FLOOD pause and the per-chat budget are checked first, in
+		// the order the retired prepare_pin_message used. Unpinning only
+		// takes something back and stays allowed during the pause.
 		if !unpin && s.Limiter != nil {
 			if left := s.Limiter.WriteHold(id.UserID); left > 0 {
 				r := peerFloodHoldMessage(left)
@@ -889,15 +807,20 @@ message_id is the id of a message in that chat, as message reads return it. The 
 				return mcplib.NewToolResultError(r), nil
 			}
 		}
-		if _, cerr := s.Confirms.Consume(confID, id.UserID, HashPinPayload(peer, int64(messageID), unpin)); cerr != nil {
-			switch {
-			case errors.Is(cerr, ErrConfirmationMismatch):
-				return mcplib.NewToolResultError("confirmation_id was issued for a different (peer, message_id, unpin) — re-run prepare_pin_message"), nil
-			case errors.Is(cerr, ErrConfirmationWrongUser):
-				return mcplib.NewToolResultError("confirmation_id belongs to another identity"), nil
-			default:
-				return mcplib.NewToolResultError("confirmation_id not found, expired, or already used"), nil
-			}
+		// A pin can notify every member, so it spends the send budget; an
+		// unpin only takes one back and spends the cleanup budget.
+		limit := evaluateDirectSendLimiter
+		if unpin {
+			limit = evaluateCleanupLimiter
+		}
+		if blocked, r := limit(s.Limiter, id, peer); blocked {
+			s.auditRefusal(ctx, id, "pin_message:rate_limited", telegram.RedactPeer(peer), errors.New(r), startedAt, limiterRefusalReason(r))
+			return mcplib.NewToolResultError(r), nil
+		}
+		canPin, blockReason := evaluateWriteGate(ctx, s.Store, id, s.AllowSend, s.reviewerGateFor("pin_message", peer), "telegram:messages:pin")
+		if !canPin {
+			s.auditRefusal(ctx, id, "pin_message:blocked", telegram.RedactPeer(peer), errors.New(blockReason), startedAt, ReasonRefused)
+			return mcplib.NewToolResultError("pin blocked: " + blockReason), nil
 		}
 		var err error
 		if s.Hub != nil {
@@ -1639,20 +1562,24 @@ type setSendConsentResult struct {
 // carry it (T2b).
 func (s *Server) toolSetSendConsent() (mcplib.Tool, mcpserver.ToolHandlerFunc) {
 	tool := mcplib.NewTool("set_send_consent",
-		mcplib.WithTitleAnnotation("Grant or revoke your own send consent"),
+		mcplib.WithTitleAnnotation("Turn off sending for your own account"),
 		mcplib.WithReadOnlyHintAnnotation(false),
 		mcplib.WithDestructiveHintAnnotation(true),
 		mcplib.WithOpenWorldHintAnnotation(false),
 		outputSchema[setSendConsentResult](),
-		mcplib.WithDescription(`Grant or revoke YOUR OWN account's real-message-sending capability. Requires the account:manage scope (re-authorise if your session predates this tool). Always acts on the caller's own account -- there is no telegram_id argument, so this tool cannot target another account.
+		mcplib.WithDescription(`Turn off real message sending for YOUR OWN account. Requires the account:manage scope (re-authorise if your session predates this tool). Always acts on the caller's own account -- there is no telegram_id argument, so this tool cannot target another account.
+
+After this call every send, edit, delete, forward, pin, reaction, read receipt and chat-state change returns a dry-run preview or a refusal instead of acting.
+
+This tool cannot turn sending on. Only the account owner turns it on, in a browser, on the manage page after signing in with Telegram; enabled=true is refused here.
 
 Inputs:
-  enabled — bool, required. true enables real sends for your account; false forces dry-run previews.
+  enabled — bool, required. Only false is accepted.
 
-This is the owner-facing counterpart of the admin set_account_send tool (which remains unchanged, admin:users-gated, for operator recovery). A Local Bridge device's next credential refresh reflects this change; a device's ALREADY-open connection is gated live on this same flag at the point of send, not merely at token mint.`),
+A Local Bridge device's next credential refresh reflects this change; a device's ALREADY-open connection is gated live on this same flag at the point of send, not merely at token mint.`),
 		mcplib.WithBoolean("enabled",
 			mcplib.Required(),
-			mcplib.Description("true to enable real sends on your own account, false to force dry-run (required).")),
+			mcplib.Description("false turns real sending off for your own account. true is refused: sending is turned on only on the manage page.")),
 	)
 	handler := func(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
 		startedAt := time.Now()
@@ -1661,7 +1588,15 @@ This is the owner-facing counterpart of the admin set_account_send tool (which r
 			return mcplib.NewToolResultError(err.Error()), nil
 		}
 		enabled := boolArg(req.GetArguments(), "enabled", false)
-		rows, err := s.Store.SetSendEnabled(ctx, id.UserID, enabled)
+		if enabled {
+			// Turning sending on is the owner's own act in a browser, never
+			// a tool call: a model must not be able to grant itself the
+			// capability the send gate exists to withhold.
+			refusal := errors.New(s.enableSendRefusal())
+			s.auditRefusal(ctx, id, "set_send_consent", "", refusal, startedAt, ReasonRefused)
+			return toolErr("%v", refusal), nil
+		}
+		rows, err := s.Store.SetSendEnabled(ctx, id.UserID, false)
 		if err != nil {
 			s.audit(ctx, id, "set_send_consent", "", err, startedAt)
 			return s.storeErr(ctx, "set_send_consent", err), nil
@@ -2395,7 +2330,8 @@ const reasonSendDisabled = "per-account send_enabled=false — real sends are no
 // set_send_consent to a connection without account:manage would point at a
 // tool missing from its tool list (toolscopes.go), a dead end:
 //
-//   - a caller that can call set_send_consent is told to;
+//   - a caller holding account:manage is pointed at the manage page:
+//     set_send_consent can only turn sending off;
 //   - an OAuth connector narrowed below account:manage (it has a client_id)
 //     can be authorised again with that permission, by removing the
 //     connector and signing in again since a client's Reconnect reuses the
@@ -2411,16 +2347,27 @@ const reasonSendDisabled = "per-account send_enabled=false — real sends are no
 func (s *Server) sendDisabledHint(id *auth.Identity) string {
 	const prefix = "Your account has never opted into real sends"
 	const confirm = " Call get_my_send_status to confirm this is the reason."
-	if toolAllowed(id, "set_send_consent") {
-		return prefix + ". Enable them with set_send_consent." + confirm
-	}
 	if s.ManageURL == "" {
 		return prefix + ", and this connection cannot change that. An operator of this server can enable them for the account with set_account_send." + confirm
+	}
+	if toolAllowed(id, "set_send_consent") {
+		return prefix + ". The account owner turns them on at " + s.ManageURL + " after signing in with Telegram; no tool call can." + confirm
 	}
 	if id != nil && id.ClientID != "" {
 		return prefix + ", and this connection was authorised without account management, so it cannot change that. Remove this connector's authorization in your client and sign in again, granting account management (Reconnect reuses the old token), or enable real sends at " + s.ManageURL + " after signing in with Telegram." + confirm
 	}
 	return prefix + ", and this credential can never change that. The account owner can enable real sends at " + s.ManageURL + " after signing in with Telegram." + confirm
+}
+
+// enableSendRefusal is set_send_consent's answer to enabled=true. Turning
+// real sending on is done only by the owner in a browser, so the refusal
+// names the manage page when this server has one, and the operator tool
+// otherwise.
+func (s *Server) enableSendRefusal() string {
+	if s.ManageURL == "" {
+		return "set_send_consent cannot turn sending on. An operator of this server enables it for the account with set_account_send."
+	}
+	return "set_send_consent cannot turn sending on. The account owner turns it on at " + s.ManageURL + " after signing in with Telegram."
 }
 
 // withSendDisabledHint appends sendDisabledHint to reason when the per-account
@@ -2908,15 +2855,6 @@ func (s *Server) unreadInFolder(ctx context.Context, userID int64, folderID, lim
 		return err
 	})
 	return msgs, raw, sp, scan, err
-}
-
-// preparePinResult is the success payload of prepare_pin_message.
-type preparePinResult struct {
-	ConfirmationID string    `json:"confirmation_id"`
-	PeerRedacted   string    `json:"peer_redacted"`
-	MessageID      int       `json:"message_id"`
-	Unpin          bool      `json:"unpin"`
-	ExpiresAt      time.Time `json:"expires_at"`
 }
 
 // pinMessageResult is the success payload of pin_message.

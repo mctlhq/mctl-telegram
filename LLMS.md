@@ -5,7 +5,7 @@
 ## Core Capabilities
 
 - **Hosted URL**: `https://tg.mctl.ai/mcp` (OAuth 2.1 PKCE + Dynamic Client Registration). Claude is the client we test against: add it as a custom connector. ChatGPT adds it as a personal plugin (Plugins → Add → Add custom MCP server, OAuth), not a directory listing. Cursor Desktop can use the MCTL Assistant plugin or a Custom MCP server. Claude Code, Grok and Town work. VS Code, Windsurf, Gemini, Notion and Rayrun are not yet tested against tg.mctl.ai. If your client does not work, write to support@mctl.ai.
-- **Read-only by default**: a newly connected account has `send_enabled=false`; write tools return previews until the owner opts in with `set_send_consent`.
+- **Read-only by default**: a newly connected account has `send_enabled=false`; write tools return previews until the owner turns sending on at the manage page; `set_send_consent` can only turn it off.
 - **Data Minimization & Encryption**: Message bodies are fetched live for user-requested tool calls and are not persisted for ordinary MCP use (Communication Agent accounts store encrypted content, see `/privacy`). MTProto session blobs are encrypted at rest with AES-256-GCM under per-user HKDF keys.
 - **Archived submission packets** (historical): `docs/archive/chatgpt-submission-package.md`, `docs/archive/claude-connector-submission.md`.
 
@@ -17,7 +17,7 @@ The authoritative, generated list with schemas and annotations is `docs/tool-des
 `list_dialogs`, `get_unread_messages`, `get_messages`, `search_messages`, `prepare_get_media`, `get_media`, `get_my_identity`, `get_my_audit_log` (tamper-evident hash-chain), `get_my_send_status`, `get_my_notification_preferences`.
 
 ### Write (9)
-`prepare_send_message`, `send_message`, `send_media`, `edit_message`, `delete_messages`, `forward_messages`, `set_reaction`, `prepare_pin_message`, `pin_message`. Sends and pins are gated: server `ALLOW_SEND`, the `telegram:messages:send` scope, and per-account `send_enabled`; otherwise a preview (`sent=false`, `dry_reason`) is returned.
+`prepare_send_message`, `send_message`, `send_media`, `edit_message`, `delete_messages`, `forward_messages`, `set_reaction`, `pin_message`. Sends and pins are gated: server `ALLOW_SEND`, the `telegram:messages:send` scope, and per-account `send_enabled`; otherwise a preview (`sent=false`, `dry_reason`) is returned.
 
 ### Own account (5)
 `set_send_consent`, `set_my_notification_preferences`, `revoke_local_bridge_device`, `disconnect_telegram_account`, `delete_telegram_account`. All require the `account:manage` scope, which worker and device credentials never carry.

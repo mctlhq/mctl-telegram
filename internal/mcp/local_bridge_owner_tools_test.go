@@ -71,33 +71,41 @@ func TestToolSetSendConsent_RequiresAccountManage(t *testing.T) {
 	}
 }
 
-// The owner's own session does hold account:manage, and the tool toggles the
-// account flag in both directions.
-func TestToolSetSendConsent_GrantAndRevoke(t *testing.T) {
+// The owner's own session does hold account:manage, yet the tool only turns
+// sending off: turning it on is the owner's act on the manage page.
+func TestToolSetSendConsent_RevokeOnly(t *testing.T) {
 	store, uid, _ := ownerToolFixture(t, 700000302)
-	srv := &Server{Store: store}
+	if _, err := store.SetSendEnabled(context.Background(), uid, true); err != nil {
+		t.Fatalf("SetSendEnabled: %v", err)
+	}
+	srv := &Server{Store: store, ManageURL: "https://tg.example/telegram/connect/manage"}
 	_, handler := srv.toolSetSendConsent()
 	ctx := auth.With(context.Background(), &auth.Identity{
 		UserID: uid, Scopes: []string{"account:manage"},
 	})
-
-	for _, want := range []bool{true, false} {
+	call := func(enabled bool) *mcplib.CallToolResult {
+		t.Helper()
 		res, err := handler(ctx, mcplib.CallToolRequest{Params: mcplib.CallToolParams{
-			Name: "set_send_consent", Arguments: map[string]any{"enabled": want},
+			Name: "set_send_consent", Arguments: map[string]any{"enabled": enabled},
 		}})
 		if err != nil {
 			t.Fatalf("unexpected Go error: %v", err)
 		}
-		if res.IsError {
-			t.Fatalf("enabled=%v was refused: %+v", want, res.Content)
-		}
-		got, err := store.IsSendEnabled(context.Background(), uid)
-		if err != nil {
-			t.Fatalf("IsSendEnabled: %v", err)
-		}
-		if got != want {
-			t.Fatalf("send_enabled = %v, want %v", got, want)
-		}
+		return res
+	}
+
+	if res := call(false); res.IsError {
+		t.Fatalf("enabled=false was refused: %+v", res.Content)
+	}
+	if got, _ := store.IsSendEnabled(context.Background(), uid); got {
+		t.Fatal("send_enabled still true after enabled=false")
+	}
+	res := call(true)
+	if !res.IsError || !strings.Contains(contentText(res), srv.ManageURL) {
+		t.Fatalf("enabled=true must be refused naming the manage page, got %+v", res.Content)
+	}
+	if got, _ := store.IsSendEnabled(context.Background(), uid); got {
+		t.Fatal("enabled=true turned sending on")
 	}
 }
 

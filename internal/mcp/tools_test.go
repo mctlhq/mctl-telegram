@@ -1752,9 +1752,10 @@ func TestCleanupLimiter_IndependentOfSendBudget(t *testing.T) {
 	}
 }
 
-// Handler-level: after the send budget for a peer is spent, preparing a pin
-// is refused but preparing an unpin still goes through.
-func TestPreparePin_UnpinUsesCleanupBudget(t *testing.T) {
+// Handler-level: after the send budget for a peer is spent, a pin is
+// refused by the limiter but an unpin is not (it spends the cleanup budget;
+// the send gate, closed here, refuses it afterwards).
+func TestPin_UnpinUsesCleanupBudget(t *testing.T) {
 	store := newToolsTestStore(t)
 	limiter := audit.NewRateLimiter(1000)
 	srv := &Server{Store: store, Limiter: limiter, Confirms: NewConfirmStore()}
@@ -1764,11 +1765,13 @@ func TestPreparePin_UnpinUsesCleanupBudget(t *testing.T) {
 	if !limiter.AllowPeerN(id, telegram.PeerLimitKey("chat:7002"), audit.PeerSendCap, audit.PeerSendCap, audit.PeerWindow) {
 		t.Fatal("could not drain the send budget")
 	}
-	if res := callTool(t, ctx, mcpSrv, "prepare_pin_message", map[string]any{"peer": "chat:7002", "message_id": 7}); !res.IsError {
-		t.Fatalf("pin after the send cap should be refused, got %s", contentText(res))
+	res := callTool(t, ctx, mcpSrv, "pin_message", map[string]any{"peer": "chat:7002", "message_id": 7})
+	if !res.IsError || !strings.Contains(contentText(res), "rate limit") {
+		t.Fatalf("pin after the send cap should be rate limited, got %s", contentText(res))
 	}
-	if res := callTool(t, ctx, mcpSrv, "prepare_pin_message", map[string]any{"peer": "chat:7002", "message_id": 7, "unpin": true}); res.IsError {
-		t.Fatalf("unpin after the send cap was refused: %s", contentText(res))
+	res = callTool(t, ctx, mcpSrv, "pin_message", map[string]any{"peer": "chat:7002", "message_id": 7, "unpin": true})
+	if strings.Contains(contentText(res), "rate limit") {
+		t.Fatalf("unpin after the send cap was rate limited: %s", contentText(res))
 	}
 }
 

@@ -2284,7 +2284,7 @@ func (s *Server) handleTelegramCallback(w http.ResponseWriter, r *http.Request) 
 	// SendOptIn defaults false so the send checkbox renders unchecked:
 	// sending is opt-in. A new account starts read-only, matching the
 	// published "preview by default" promise; the owner enables sending
-	// later with set_send_consent or on the manage page. The self-connect
+	// later on the manage page (set_send_consent can only turn it off). The self-connect
 	// wizard shows the same screen as an external client, as step 2 of 3.
 	renderEnablePhone(w, enablePhonePage{
 		Issuer:       s.cfg.Issuer,
