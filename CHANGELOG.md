@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.165.0](https://github.com/mctlhq/mctl-telegram/compare/0.164.0...0.165.0) (2026-12-11)
+
+
+### Features
+
+* **agents:** issue-1589-spike-pa-portable-personal-dashboard-mcp ([9103863](https://github.com/mctlhq/mctl-telegram/commit/910386374e09295f0a503b425924e191e5304ae0))
+* **mcpui:** redesign the Telegram Workspace app ([ab876ed](https://github.com/mctlhq/mctl-telegram/commit/ab876ed298b59419c14cd7124f4717ebba668032))
+* **mcpui:** redesign the Telegram Workspace app ([d6d967f](https://github.com/mctlhq/mctl-telegram/commit/d6d967feca8877a60210484c27cfc838e4922b76))
+* **tools:** say whether a chat offers reactions when a message has none ([bd88815](https://github.com/mctlhq/mctl-telegram/commit/bd888156885e0562b5039984613b47857ef5b046))
+* **tools:** say whether a chat offers reactions when a message has none ([265f407](https://github.com/mctlhq/mctl-telegram/commit/265f4072b26b37448bdcfc9398c2b20469b6ac75))
+
+
+### Bug Fixes
+
+* **agentapi:** log the detail of a refused job binding ([cb5ab6c](https://github.com/mctlhq/mctl-telegram/commit/cb5ab6c57f5572a2c802db57311ef02b7873a325)), closes [#1271](https://github.com/mctlhq/mctl-telegram/issues/1271)
+* **agent:** persist denial codes with transactional action audits ([f6e93a1](https://github.com/mctlhq/mctl-telegram/commit/f6e93a1eae2819f5a303ba34d40f979e8c980722))
+* **deps:** bump Go to 1.26.12 for net/http vulnerabilities ([30f2929](https://github.com/mctlhq/mctl-telegram/commit/30f292958fe563a89c5b423bab7d335e4965dda4))
+* **deps:** bump Go to 1.26.12 for net/http vulnerabilities ([c0106b7](https://github.com/mctlhq/mctl-telegram/commit/c0106b7954bd62a72dfecdd0715199f5284122c3))
+* give Local Bridge results the sponsored notice too ([2e298a9](https://github.com/mctlhq/mctl-telegram/commit/2e298a99fad6d76bfe5eb420b681dd8c531af1a7))
+* keep model directives out of tool descriptions ([b744121](https://github.com/mctlhq/mctl-telegram/commit/b7441212ea57de98f89acb0073b6e57dba92811f))
+* keep model directives out of tool descriptions ([ecc9dfa](https://github.com/mctlhq/mctl-telegram/commit/ecc9dfa724483dcd39962311d3e8623f29691c03))
+* **mcpui:** harden own-message detection and host style handling ([6d4b852](https://github.com/mctlhq/mctl-telegram/commit/6d4b852545b82253c0b718f52c07a50544fd3aeb))
+* **mcp:** use upstream OpenTelemetry names for mcp.* span attributes ([fccbfa6](https://github.com/mctlhq/mctl-telegram/commit/fccbfa6c07f5db0f7ce688db694ff1fa19bb6c09))
+* **mcp:** use upstream OpenTelemetry names for mcp.* span attributes ([f9cb5b7](https://github.com/mctlhq/mctl-telegram/commit/f9cb5b799bedb4a2720e593b40b7f365cfb1ab74)), closes [#658](https://github.com/mctlhq/mctl-telegram/issues/658)
+* **pa:** span status for denied admission and approval_pending ([3aeb55e](https://github.com/mctlhq/mctl-telegram/commit/3aeb55e26c34167d9d65007d3d003417a0a83922))
+
 ## [0.164.0](https://github.com/mctlhq/mctl-telegram/compare/0.163.0...0.164.0) (2026-12-09)
 
 
