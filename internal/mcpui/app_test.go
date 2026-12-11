@@ -237,11 +237,16 @@ func TestWorkspaceResource(t *testing.T) {
 	}
 	text := Contents(resource.URI)[0].(mcplib.TextResourceContents)
 	assertCSPEmpty(t, text.Meta)
-	previous := Contents(PreviousWorkspaceResourceURI)[0].(mcplib.TextResourceContents)
-	if previous.URI != PreviousWorkspaceResourceURI || previous.Text != text.Text {
-		t.Fatal("cached Workspace descriptor must resolve to the current bundle")
+	for _, uri := range []string{WorkspaceResourceV3URI, WorkspaceResourceV2URI, PreviousWorkspaceResourceURI} {
+		previous := Contents(uri)[0].(mcplib.TextResourceContents)
+		if previous.URI != uri || previous.Text != text.Text {
+			t.Fatalf("cached Workspace descriptor %s must resolve to the current bundle", uri)
+		}
+		if WorkspaceResourceVersion(uri) == "" {
+			t.Fatalf("cached Workspace descriptor %s has no version label", uri)
+		}
 	}
-	const wantHash = "9ba211c18c47117c1cbb573343b8754405c1e528020306f0c4ca27eb4b24e8f3"
+	const wantHash = "dc37b18edc724bba20e77e89386d2568c766e827d9470b5de9ee1c347dcdf5f3"
 	if hash := sha256.Sum256([]byte(text.Text)); hex.EncodeToString(hash[:]) != wantHash {
 		t.Fatalf("workspace resource digest = %x, want %s", hash, wantHash)
 	}
