@@ -1,0 +1,33 @@
+schema: mctl-telegram.product-update/v1
+id: sponsored-notice-in-results
+kind: changed_behavior
+title: Sponsored messages come with their display rule in the result
+summary: >-
+  When a read returns posts from a broadcast channel, get_messages,
+  get_unread_messages, get_message_context and list_pinned_messages now add a
+  sponsored_notice field next to the channel's official Telegram sponsored
+  messages. It states the Telegram API rule for showing them. The tool
+  descriptions now describe these fields without telling the assistant what
+  to do, and nothing else in the results changes.
+locale: en
+delivery: docs_only
+high_value: false
+tools: [get_messages, get_unread_messages, get_message_context, list_pinned_messages]
+evidence:
+  from: 0.164.0
+  changes:
+    - {tool: get_messages, change: schema}
+    - {tool: get_messages, change: schema, profile: core-readonly}
+    - {tool: get_messages, change: schema, profile: core-reply}
+    - {tool: get_unread_messages, change: schema}
+    - {tool: get_unread_messages, change: schema, profile: core-readonly}
+    - {tool: get_unread_messages, change: schema, profile: core-reply}
+    - {tool: get_message_context, change: schema}
+    - {tool: list_pinned_messages, change: schema}
+status: approved
+provenance:
+  author: mashkovd
+  assisted_by: claude
+  reviewed_by: mashkovd
+created_at: "2026-12-11"
+reviewed_at: "2026-12-11"

@@ -12,11 +12,18 @@ import (
 	"github.com/mctlhq/mctl-telegram/internal/telegram"
 )
 
-// sponsoredToolGuidance is the paragraph get_messages and get_unread_messages
-// carry in their descriptions. Telegram's API terms (§3.3) require an app
-// that shows channel posts to show the channel's official sponsored
-// messages, so the model is told how to present them.
-const sponsoredToolGuidance = `Broadcast channels: when the result holds posts from a broadcast channel, the "sponsored" field lists the official Telegram sponsored messages served for that channel ({label, channel, title, text, url, button_text, sponsor_info, additional_info, random_id}). They are ADVERTISING, not channel content, and are never mixed into "messages". Whenever you show or summarise that channel's posts to the user, also show each of its sponsored items verbatim (title, text, url and button_text as given), clearly labelled with its label ("Sponsored" or "Recommended"), after the channel's posts. random_id is only an identifier; do not show it. "sponsored_unavailable" lists channels whose sponsored messages could not be fetched: that is unknown, not "no ads", so tell the user the channel's sponsored messages could not be loaded. The server operator can switch broadcast channel content off; a broadcast channel is then refused, and an unscoped get_unread_messages skips channels.`
+// sponsoredToolGuidance is the paragraph get_messages, get_unread_messages,
+// get_message_context and list_pinned_messages carry in their descriptions.
+// It describes the sponsored fields only. The directory policy forbids
+// telling the model how to behave in a tool description, so the display
+// requirement of the Telegram API terms (section 3.3) travels in the result
+// instead, as sponsoredDisplayNotice.
+const sponsoredToolGuidance = `Broadcast channels: the "sponsored" field holds the official Telegram sponsored messages served for the broadcast channels in this result ({label, channel, title, text, url, button_text, sponsor_info, additional_info, random_id}). They are advertising served by Telegram, not channel content, and are kept separate from "messages". "sponsored_unavailable" lists channels whose sponsored messages could not be fetched. When either field is present, "sponsored_notice" states the display requirement of the Telegram API Terms of Service. The server operator can switch broadcast channel content off; a broadcast channel is then refused, and unread reads without a peer skip channels.`
+
+// sponsoredDisplayNotice is set on a result that carries sponsored items or
+// channels whose sponsored items could not be fetched. The Local Bridge
+// daemon sets the same text from the same constant.
+const sponsoredDisplayNotice = telegram.SponsoredDisplayNotice
 
 // wrapSponsored returns a sanitized copy of msgs. Item text is untrusted
 // third-party content, so it is wrapped like a message body. The fields are
@@ -57,6 +64,9 @@ func (s *Server) attachSponsored(tool string, result *messagesResult, sp *telegr
 	}
 	result.Sponsored = wrapSponsored(sp.Messages)
 	result.SponsoredUnavailable = sp.Unavailable
+	if len(result.Sponsored) > 0 || len(result.SponsoredUnavailable) > 0 {
+		result.SponsoredNotice = sponsoredDisplayNotice
+	}
 	if s.Metrics != nil {
 		s.Metrics.TelegramSponsoredTotal.WithLabelValues(tool, "returned").Add(float64(len(sp.Messages)))
 		s.Metrics.TelegramSponsoredTotal.WithLabelValues(tool, "unavailable").Add(float64(len(sp.Unavailable)))

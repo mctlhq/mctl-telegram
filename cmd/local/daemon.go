@@ -80,7 +80,7 @@ func wrapSponsored(msgs []tg.SponsoredMessage) []tg.SponsoredMessage {
 }
 
 // addSponsored puts sp into a get_messages/get_unread_messages response under
-// the same keys the hosted server uses.
+// the same keys the hosted server uses, sponsored_notice included.
 func addSponsored(resp map[string]any, sp *tg.Sponsored) {
 	if sp == nil {
 		return
@@ -90,6 +90,9 @@ func addSponsored(resp map[string]any, sp *tg.Sponsored) {
 	}
 	if len(sp.Unavailable) > 0 {
 		resp["sponsored_unavailable"] = sp.Unavailable
+	}
+	if len(sp.Messages) > 0 || len(sp.Unavailable) > 0 {
+		resp["sponsored_notice"] = tg.SponsoredDisplayNotice
 	}
 }
 
