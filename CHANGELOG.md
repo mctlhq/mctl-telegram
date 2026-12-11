@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.165.1](https://github.com/mctlhq/mctl-telegram/compare/0.165.0...0.165.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* address review on [#1710](https://github.com/mctlhq/mctl-telegram/issues/1710) (support page, single get_media audit row, stale docs) ([5bd75c7](https://github.com/mctlhq/mctl-telegram/commit/5bd75c7e1223b18cc26dcda9920dc58a04abd161))
+* **mcp:** keep consent with the owner and drop model-answered confirm steps ([93b9409](https://github.com/mctlhq/mctl-telegram/commit/93b9409d7b4cfac23687d5bb875f684d31d58c12))
+* **mcp:** keep consent with the owner and drop model-answered confirm steps ([4f98159](https://github.com/mctlhq/mctl-telegram/commit/4f98159b8b5bbe9526a30e2a0d2d1f25c0a96cfa))
+
 ## [0.165.0](https://github.com/mctlhq/mctl-telegram/compare/0.164.0...0.165.0) (2026-12-11)
 
 
