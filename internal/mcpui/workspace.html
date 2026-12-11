@@ -318,15 +318,30 @@ function callTool(name, args = {}) {
   });
 }
 
-// Host style variables are plain CSS custom properties. Only well-formed
-// names and bounded values without url() are accepted; the CSP blocks any
-// remote load regardless.
+// Host style variables are plain CSS custom properties. Only the MCP Apps
+// families this stylesheet reads are accepted, so a host cannot overwrite the
+// app's own tokens. The value filter is hygiene, not the guard: the empty CSP
+// is what blocks any load a value could still express.
+const HOST_VARIABLE = /^--(color|font|border-radius)-[a-z0-9-]{1,48}$/;
+let hostVariables = [];
+
+function hostStyleValue(value) {
+  return typeof value === "string" && value.length <= 200 && !/[\\;{}]|url\(|image-set\(|image\(|src\(/i.test(value);
+}
+
+function clearStyles() {
+  for (const name of hostVariables) root.style.removeProperty(name);
+  hostVariables = [];
+}
+
 function applyStyles(styles) {
   const variables = styles && typeof styles === "object" ? styles.variables : null;
   if (!root || !variables || typeof variables !== "object") return;
+  clearStyles();
   for (const [name, value] of Object.entries(variables)) {
-    if (!/^--[a-z0-9-]{1,64}$/.test(name) || typeof value !== "string" || value.length > 200 || /url\(/i.test(value)) continue;
+    if (!HOST_VARIABLE.test(name) || !hostStyleValue(value)) continue;
     root.style.setProperty(name, value);
+    hostVariables.push(name);
   }
 }
 
@@ -341,6 +356,9 @@ function applyLocale(value) {
 
 function applyContext(context = {}) {
   if (root && (context.theme === "dark" || context.theme === "light")) {
+    // Host colours belong to the theme they came with: a theme change
+    // without new styles falls back to the app's own tokens for that theme.
+    if (root.dataset.theme && root.dataset.theme !== context.theme && !context.styles) clearStyles();
     root.dataset.theme = context.theme;
   }
   applyStyles(context.styles);
@@ -734,13 +752,21 @@ function untrustedText(text) {
   return envelope ? envelope[1] : value;
 }
 
-function ownNames() {
+// Messages carry no outgoing flag, only the sender label resolveSender
+// builds: "@username" when the sender has one, otherwise a free-form name.
+// Usernames are unique, display names are not, so only "@username" marks a
+// message as the account's own; an account without a username gets no own
+// bubbles rather than ones anybody could imitate by copying its name.
+function ownNames(identity) {
   const names = new Set();
-  for (const account of [snapshot?.identity, snapshot?.identity?.connected_account]) {
-    if (account?.username) names.add("@" + account.username);
-    if (account?.display_name) names.add(account.display_name);
+  for (const account of [identity, identity?.connected_account]) {
+    if (typeof account?.username === "string" && account.username) names.add("@" + account.username);
   }
   return names;
+}
+
+function isOwnMessage(message, identity) {
+  return typeof message?.from === "string" && message.from.startsWith("@") && ownNames(identity).has(message.from);
 }
 
 function mediaText(message) {
@@ -750,7 +776,7 @@ function mediaText(message) {
 
 // Telegram text is untrusted: it only ever reaches the page through textContent.
 function bubble(message, options = {}) {
-  const own = options.own ?? ownNames().has(message.from);
+  const own = options.own ?? isOwnMessage(message, snapshot?.identity);
   const node = item("article", null, "bubble" + (own ? " own" : ""));
   if (!own && message.from && options.showFrom !== false) node.append(item("span", message.from, "from"));
   const text = untrustedText(message.text);
@@ -776,13 +802,20 @@ function historyHead(dialog) {
   head.replaceChildren(avatar(label, dialog.id, kindOf(dialog) === "channel", true), text);
 }
 
+// The CSS media queries own the breakpoint; one grid column means stacked.
+function stackedLayout() {
+  const split = document.querySelector(".split");
+  const columns = split ? getComputedStyle(split).gridTemplateColumns : "";
+  return !columns || columns.trim().split(/\s+/).length < 2;
+}
+
 async function showHistory(dialog, before, focus) {
   const requestId = ++historyRequest;
   const history = byId("history");
   historyHead(dialog);
   if (focus) {
     byId("history-title").focus({preventScroll:true});
-    if (!window.matchMedia?.("(min-width: 50rem)").matches && displayMode !== "fullscreen") {
+    if (stackedLayout()) {
       byId("history-panel").scrollIntoView?.({block:"start"});
     }
   }

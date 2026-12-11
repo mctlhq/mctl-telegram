@@ -246,7 +246,7 @@ func TestWorkspaceResource(t *testing.T) {
 			t.Fatalf("cached Workspace descriptor %s has no version label", uri)
 		}
 	}
-	const wantHash = "e1c7a04b527ed7d742d1f79cc5089755408c911ed4c3197d24cd23e702668d38"
+	const wantHash = "dc37b18edc724bba20e77e89386d2568c766e827d9470b5de9ee1c347dcdf5f3"
 	if hash := sha256.Sum256([]byte(text.Text)); hex.EncodeToString(hash[:]) != wantHash {
 		t.Fatalf("workspace resource digest = %x, want %s", hash, wantHash)
 	}

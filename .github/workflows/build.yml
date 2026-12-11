@@ -129,7 +129,7 @@ jobs:
           echo "test-core packages: $(printf '%s\n' "${rest}" | wc -l), test-pa packages: $(printf '%s\n' "${paonly}" | wc -l)"
           go test -race -timeout 20m ${rest}
       - name: Test Workspace protocol negotiation
-        run: node --test internal/mcpui/testdata/workspace_handshake.test.mjs internal/mcpui/testdata/audience_view.test.mjs
+        run: node --test internal/mcpui/testdata/workspace_handshake.test.mjs internal/mcpui/testdata/workspace_logic.test.mjs internal/mcpui/testdata/audience_view.test.mjs
       # The PA S1 gate in closing mode (#1317, #1318): any open gap in
       # docs/agent-runtime/pa-s1-manifest.yaml fails the build, so a gap
       # cannot be added back without this step being changed in review.
