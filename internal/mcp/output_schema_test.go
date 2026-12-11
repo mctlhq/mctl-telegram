@@ -25,7 +25,6 @@ func TestToolOutputSchemas(t *testing.T) {
 		{"get_unread_messages", first(s.toolGetUnreadMessages())},
 		{"get_message_context", first(s.toolGetMessageContext())},
 		{"get_messages", first(s.toolGetMessages())},
-		{"prepare_pin_message", first(s.toolPreparePinMessage())},
 		{"list_telegram_identities", first(s.toolListIdentities())},
 		{"get_user_audit_log", first(s.toolGetUserAuditLog())},
 		{"get_acquisition_report", first(s.toolGetAcquisitionReport())},

@@ -677,9 +677,14 @@ func TestZeroAdminCLIDaemon_EndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("mint owner token: %v", err)
 	}
+	// No tool call can turn sending on, not even the owner's: it is the
+	// owner's own act on the manage page, which writes the same flag.
 	res = mcpCall(t, srv.ts.URL, ownerToken, "set_send_consent", map[string]any{"enabled": true})
-	if res.status != http.StatusOK || res.isError {
-		t.Fatalf("owner could not grant send consent: status=%d text=%q", res.status, res.text)
+	if !res.isError {
+		t.Fatalf("set_send_consent enabled=true must be refused: status=%d text=%q", res.status, res.text)
+	}
+	if _, err := srv.store.SetSendEnabled(ctx, uid, true); err != nil {
+		t.Fatalf("manage page grant: %v", err)
 	}
 	if enabled, err := srv.store.IsSendEnabled(ctx, uid); err != nil || !enabled {
 		t.Fatalf("send_enabled did not flip on the grant: %v %v", enabled, err)

@@ -59,9 +59,8 @@ var toolScopes = map[string][]string{
 	// needs the send scope; it does not need send_enabled (#1175).
 	"save_draft": {"telegram:messages:send"},
 	// mark_read shows the other side a read receipt: a write like a send.
-	"mark_read":           {"telegram:messages:send"},
-	"prepare_pin_message": {"telegram:messages:pin"},
-	"pin_message":         {"telegram:messages:pin"},
+	"mark_read":   {"telegram:messages:send"},
+	"pin_message": {"telegram:messages:pin"},
 	// core-reply only (toolprofile.ProfileOnly). draft_reply sends nothing
 	// but issues the confirmation send_reply consumes, so like
 	// prepare_send_message it needs the send scope.

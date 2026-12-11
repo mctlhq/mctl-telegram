@@ -58,7 +58,6 @@ func TestClassifyToolResultReason_MatchesHandlerLiterals(t *testing.T) {
 		{"confirmation wrong pair", "confirmation_id was issued for a different (peer, text) — re-run prepare_send_message", ReasonConfirmationRejected},
 		{"confirmation wrong user", "confirmation_id belongs to another identity", ReasonConfirmationRejected},
 		{"confirmation not found", "confirmation_id not found, expired, or already used", ReasonNotFound},
-		{"confirmation required pin", "confirmation_id required — call prepare_pin_message first", ReasonInvalidArgument},
 		{"confirmation required media", "confirmation_id required — call prepare_get_media first", ReasonInvalidArgument},
 		{"confirmation required send", "confirmation_id required — call prepare_send_message first", ReasonInvalidArgument},
 

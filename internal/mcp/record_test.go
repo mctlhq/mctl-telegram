@@ -832,19 +832,19 @@ func TestRefusalPaths_AuditOneErrorRow(t *testing.T) {
 		if !limiter.AllowPeerN(id, telegram.PeerLimitKey(peer), audit.PeerSendCap, audit.PeerSendCap, audit.PeerWindow) {
 			t.Fatal("could not drain the per-peer budget")
 		}
-		res := callTool(t, auth.With(context.Background(), id), mcpSrv, "prepare_pin_message",
+		res := callTool(t, auth.With(context.Background(), id), mcpSrv, "pin_message",
 			map[string]any{"peer": peer, "message_id": 7})
 		if !res.IsError {
 			t.Fatalf("expected a rate-limit refusal, got %+v", res)
 		}
-		want := [][2]string{{"prepare_pin_message:rate_limited", "error"}}
+		want := [][2]string{{"pin_message:rate_limited", "error"}}
 		if got := auditRows(uid); len(got) != 1 || got[0] != want[0] {
 			t.Fatalf("audit rows = %v, want %v", got, want)
 		}
 		if r := latestAuditReason(t, store, uid); r != ReasonRateLimited {
 			t.Fatalf("reason = %q, want %q", r, ReasonRateLimited)
 		}
-		assertNoSLOSample(t, "prepare_pin_message:rate_limited")
+		assertNoSLOSample(t, "pin_message:rate_limited")
 	})
 
 	t.Run("zero rows updated", func(t *testing.T) {
@@ -854,7 +854,7 @@ func TestRefusalPaths_AuditOneErrorRow(t *testing.T) {
 		}
 		id := &auth.Identity{UserID: uid, Scopes: []string{"account:manage"}}
 		res := callTool(t, auth.With(context.Background(), id), mcpSrv, "set_send_consent",
-			map[string]any{"enabled": true})
+			map[string]any{"enabled": false})
 		if !res.IsError {
 			t.Fatalf("expected a no-session refusal, got %+v", res)
 		}

@@ -763,3 +763,44 @@ func TestAssistantTools_RefuseWithoutService(t *testing.T) {
 }
 
 func second(_ mcplib.Tool, h mcpserver.ToolHandlerFunc) mcpserver.ToolHandlerFunc { return h }
+
+// The managed-data-flow consent is the owner's act on the manage page. A
+// tool call that carries one, as an argument or inside an update patch, is
+// refused with managed_consent_required and changes nothing.
+func TestAssistantWrites_RefuseConsentFromToolCall(t *testing.T) {
+	f := newAssistantFixture(t, nil, nil)
+	f.srv.ManageURL = "https://tg.example/telegram/connect/manage"
+	first := f.install(nil)
+	before := f.stored()
+
+	cases := []struct {
+		name string
+		h    mcpserver.ToolHandlerFunc
+		tool string
+		args map[string]any
+	}{
+		{"install argument", f.inst, "install_assistant", map[string]any{
+			"name": "hr-recruiter", "version": "0.1.0", "values": fullValues(),
+			"runtime": "managed", "consent": "managed-data-flow/v1",
+		}},
+		{"update argument", f.update, "update_install", map[string]any{
+			"patch": map[string]any{"runtime": "managed"}, "consent": "managed-data-flow/v1",
+			"expected_revision": first.InstallRevision,
+		}},
+		{"inside the patch", f.update, "update_install", map[string]any{
+			"patch":             map[string]any{"runtime": "managed", "consent": "managed-data-flow/v1"},
+			"expected_revision": first.InstallRevision,
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			res, text := f.call(f.ctx, tc.h, tc.tool, tc.args)
+			if !res.IsError || !strings.Contains(text, "managed_consent_required") || !strings.Contains(text, f.srv.ManageURL) {
+				t.Fatalf("%s with consent: %s", tc.tool, text)
+			}
+			if after := f.stored(); after.InstallRevision != before.InstallRevision {
+				t.Fatalf("install changed: revision %d -> %d", before.InstallRevision, after.InstallRevision)
+			}
+		})
+	}
+}

@@ -42,8 +42,7 @@ legacy worker-token path, documented under
 
 The first credential a newly registered device receives is read-only,
 regardless of the account's `send_enabled` value. Getting send
-capability is always the separate `set_send_consent` (or manage-page)
-step. A refresh after you grant consent is what adds
+capability is always the separate manage-page step. A refresh after you grant consent is what adds
 `telegram:messages:send` and `telegram:messages:pin`.
 
 This is why a just-activated daemon can list dialogs immediately and

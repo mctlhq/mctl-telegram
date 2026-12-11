@@ -16,8 +16,8 @@ The full list with schemas is `docs/tool-descriptors.json`. Highlights:
 
 - `list_dialogs`: Read-only list of dialogs.
 - `get_messages` & `get_unread_messages`: Read-only message history and unread items.
-- `send_message`, `send_media`, `edit_message`, `delete_messages`, `forward_messages`, `set_reaction`: write tools; sends are previews until the account owner enables `send_enabled` with `set_send_consent`.
-- `prepare_pin_message` & `pin_message`: Confirmed pinning with dry-run protection.
+- `send_message`, `send_media`, `edit_message`, `delete_messages`, `forward_messages`, `set_reaction`: write tools; sends are previews until the account owner turns sending on at the manage page (no tool call can).
+- `pin_message`: pin or unpin; refused unless sending is on.
 - `get_my_audit_log`: Cryptographic tamper-evident hash-chain audit log.
 - `disconnect_telegram_account` & `delete_telegram_account`: Account revocation and data deletion.
 - `list_assistants`, `install_assistant` & `update_install`: Choose and configure the assistant that answers on your own account; installs start paused, updates are merge patches checked against an install revision, and no output carries your stored values or notes.

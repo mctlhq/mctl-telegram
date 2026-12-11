@@ -626,10 +626,6 @@ func (s *Server) newMCPServer() *mcpserver.MCPServer {
 		s.addToolUI(srv, t, h)
 	}
 	{
-		t, h := s.toolPreparePinMessage()
-		s.addTool(srv, t, h)
-	}
-	{
 		t, h := s.toolPinMessage()
 		s.addTool(srv, t, h)
 	}

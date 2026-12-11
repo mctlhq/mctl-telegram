@@ -211,7 +211,7 @@
         "send-gate",
         "telegram:messages:pin"
       ],
-      "reason": "Pins a message in the caller's own dialog; requires the telegram:messages:pin scope, the open send gate and a confirmation id from prepare_pin_message."
+      "reason": "Pins a message in the caller's own dialog; requires the telegram:messages:pin scope and the open send gate, and spends the per-chat send budget."
     },
     {
       "name": "prepare_get_media",
@@ -220,14 +220,6 @@
         "telegram:messages:read"
       ],
       "reason": "Issues a confirmation id for one (peer, message_id) of the caller's own account; no bytes leave; gated on telegram:messages:read."
-    },
-    {
-      "name": "prepare_pin_message",
-      "enabled": true,
-      "upstream_gates": [
-        "telegram:messages:pin"
-      ],
-      "reason": "Issues a confirmation id for a later pin_message on the caller's own dialog; performs no Telegram action by itself."
     },
     {
       "name": "prepare_send_message",

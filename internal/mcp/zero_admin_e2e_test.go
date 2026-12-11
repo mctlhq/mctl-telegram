@@ -166,10 +166,15 @@ func TestZeroAdminOnboarding_EndToEnd(t *testing.T) {
 	assertNoServerSideSession("after the first credential")
 
 	// ---- owner grants send, from their OWN session ----
+	// No tool call turns sending on; the owner does it on the manage page,
+	// which writes the same account flag.
 	_, consentHandler := (&Server{Store: store}).toolSetSendConsent()
 	ownerCtx := auth.With(ctx, &auth.Identity{UserID: uid, TelegramID: tgID, Scopes: []string{"account:manage"}})
-	if res, err := consentHandler(ownerCtx, toolCall("set_send_consent", map[string]any{"enabled": true})); err != nil || res.IsError {
-		t.Fatalf("owner could not grant send consent: err=%v res=%+v", err, res)
+	if res, err := consentHandler(ownerCtx, toolCall("set_send_consent", map[string]any{"enabled": true})); err != nil || !res.IsError {
+		t.Fatalf("set_send_consent enabled=true must be refused: err=%v res=%+v", err, res)
+	}
+	if _, err := store.SetSendEnabled(ctx, uid, true); err != nil {
+		t.Fatalf("manage page grant: %v", err)
 	}
 
 	// The account flag flips at once — that is what makes a REVOKE immediate,
