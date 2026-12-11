@@ -4814,11 +4814,38 @@ existed, records no span at all.
 Absent and partial observations. A stage that did not happen has no span and no
 sample. A `partial` observation (`timer_missing`, `unknown_created_at`) means
 the process that ended the run did not see the claim (a restart or another
-replica) or the creation time is unknown: its `pa.attempt` span has
-`mctl.pa.observation=partial` and starts at its end, and no duration is
-invented. `missing/no_trace_context` is a job with no stored context. The
-`pa.job` span is written once, by the process whose conditional terminal update
-affected the row.
+replica) or the creation time is unknown. In the first case its `pa.attempt`
+span, where one is written, has `mctl.pa.observation=partial` and starts at its
+end, and no duration is invented. `missing/no_trace_context` is a job with no stored
+context.
+
+The `pa.job` span is written at most once, and some ways a job ends write none:
+
+- cancellation by `/new`, `/forget` or `/consent withdraw`, of a queued or a
+  claimed job;
+- cancellation while a claim is being taken, for example because the
+  conversation expired;
+- a claim released before handoff while a newer job of the principal is
+  queued;
+- a queued job replaced because a new conversation starts;
+- a cancellation found while a tool result is being recorded, for example
+  after the principal was removed from the allowlist;
+- a cancellation first seen by a process that did not see the claim.
+
+The draft refresh check can cancel a job in the same way as the tool result
+case; that path has not been tested. This list may not be complete. A lease
+expiry ended by a process that did not see the claim writes
+`pa.job` without a `pa.attempt` span, and a process that did not see the claim
+records no tool spans.
+
+A job cancelled because claiming it failed has failure reason `claim_failed`
+(#1596), and its row is `cancelled`. The outcome on its spans is `cancelled`
+when the failure would recur, and `failed` when the job reached the cap of
+five failed claims. If the claim itself failed, the job has a `pa.job` span
+with a `partial` observation that starts at its end, no span for the failed
+claim, and no `mctl_pa_run_unanswered_seconds` sample. If the claim was
+committed and then released before handoff, it also has a `pa.attempt` span,
+and the sample carries the same outcome.
 
 Drops. `rate(mctl_pa_trace_spans_dropped_total[5m])` is the exporter health. A
 slow, unreachable or refusing Collector makes the bounded in-memory queue drop
@@ -4853,6 +4880,98 @@ the logs stay on. No code change or migration is involved.
 Enablement preconditions. Tracing must not be enabled in any environment until
 the retention, RBAC, access isolation and deletion or expiry of the
 `job_id` -> `trace_id` -> Loki and Tempo path have been confirmed for the
-target tenant and recorded here. They are not recorded yet, so tracing stays
-off. Enabling it for the preview is a separate, separately approved gitops
-change.
+target tenant, recorded here and accepted by the owner. The record for the
+`labs` preview is below. It is not accepted yet, so tracing stays off. It does
+not cover production or any other tenant.
+
+### Tracing preconditions: labs preview (AC23, pilot P4)
+
+Status: **not accepted yet**.
+
+Retention. Configured values were read from the platform GitOps repository on
+2026-12-11 (`mctlhq/mctl-gitops` at `427c431d`). Check them again before
+sign-off.
+
+| Data | Logical retention (configured) | Physical deletion |
+|---|---|---|
+| Spans in Tempo | `block_retention` 336h (14 days) | not verified; bucket lifecycle age declared: 30 days |
+| Log lines in Loki carrying `job_id` and `trace_id` | `retention_period` 336h (14 days) | not verified; bucket lifecycle age declared: 60 days |
+| Span lines in the Collector's `debug` exporter output, collected into Loki | `retention_period` 336h (14 days) | not verified; bucket lifecycle age declared: 60 days |
+| Container log files on cluster nodes | not set by the values above | not verified |
+| `pa_jobs.trace_context` in the service database | finished jobs are swept after 48 hours while the PA is on; account deletion removes the account's jobs | not verified; database backups follow the backup policy |
+
+The 14-day values are configured retention in Loki and Tempo. They are not
+evidence that stored objects are gone after 14 days. The declared bucket
+lifecycle ages are 30 days (Tempo) and 60 days (Loki), counted from object
+creation, plus the provider's processing delay. Neither their effect nor any
+physical deletion has been verified, so no maximum age of stored data is
+claimed. These settings say nothing about copies elsewhere, including container
+log files on cluster nodes and database backups. Do not treat any run data as
+completely deleted without a recorded check.
+
+Logical retention is applied by a compactor to whole blocks or chunks, so a
+record can still be returned after 14 days. The Loki query window is 720h and
+does not hide older lines by itself. An earlier read-only check on 2026-11-30
+reported `labs` log lines, and traces of other services, for 13 to 14 days back
+and none for 15 days back or older. Its queries are not recorded here and it was
+not repeated. It would show absence from those queries only, and no PA trace
+existed.
+
+Synthetic data only. The first pilot must use synthetic accounts and synthetic
+messages, and no real user's conversation may run while tracing is enabled.
+Sampling is not limited to chosen accounts: it applies to every job the process
+queues. Check which principals may use the PA before the window.
+
+Read access (RBAC): **not accepted yet**. The owner records acceptance before
+tracing is enabled.
+
+Tenant isolation: **not accepted yet**. Tracing stays off until it is recorded
+here as accepted.
+
+Deletion on request. There is no verified procedure that deletes one run or one
+account from Tempo or Loki, and deleting a PA account does not remove them.
+Disabling tracing stops new spans and does not remove stored ones.
+
+Image digest pinning. A pilot window runs on one image digest per service,
+`mctl-telegram-preview` and `agent-worker-pa-preview` in `labs`. The window
+starts before the first baseline run and ends after the last evidence is read.
+This section provides no mechanism that holds the digests still, and every
+merge to `main` deploys the preview automatically. The window must not start
+until a hold mechanism is linked and both digests are filled in below. The
+record and the detection below are required in addition to it. Changes meant to
+be part of the window must be merged and deployed before it starts.
+
+- Record, per service, with the UTC time: the `mctlhq/mctl-gitops` commit read;
+  `image.tag` and `image.digest` from the service values; and for each pod its
+  name, uid, image, `imageID`, container start time and restart count.
+
+  ```
+  kubectl -n labs get pods -l app.kubernetes.io/instance=labs-<service> \
+    -o 'custom-columns=NAME:.metadata.name,UID:.metadata.uid,IMAGE:.spec.containers[0].image,IMAGEID:.status.containerStatuses[0].imageID,STARTED:.status.containerStatuses[0].state.running.startedAt,RESTARTS:.status.containerStatuses[0].restartCount'
+  ```
+
+- Start only if every pod's `imageID` digest equals `image.digest` in GitOps.
+- Take the record again before and after each batch of runs and at the end, and
+  read the GitOps history of both values files over the whole window, so a
+  change that was reverted between two records is also seen.
+- A changed tag or digest, an `imageID` that differs from GitOps, a pod uid,
+  start time or restart count that a restart listed in advance does not explain,
+  or a failed or partial read makes the window inconclusive. Its evidence does
+  not count. A pod from a listed restart must report the same digest.
+
+Before enabling, all of the following must be filled in. An empty line means
+not accepted.
+
+| Item | Value |
+|---|---|
+| Logical retention (14 days, configured) accepted | _not accepted yet_ |
+| Physical deletion unverified; declared lifecycle ages of 30 and 60 days accepted as configuration only | _not accepted yet_ |
+| Read access (RBAC) accepted | _not accepted yet_ |
+| Tenant isolation accepted | _not accepted yet_ |
+| Synthetic-data-only first pilot accepted, allowed principals checked | _not accepted yet_ |
+| Digest hold mechanism for the window (link) | _to be filled in_ |
+| Pinned image digests (sha256), server and agent worker | _to be filled in_ |
+| Owner sign-off (name, date) | _to be filled in_ |
+
+Acceptance does not enable tracing. Enabling it for the preview is a separate,
+separately approved gitops change.
