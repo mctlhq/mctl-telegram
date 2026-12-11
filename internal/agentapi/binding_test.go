@@ -1,12 +1,16 @@
 package agentapi
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/mctlhq/mctl-telegram/internal/audit"
 	"github.com/mctlhq/mctl-telegram/internal/auth"
 	"github.com/mctlhq/mctl-telegram/internal/auth/localjwt"
 	"github.com/mctlhq/mctl-telegram/internal/db"
@@ -293,5 +297,41 @@ func TestBinding_GetEventAllowsEveryTurnMember(t *testing.T) {
 	}
 	if rec := f.h.doAs(f.jobIdentity, "GET", "/event/"+f.evB, nil); rec.Code != http.StatusForbidden {
 		t.Fatalf("other event: status = %d", rec.Code)
+	}
+}
+
+// The refusal's detail left the audit row (#1271), so the log must carry it,
+// readable through the production redacting handler and without the requested
+// peer's Telegram id.
+// Mutation: drop the slog.Warn in denyBinding, or name its attribute "code".
+func TestBinding_RefusalLogsDetail(t *testing.T) {
+	f := newBindingFixture(t)
+	convA, convB := strconv.FormatInt(f.convA.ID, 10), strconv.FormatInt(f.convB.ID, 10)
+	cases := []struct{ name, path, tool, detail string }{
+		{"account_route", "/events", "get_events", "job credential cannot call an account-scoped route"},
+		{"event", "/event/" + f.evB, "get_event", "event is not the event of job=" + strconv.FormatInt(f.jobA, 10)},
+		{"lead", "/leads/" + strconv.FormatInt(f.leadB, 10), "get_lead", "token conv=" + convA + " lead conv=" + convB},
+		{"recruiter", "/recruiters/920002", "get_recruiter_profile", "requested peer is not the peer of conv=" + convA},
+		{"context", "/conversations/" + convB + "/context", "get_conversation_context", "token conv=" + convA + " request conv=" + convB},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			prev := slog.Default()
+			slog.SetDefault(slog.New(audit.NewRedactingHandler(slog.NewTextHandler(&logs, nil))))
+			defer slog.SetDefault(prev)
+			if rec := f.h.doAs(f.jobIdentity, "GET", tc.path, nil); rec.Code != http.StatusForbidden {
+				t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
+			}
+			out := logs.String()
+			for _, want := range []string{"tool=" + tc.tool, "deny_code=job_binding_mismatch", `detail="` + tc.detail + `"`} {
+				if strings.Count(out, want) != 1 {
+					t.Errorf("want %q exactly once in the log, got %q", want, out)
+				}
+			}
+			if strings.Contains(out, "920002") {
+				t.Errorf("the requested peer's Telegram id reached the log: %q", out)
+			}
+		})
 	}
 }

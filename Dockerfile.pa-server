@@ -1,0 +1,31 @@
+# The Personal Assistant's server half (cmd/pa-server): webhook, linking and
+# OAuth callback routes, run-loop routes, outbox, connector dispatcher. Go
+# only: no Node, no claude CLI, no Telegram login tools, no product-update
+# feed. The PA worker has its own image (Dockerfile.agent-worker).
+FROM golang:1.26.12-alpine@sha256:e48d0fb2a2d1aa6959b08cc4424ac6ec0f166af3812b6beec13b56dfc401c674 AS builder
+
+WORKDIR /app
+
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY . .
+
+ARG APP_VERSION=dev
+RUN CGO_ENABLED=0 GOOS=linux \
+    go build -ldflags="-s -w -X main.version=${APP_VERSION}" \
+    -o /pa-server ./cmd/pa-server
+
+FROM alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+
+RUN apk add --no-cache ca-certificates && \
+    addgroup -g 1000 app && \
+    adduser -D -u 1000 -G app app
+
+COPY --from=builder /pa-server /usr/local/bin/pa-server
+
+USER app:app
+
+EXPOSE 8080
+
+ENTRYPOINT ["pa-server"]

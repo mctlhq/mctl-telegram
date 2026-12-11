@@ -33,10 +33,11 @@ func TestFullChrome(t *testing.T) {
 		`<footer class="mctl-site-footer">`,
 		`<div class="mctl-site-container mctl-site-footer__inner">`,
 		`<nav class="mctl-site-footer__links"`,
-		"ui.mctl.ai/0.20.2/mctl.css",
+		// The pin comes from DesignVersion, so a bump is one edit in chrome.go.
+		"ui.mctl.ai/" + DesignVersion + "/mctl.css",
 		// global.css and site.css are pinned as a set with mctl.css.
-		"ui.mctl.ai/0.20.2/global.css",
-		"ui.mctl.ai/0.20.2/site.css",
+		"ui.mctl.ai/" + DesignVersion + "/global.css",
+		"ui.mctl.ai/" + DesignVersion + "/site.css",
 		"family=Onest:wght@300;400;500;600;700;800",
 		"Instrument+Serif",
 		"JetBrains+Mono",
@@ -98,6 +99,18 @@ func TestStylesheetIsVersionPinned(t *testing.T) {
 	}
 	if strings.Contains(out, `"https://ui.mctl.ai/mctl.css"`) {
 		t.Error("the floating (unversioned) stylesheet URL is back")
+	}
+	if !strings.Contains(out, `"https://ui.mctl.ai/`+DesignVersion+`/mctl.css"`) {
+		t.Errorf("the stylesheet must be pinned to DesignVersion %s", DesignVersion)
+	}
+}
+
+// The inline token subset names the upstream version it mirrors. That line is
+// prose, so a bump of DesignVersion that forgets to refresh the subset fails
+// here instead of drifting silently.
+func TestTokensCSSMirrorNamesPinnedVersion(t *testing.T) {
+	if want := "Mirrors @mctlhq/css " + DesignVersion + " "; !strings.Contains(tokensCSS, want) {
+		t.Fatalf("assets/tokens.css header must contain %q (refresh the subset with the pin)", want)
 	}
 }
 

@@ -161,6 +161,11 @@ type SealedFragment struct {
 	Provenance     Provenance
 	Sealed         []byte
 	CreatedAt      time.Time
+	// AfterSeq is set on a fragment a run appends: the last seq that run
+	// could see (jobs.Job.ContextSeq). History order puts the fragment
+	// after that seq and before anything that arrived while the run was
+	// going (#1661). 0 for a fragment stored on arrival.
+	AfterSeq int64
 }
 
 // ConsentState is the state of a consent row.
@@ -249,6 +254,9 @@ type Store interface {
 
 	// CreatePACallback stores an opaque callback id for the principal.
 	CreatePACallback(ctx context.Context, tx *sql.Tx, principal int64, id, action string, expiresAt time.Time) error
+	// PeekPACallback returns the action of (principal, id) as
+	// ConsumePACallback would, and deletes nothing.
+	PeekPACallback(ctx context.Context, tx *sql.Tx, principal int64, id string, now time.Time) (string, error)
 	// ConsumePACallback deletes and returns the action of (principal, id)
 	// if it exists and has not expired; otherwise ErrNotFound. Another
 	// principal's id is ErrNotFound and is left untouched.

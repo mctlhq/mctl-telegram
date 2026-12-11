@@ -135,8 +135,14 @@ func migratePAConvo(ctx context.Context, dbConn migrateDB, pg bool) error {
 	// (whose history this build cannot prove clean) and any insert that
 	// does not name the column is tainted; OpenPAConversation alone writes
 	// a clean row, and only when it creates one.
-	return addColumnIfMissing(ctx, dbConn, pg, "pa_conversations", "tainted",
-		"INTEGER NOT NULL DEFAULT 1", "INTEGER NOT NULL DEFAULT 1")
+	if err := addColumnIfMissing(ctx, dbConn, pg, "pa_conversations", "tainted",
+		"INTEGER NOT NULL DEFAULT 1", "INTEGER NOT NULL DEFAULT 1"); err != nil {
+		return err
+	}
+	// after_seq: see convo.SealedFragment.AfterSeq (#1661). 0 keeps every
+	// row that existed before the column in plain seq order.
+	return addColumnIfMissing(ctx, dbConn, pg, "pa_fragments", "after_seq",
+		"BIGINT NOT NULL DEFAULT 0", "INTEGER NOT NULL DEFAULT 0")
 }
 
 func unreadable(op string, err error) error {
@@ -434,10 +440,10 @@ func (s *Store) AppendPAFragment(ctx context.Context, tx *sql.Tx, f convo.Sealed
 		return fmt.Errorf("%w: fragment", convo.ErrInvalid)
 	}
 	res, err := tx.ExecContext(ctx,
-		`INSERT INTO pa_fragments(conversation_id, seq, principal, kind, provenance, sealed, created_at_ms)
-		 SELECT id, $1, principal, $2, $3, $4, $5 FROM pa_conversations
+		`INSERT INTO pa_fragments(conversation_id, seq, principal, kind, provenance, sealed, created_at_ms, after_seq)
+		 SELECT id, $1, principal, $2, $3, $4, $5, $8 FROM pa_conversations
 		 WHERE id = $6 AND principal = $7 AND closed_at_ms = 0`,
-		f.Seq, string(f.Kind), string(f.Provenance), f.Sealed, f.CreatedAt.UnixMilli(), f.ConversationID, f.Principal)
+		f.Seq, string(f.Kind), string(f.Provenance), f.Sealed, f.CreatedAt.UnixMilli(), f.ConversationID, f.Principal, f.AfterSeq)
 	if err != nil {
 		return fmt.Errorf("append pa fragment: %w", err)
 	}
@@ -512,8 +518,10 @@ func (s *Store) LoadPAFragments(ctx context.Context, principal int64, conversati
 		return nil, storeFault("load fragments: conversation", err)
 	}
 	rows, err := tx.QueryContext(ctx,
-		`SELECT conversation_id, seq, principal, kind, provenance, sealed, created_at_ms
-		 FROM pa_fragments WHERE conversation_id = $1 AND principal = $2 ORDER BY seq`,
+		`SELECT conversation_id, seq, principal, kind, provenance, sealed, created_at_ms, after_seq
+		 FROM pa_fragments WHERE conversation_id = $1 AND principal = $2
+		 ORDER BY CASE WHEN after_seq > 0 THEN after_seq ELSE seq END,
+		          CASE WHEN after_seq > 0 THEN 1 ELSE 0 END, seq`,
 		conversationID, principal)
 	if err != nil {
 		return nil, storeFault("load fragments", err)
@@ -526,7 +534,7 @@ func (s *Store) LoadPAFragments(ctx context.Context, principal int64, conversati
 			kind, prov string
 			createdMS  int64
 		)
-		if err := rows.Scan(&f.ConversationID, &f.Seq, &f.Principal, &kind, &prov, &f.Sealed, &createdMS); err != nil {
+		if err := rows.Scan(&f.ConversationID, &f.Seq, &f.Principal, &kind, &prov, &f.Sealed, &createdMS, &f.AfterSeq); err != nil {
 			return nil, rowRead("load fragments: scan", err)
 		}
 		f.Kind, f.Provenance = convo.Kind(kind), convo.Provenance(prov)
@@ -567,6 +575,25 @@ func (s *Store) ConsumePACallback(ctx context.Context, tx *sql.Tx, principal int
 	}
 	if err != nil {
 		return "", unreadable("consume callback", err)
+	}
+	return action, nil
+}
+
+// PeekPACallback implements convo.Store: ConsumePACallback's read without
+// the delete.
+func (s *Store) PeekPACallback(ctx context.Context, tx *sql.Tx, principal int64, id string, now time.Time) (string, error) {
+	if tx == nil || principal <= 0 || id == "" {
+		return "", fmt.Errorf("%w: callback", convo.ErrInvalid)
+	}
+	var action string
+	err := tx.QueryRowContext(ctx,
+		`SELECT action FROM pa_callbacks WHERE principal = $1 AND id = $2 AND expires_at_ms > $3`,
+		principal, id, now.UnixMilli()).Scan(&action)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", convo.ErrNotFound
+	}
+	if err != nil {
+		return "", unreadable("peek callback", err)
 	}
 	return action, nil
 }

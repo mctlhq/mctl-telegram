@@ -15,11 +15,12 @@ Per provider attempt (a `/turn` plus a provider call), on the worker:
 
 - the configured model (`AGENT_MODEL`) and the returned model class:
   `same`, `different` or `absent`, from the response's top-level `model`
-  field (non-streamed, or the first streamed chunk that carries one). A
-  response with no `model` is `absent`; the configured model is never
-  substituted for it. The returned string is sanitized (printable ASCII, at
-  most 128 bytes) and appears only in the `returned_model` log field, never
-  as a metric label;
+  field (non-streamed, or the first streamed chunk that carries one). It is
+  `absent` when there is nothing to compare: the response has no `model`, or
+  no model is configured (the returned one is then still logged). The
+  configured model is never substituted for a missing one. The returned
+  string is sanitized (printable ASCII, at most 128 bytes) and appears only in
+  the `returned_model` log field, never as a metric label of the worker;
 - the outcome: `ok`, `error`, `timeout`, `cancelled`, `rate_limited`,
   `server_error`, and whether usage was `reported` or `unreported`;
 - `prompt_tokens` and `completion_tokens`, and
@@ -73,7 +74,9 @@ nothing):
   which mirrors `jobs.Settle`)
 - `mctl_pa_run_usage_reports_total{coverage}` (`none` when the reply carried
   no valid report)
-- `mctl_pa_run_tokens_total{direction,model}`
+- `mctl_pa_run_tokens_total{direction,model}` (`model` is the one the worker
+  reported, bounded by a set of `MaxUsageModelLabels` values of its own, apart
+  from the managed-runtime usage counters)
 - the log line `pa run settled` with `settle_basis` and `usage_coverage`.
 
 Ledger: the success reply may carry an optional `usage` object. It is stored

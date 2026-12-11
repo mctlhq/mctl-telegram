@@ -77,6 +77,11 @@ func TestRun_OpenAIFailsClosedPerSetting(t *testing.T) {
 		{"AGENT_OPENAI_MIN_INTERVAL", "-1s"},
 		{"AGENT_OPENAI_MAX_OUTPUT_TOKENS", "0"},
 		{"AGENT_OPENAI_MAX_OUTPUT_TOKENS", "many"},
+		{"AGENT_OPENAI_EXTRA_BODY", `{"thinking":`},
+		{"AGENT_OPENAI_EXTRA_BODY", `["thinking"]`},
+		{"AGENT_OPENAI_EXTRA_BODY", `{"":1}`},
+		{"AGENT_OPENAI_EXTRA_BODY", `{"max_tokens":999999}`},
+		{"AGENT_OPENAI_EXTRA_BODY", `{"tools":[]}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.key+"="+tc.val, func(t *testing.T) {

@@ -518,7 +518,7 @@ func (s *Store) GetAccessTier(ctx context.Context, tgID int64) (string, error) {
 // auto-approve rule themselves — see ResolveScopes / the digest.
 func (s *Store) ListIdentities(ctx context.Context) ([]IdentityRow, error) {
 	now := time.Now().UTC()
-	idleCutoff := now.Add(-idleSessionTTL)
+	idleCutoff := now.Add(-IdleSessionTTL)
 	query := `SELECT u.telegram_login_id, u.telegram_username, u.telegram_display_name,
 	        u.access_tier, u.created_at,
 	        u.telegram_first_name, u.telegram_last_name, u.telegram_language_code,
@@ -916,7 +916,7 @@ func (s *Store) saveSession(ctx context.Context, userID int64, plaintext []byte,
 	now := time.Now().UTC()
 	// An exempt identity gets a NULL expires_at, which every absolute-TTL
 	// reader already treats as "never expires" — see WithAbsoluteTTLExempt.
-	var expires any = now.Add(absoluteSessionTTL)
+	var expires any = now.Add(AbsoluteSessionTTL)
 	if s.ttlExempt[telegramUserID] {
 		expires = nil
 	}
@@ -985,12 +985,14 @@ func (s *Store) ActiveSessionsSharingAccount(ctx context.Context, userID, telegr
 }
 
 // Session TTL policy. Borrow refuses a session whose last_used_at is older
-// than idleSessionTTL OR whose expires_at is in the past. Sessions are
-// stamped expires_at = connected_at + absoluteSessionTTL on insert and the
+// than IdleSessionTTL OR whose expires_at is in the past. Sessions are
+// stamped expires_at = connected_at + AbsoluteSessionTTL on insert and the
 // Migrate backfill applies the same delta to legacy rows.
 const (
-	idleSessionTTL     = 30 * 24 * time.Hour
-	absoluteSessionTTL = 90 * 24 * time.Hour
+	// IdleSessionTTL is the maximum inactivity period for a hosted session.
+	IdleSessionTTL = 30 * 24 * time.Hour
+	// AbsoluteSessionTTL is the maximum age of a hosted session.
+	AbsoluteSessionTTL = 90 * 24 * time.Hour
 )
 
 // LoadSession returns the decrypted session blob for the active telegram
@@ -1812,7 +1814,7 @@ var ErrTelegramIdentityAmbiguous = errors.New("telegram identity is ambiguous")
 type SessionExpiryReason string
 
 const (
-	ReasonIdle     SessionExpiryReason = "idle-expiry"     // last_used_at older than idleSessionTTL
+	ReasonIdle     SessionExpiryReason = "idle-expiry"     // last_used_at older than IdleSessionTTL
 	ReasonAbsolute SessionExpiryReason = "absolute-expiry" // expires_at in the past
 )
 
@@ -1872,7 +1874,7 @@ func (s *Store) CheckSessionValid(ctx context.Context, userID int64) (SessionExp
 		_, _ = s.RevokeSessionByID(ctx, userID, rowID, "absolute_expiry", "")
 		return ReasonAbsolute, fmt.Errorf("%w: %s", ErrSessionExpired, ReasonAbsolute)
 	}
-	if lastUsed.Valid && !s.ttlExempt[tgUserID.Int64] && now.Sub(lastUsed.Time) > idleSessionTTL {
+	if lastUsed.Valid && !s.ttlExempt[tgUserID.Int64] && now.Sub(lastUsed.Time) > IdleSessionTTL {
 		_, _ = s.RevokeSessionByID(ctx, userID, rowID, "idle_expiry", "")
 		return ReasonIdle, fmt.Errorf("%w: %s", ErrSessionExpired, ReasonIdle)
 	}
@@ -1890,7 +1892,7 @@ func (s *Store) CheckSessionValid(ctx context.Context, userID int64) (SessionExp
 // separately so the sweeper can label revoked rows by reason.
 func (s *Store) SweepExpiredSessions(ctx context.Context) (int64, error) {
 	now := time.Now().UTC()
-	idleCutoff := now.Add(-idleSessionTTL)
+	idleCutoff := now.Add(-IdleSessionTTL)
 	idlePredicate := `(last_used_at IS NOT NULL AND last_used_at < $2)`
 	args := []any{now, idleCutoff}
 	if clause, exemptArgs := s.ttlExemptClause(3); clause != "" {
@@ -1921,7 +1923,7 @@ func (s *Store) SweepExpiredSessions(ctx context.Context) (int64, error) {
 // wired.
 func (s *Store) SweepIdleSessions(ctx context.Context) (int64, error) {
 	now := time.Now().UTC()
-	idleCutoff := now.Add(-idleSessionTTL)
+	idleCutoff := now.Add(-IdleSessionTTL)
 	// revoked_reason is stamped here too: the sweeps are the path that
 	// actually fires for an idle session (no request arrives to trigger the
 	// lazy CheckSessionValid revoke), so without it the digest's
@@ -2264,6 +2266,9 @@ type ToolCall struct {
 	ErrMsg       string
 	CallPath     string // "local" for relay-forwarded calls, "" for hosted
 	Reason       string // operator-only; never hashed (see hashAuditEntry)
+	// DenyCode is the stable denial code (#1271); empty is stored as NULL.
+	// Unlike Reason it is hashed when set.
+	DenyCode string
 }
 
 // previousAuditHash returns the hash a user's next audit row chains from. Only
@@ -2355,12 +2360,23 @@ func (s *Store) LogToolCallChecked(ctx context.Context, c ToolCall) error {
 
 // logToolCallTx is the audit insert itself, in the caller's transaction:
 // it reads the user's previous entry hash and inserts the chained,
-// scrubbed row. LogToolCallChecked is its caller for every audit row but
-// one kind: DrainPAAuditEvents uses it to append a queued Personal
-// Assistant event and delete the queue row in one commit.
+// scrubbed row. LogToolCallChecked wraps it in its own transaction. Two
+// other callers need the row and their own change in one commit:
+// DrainPAAuditEvents appends a queued Personal Assistant event and deletes
+// the queue row, and the agent action store records a denial together with
+// its audit row (#1271).
+//
+// It does not commit, and it uses the caller's ctx (no cancellation
+// shield): a cancelled caller rolls both writes back.
+//
+// Concurrency: like the standalone path it reads the user's previous hash
+// without a user-level lock, so two concurrent writers for one user can
+// chain from the same predecessor (#1277). Same-transaction atomicity is
+// not writer serialization.
 func logToolCallTx(ctx context.Context, tx *sql.Tx, c ToolCall) error {
 	userID, tool, peerRedacted, status := c.UserID, c.Tool, c.PeerRedacted, c.Status
 	errMsg, callPath, reason := c.ErrMsg, c.CallPath, c.Reason
+	denyCode := sql.NullString{String: c.DenyCode, Valid: c.DenyCode != ""}
 	// Microseconds are what Postgres keeps of a timestamp. The hash covers
 	// created_at in nanoseconds, so a finer value would never verify again
 	// once read back.
@@ -2398,14 +2414,14 @@ func logToolCallTx(ctx context.Context, tx *sql.Tx, c ToolCall) error {
 	if err != nil {
 		return fmt.Errorf("audit %s: select: %w", tool, err)
 	}
-	entry := hashAuditEntry(prev, userID, tool, peerRedacted, status, errMsg, sql.NullString{String: callPath, Valid: true}, createdAt, edge)
+	entry := hashAuditEntryWithDenyCode(prev, userID, tool, peerRedacted, status, errMsg, sql.NullString{String: callPath, Valid: true}, createdAt, edge, denyCode)
 
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO audit_logs(user_id, tool_name, peer_redacted, status, error, created_at, prev_hash, entry_hash, call_path,
-		 	edge_request_id, edge_route, mcp_method, mcp_name, protocol_version, reason)
-		 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+			edge_request_id, edge_route, mcp_method, mcp_name, protocol_version, reason, deny_code)
+		 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
 		userID, tool, nullable(peerRedacted), status, nullable(errMsg), createdAt, prev, entry, callPath,
-		nullable(edge.RequestID), nullable(edge.Route), nullable(edge.MCPMethod), nullable(edge.MCPName), nullable(edge.ProtocolVersion), nullable(reason),
+		nullable(edge.RequestID), nullable(edge.Route), nullable(edge.MCPMethod), nullable(edge.MCPName), nullable(edge.ProtocolVersion), nullable(reason), nullable(c.DenyCode),
 	); err != nil {
 		return fmt.Errorf("audit %s: insert: %w", tool, err)
 	}
@@ -2445,7 +2461,7 @@ func (s *Store) VerifyAuditChain(ctx context.Context, userID int64) (AuditChainV
 	}
 	rows, err := s.DB.QueryContext(ctx,
 		`SELECT id, tool_name, peer_redacted, status, error, created_at, prev_hash, entry_hash, call_path,
-		 	edge_request_id, edge_route, mcp_method, mcp_name, protocol_version
+			edge_request_id, edge_route, mcp_method, mcp_name, protocol_version, deny_code
 		 FROM audit_logs
 		 WHERE user_id = $1
 		 ORDER BY id ASC`,
@@ -2474,9 +2490,10 @@ func (s *Store) VerifyAuditChain(ctx context.Context, userID int64) (AuditChainV
 			mcpMethod sql.NullString
 			mcpName   sql.NullString
 			protoVer  sql.NullString
+			denyCode  sql.NullString
 		)
 		if err := rows.Scan(&id, &tool, &peer, &status, &errCol, &createdAt, &prevHash, &entryHash, &callPath,
-			&edgeID, &edgeRoute, &mcpMethod, &mcpName, &protoVer); err != nil {
+			&edgeID, &edgeRoute, &mcpMethod, &mcpName, &protoVer, &denyCode); err != nil {
 			return AuditChainVerification{}, fmt.Errorf("scan audit: %w", err)
 		}
 		edge := auditEdge{
@@ -2506,7 +2523,7 @@ func (s *Store) VerifyAuditChain(ctx context.Context, userID int64) (AuditChainV
 			}, nil
 		}
 		hashAt := func(at time.Time) []byte {
-			return hashAuditEntry(prevHash, userID, tool, peer.String, status, errCol.String, callPath, at, edge)
+			return hashAuditEntryWithDenyCode(prevHash, userID, tool, peer.String, status, errCol.String, callPath, at, edge, denyCode)
 		}
 		matches := bytesEqual(hashAt(createdAt), entryHash)
 		if !matches && pg {

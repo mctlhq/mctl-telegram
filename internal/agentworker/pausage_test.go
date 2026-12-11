@@ -189,6 +189,28 @@ func TestPAUsage_ReturnedModelClass(t *testing.T) {
 	}
 }
 
+// With no configured model nothing is compared: a returned model is classed
+// absent, and is still logged.
+func TestPAUsage_NoConfiguredModelIsAbsent(t *testing.T) {
+	const returned = "test-org/Model-A-2026"
+	f, srv := newPAFake(t)
+	w, rec := newUsageWorker(srv, &paScriptModel{f: f, results: []*ChatResult{withModel(answer("Hi.", 10, 5), returned)}})
+	w.ModelName = ""
+	ctx, run := withPAUsageRun(context.Background())
+	if out, err := w.Run(ctx, paClaimFor(time.Now())); err != nil || out != PAReplied {
+		t.Fatalf("run = %s, %v", out, err)
+	}
+	if want := []string{"/absent/ok/reported"}; !slices.Equal(rec.attempts, want) {
+		t.Errorf("attempts = %v, want %v", rec.attempts, want)
+	}
+	if u := replyUsage(t, f); u["returned_model_class"] != "absent" {
+		t.Errorf("usage = %v", u)
+	}
+	if a := attrMap(run.attrs(w)); a["returned_model"] != returned {
+		t.Errorf("attrs = %v", a)
+	}
+}
+
 // T4: a retried 5xx attempt leaves coverage partial and cost_usd as before.
 func TestPAUsage_RetryIsPartialAndCostUnchanged(t *testing.T) {
 	f, srv := newPAFake(t)

@@ -134,6 +134,39 @@ func LoadPATools(c *Config, getenv func(string) string) (*PATools, error) {
 	if c == nil || !c.PAEnabled {
 		return nil, nil
 	}
+	t, err := LoadPAConnections(c, getenv)
+	if err != nil {
+		return nil, err
+	}
+	if !t.AnyEnabled() {
+		return t, nil
+	}
+	base, err := paPublicBase(c.PublicBaseURL)
+	if err != nil {
+		return nil, err
+	}
+	if err := loadPALinking(t, getenv, base); err != nil {
+		return nil, err
+	}
+	return t, nil
+}
+
+// LoadPAConnections reads the part of the tools settings that the connection
+// manager needs: every server's flag, the KEK and each enabled server's
+// OAuth registration. Unlike LoadPATools it does not depend on PA_ENABLED:
+// the main server revokes a deleted account's provider tokens through the
+// manager whether or not it runs the PA loop itself (the PA may live in
+// cmd/pa-server). It reads no bot, webhook or linking setting.
+//
+// It fails closed in the same way as LoadPATools: a flag that is not empty,
+// "true" or "false", a missing or invalid KEK or registration of an enabled
+// server is an error. With no server enabled it returns a PATools for which
+// AnyEnabled is false, which is "nothing could have been connected", not an
+// unreadable configuration.
+func LoadPAConnections(c *Config, getenv func(string) string) (*PATools, error) {
+	if c == nil {
+		return nil, errors.New("PA tools: config is required")
+	}
 	t := &PATools{Servers: map[connection.Server]PAServer{}}
 	for _, name := range paToolServers {
 		on, err := paBool(getenv, PAServerEnv(name, "ENABLED"))
@@ -150,9 +183,6 @@ func LoadPATools(c *Config, getenv func(string) string) (*PATools, error) {
 		return nil, err
 	}
 	if err := loadPAKEK(t, getenv); err != nil {
-		return nil, err
-	}
-	if err := loadPALinking(t, getenv, base); err != nil {
 		return nil, err
 	}
 	for _, name := range paToolServers {

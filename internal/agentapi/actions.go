@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -44,7 +45,7 @@ func (s *Server) loadProfile(w http.ResponseWriter, ctx context.Context, userID 
 // policy-denial metric; the response keeps its 400 and message.
 func (s *Server) denyJobBinding(w http.ResponseWriter, ctx context.Context, userID int64, tool, surface, msg string) {
 	s.m.CountPolicyDenial(string(policy.DenyJobBindingMismatch), surface)
-	if err := s.auditChecked(ctx, userID, tool, "denied", "conversation binding: "+string(policy.DenyJobBindingMismatch)+": "+msg); err != nil {
+	if err := s.auditDenied(ctx, userID, tool, auditErrBinding(policy.DenyJobBindingMismatch), policy.DenyJobBindingMismatch); err != nil {
 		writeBindingAuditFailure(w, tool, err)
 		return
 	}
@@ -152,6 +153,26 @@ type actionResponse struct {
 	Reasons      []string `json:"reasons,omitempty"`
 	Status       string   `json:"status"`
 	ApprovalCode string   `json:"approval_code,omitempty"`
+	// Next tells the worker what it may still do with this job (#1646).
+	Next string `json:"next,omitempty"`
+}
+
+// What actionResponse.Next says. Without it a model reads a denial as an
+// invitation to redraft and spends every turn of every attempt on it.
+const (
+	nextRedraft = "This draft was denied because of its text. Fix it and call propose_reply again."
+	nextFinal   = "This decision is final for this job. Do not call propose_reply again; call complete_agent_job."
+)
+
+func nextStep(jobID int64, persisted db.AgentAction) string {
+	switch {
+	case jobID == 0 || persisted.Status == db.ActionApproved:
+		return ""
+	case persisted.Status == db.ActionDenied && policy.Redraftable(persisted.PolicyReasons):
+		return nextRedraft
+	default:
+		return nextFinal
+	}
 }
 
 // pauseAlertWindow bounds how often an account is told that autopilot pause
@@ -333,12 +354,17 @@ func (s *Server) handleProposeReply(w http.ResponseWriter, r *http.Request) {
 		PolicyDecision: string(result.Decision), PolicyReasons: strings.Join(result.Reasons, "; "),
 	}
 
+	if req.JobID != 0 {
+		base.SupersedeDeniedReasons = policy.RedraftableReasons()
+	}
+
 	var actionID int64
 	var approvalCode string
 	notificationQueued := false
 	switch result.Decision {
 	case policy.Deny:
 		base.Status = db.ActionDenied
+		base.DenyCode = string(result.DenyCode())
 		actionID, err = s.Store.InsertAgentAction(ctx, base)
 	case policy.RequireApproval:
 		base.Status = db.ActionPendingApproval
@@ -479,14 +505,29 @@ func (s *Server) handleProposeReply(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	s.audit(ctx, id.UserID, "propose_reply", "ok", "")
+	// A denied action already left its own denial audit row, in the same
+	// transaction as the insert (#1271); a successful "ok" row for the call
+	// would contradict it, so it is written only for a call that did not end
+	// denied. This reads the persisted row, so a replay is judged the same way.
+	if persisted.Status != db.ActionDenied {
+		s.audit(ctx, id.UserID, "propose_reply", "ok", "")
+	}
 	responseReasons := result.Reasons
 	if persisted.PolicyReasons != "" {
 		responseReasons = strings.Split(persisted.PolicyReasons, "; ")
 	}
+	// Codes and ids only: the draft, the reasons' quoted settings and the
+	// peer stay out of the log.
+	attrs := []any{"user_id", id.UserID, "job_id", req.JobID, "action_id", actionID,
+		"decision", persisted.PolicyDecision, "status", persisted.Status}
+	if result.Decision == policy.Deny {
+		attrs = append(attrs, "evaluated_deny_code", string(result.DenyCode()))
+	}
+	slog.Info("agent propose_reply decided", attrs...)
 	writeJSON(w, http.StatusOK, actionResponse{
 		ActionID: actionID, Decision: persisted.PolicyDecision, Reasons: responseReasons,
 		Status: persisted.Status, ApprovalCode: approvalCode,
+		Next: nextStep(req.JobID, *persisted),
 	})
 }
 
@@ -783,7 +824,7 @@ func (s *Server) handleOwnerFacing(w http.ResponseWriter, r *http.Request, actio
 		JobID: req.JobID, Attempt: req.Attempt, ConversationID: req.ConversationID, UserID: id.UserID,
 		ActionType: actionType, Intent: req.Intent, Payload: req.Text,
 		PolicyDecision: string(result.Decision), PolicyReasons: strings.Join(result.Reasons, "; "),
-		Status: status,
+		Status: status, DenyCode: string(result.DenyCode()),
 	})
 	if errors.Is(err, db.ErrAgentJobNotFound) {
 		// Covers both a truly bogus/foreign job_id and InsertAgentAction's
@@ -816,7 +857,9 @@ func (s *Server) handleOwnerFacing(w http.ResponseWriter, r *http.Request, actio
 		persistedReasons = strings.Split(persisted.PolicyReasons, "; ")
 	}
 	if persisted.Status == db.ActionDenied {
-		s.audit(ctx, id.UserID, tool, "denied", persisted.PolicyReasons)
+		// No tool audit row: the agent_action_denied row written in the
+		// transition's own transaction is the authoritative record, and a
+		// tool row would carry the reason prose and duplicate on replay.
 		writeJSON(w, http.StatusOK, map[string]any{
 			"action_id": actionID, "decision": persisted.PolicyDecision, "reasons": persistedReasons,
 		})

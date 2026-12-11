@@ -46,7 +46,7 @@ var phase2Idents = map[string]map[string]bool{
 	// field's declaration, the loop reading it, the constructor that
 	// builds the set, and buildPA handing that set to the loop.
 	"ApproveTools": {
-		phase2Constructor: true, "cmd/server/pa_wiring.go:buildPA": true,
+		phase2Constructor: true, "internal/paserver/pa_wiring.go:BuildPAWithConnections": true,
 		"internal/pa/runloop.go:": true, "internal/pa/runloop.go:NewRunLoop": true,
 	},
 }
@@ -56,7 +56,7 @@ var phase2Idents = map[string]map[string]bool{
 // check of PA_WRITES_ENABLED to stand before every Phase 2 identifier in
 // it.
 const (
-	phase2Constructor = "cmd/server/pa_writes.go:buildPAWrites"
+	phase2Constructor = "internal/paserver/pa_writes.go:buildPAWrites"
 	// phase2FlagReader is the function whose result the constructor's
 	// check tests; cmd/server's tests prove it reads PA_WRITES_ENABLED and
 	// that unreadable is off.
@@ -241,7 +241,7 @@ func isFlagGate(is *ast.IfStmt, flag string) bool {
 
 // TestPhase2GateViolations_Detects proves the constructor check both ways.
 func TestPhase2GateViolations_Detects(t *testing.T) {
-	const rel = "cmd/server/pa_writes.go"
+	const rel = "internal/paserver/pa_writes.go"
 	run := func(body string) (bool, []string) {
 		fset := token.NewFileSet()
 		f, err := parser.ParseFile(fset, "pa_writes.go", "package main\nfunc buildPAWrites(pt *paTools) (*paWrites, error) {\n"+body+"\n}", parser.SkipObjectResolution)
@@ -499,10 +499,10 @@ func TestPhase2Violations_Detects(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if v := phase2Violations(fset, f, "cmd/server/pa_writes.go"); len(v) != 0 {
+		if v := phase2Violations(fset, f, "internal/paserver/pa_writes.go"); len(v) != 0 {
 			t.Errorf("allowlisted constructor reported: %v", v)
 		}
-		if v := phase2Violations(fset, f, "cmd/server/pa_tools.go"); len(v) == 0 {
+		if v := phase2Violations(fset, f, "internal/paserver/pa_tools.go"); len(v) == 0 {
 			t.Error("the constructor's body in another file: not reported")
 		}
 	}

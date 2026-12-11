@@ -46,6 +46,12 @@ type fakeServer struct {
 	callResult string
 	// calls records the params of every tools/call.
 	calls []string
+	// initFail and listFail are statuses answered, one per request and in
+	// order, to initialize and to tools/list before they start succeeding
+	// (#1620). retryAfter is sent as Retry-After with each of them.
+	initFail   []int
+	listFail   []int
+	retryAfter string
 }
 
 func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -89,9 +95,21 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var result string
 	switch m.Method {
 	case "initialize":
+		if len(f.initFail) > 0 {
+			st := f.initFail[0]
+			f.initFail = f.initFail[1:]
+			f.failWith(w, st)
+			return
+		}
 		w.Header().Set("Mcp-Session-Id", "sess-1")
 		result = `{"protocolVersion":"2025-06-18","capabilities":{},"serverInfo":{"name":"fake","version":"1"}}`
 	case "tools/list":
+		if len(f.listFail) > 0 {
+			st := f.listFail[0]
+			f.listFail = f.listFail[1:]
+			f.failWith(w, st)
+			return
+		}
 		var p struct {
 			Cursor string `json:"cursor"`
 		}
@@ -138,6 +156,13 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 	}
 	_, _ = io.WriteString(w, msg)
+}
+
+func (f *fakeServer) failWith(w http.ResponseWriter, status int) {
+	if f.retryAfter != "" {
+		w.Header().Set("Retry-After", f.retryAfter)
+	}
+	w.WriteHeader(status)
 }
 
 func testEndpoint(t *testing.T, f *fakeServer) *Endpoint {

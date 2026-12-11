@@ -51,24 +51,60 @@ func systemPrompts(t *testing.T, c *PAClaim) []string {
 	return out
 }
 
-// TestPASystemPrompt_WithoutWriteToolsIsPhase1: a claim that offers no
-// approve-tier tool (no tools at all, or reads only) gets the Phase 1
-// prompt byte for byte, so with PA_WRITES_ENABLED off nothing the model
-// reads has changed.
+// TestPASystemPrompt_WithoutWriteToolsIsPhase1: a claim that offers reads
+// only gets the Phase 1 prompt byte for byte, so with PA_WRITES_ENABLED off
+// nothing such a run reads has changed.
 func TestPASystemPrompt_WithoutWriteToolsIsPhase1(t *testing.T) {
 	if paSystemPrompt != paPromptPhase1 {
 		t.Fatalf("paSystemPrompt changed:\n%s", paSystemPrompt)
 	}
-	now := time.Now()
-	for name, c := range map[string]*PAClaim{"no tools": paClaimFor(now), "read tools": paToolClaim(now)} {
-		if got := paSystemPromptFor(c); got != paPromptPhase1 {
-			t.Errorf("%s: paSystemPromptFor =\n%s", name, got)
+	c := paToolClaim(time.Now())
+	if got := paSystemPromptFor(c); got != paPromptPhase1 {
+		t.Errorf("paSystemPromptFor =\n%s", got)
+	}
+	for i, got := range systemPrompts(t, c) {
+		if got != paPromptPhase1 {
+			t.Errorf("model call %d was sent the system prompt\n%s", i, got)
 		}
-		for i, got := range systemPrompts(t, c) {
-			if got != paPromptPhase1 {
-				t.Errorf("%s: model call %d was sent the system prompt\n%s", name, i, got)
-			}
+	}
+}
+
+// TestPASystemPrompt_NoTools: a claim that offers no tool must not be told
+// about tools that look things up (#1568). Only that line differs from the
+// Phase 1 prompt, and a known actions hint is still added.
+func TestPASystemPrompt_NoTools(t *testing.T) {
+	c := paClaimFor(time.Now())
+	if len(c.Tools) != 0 {
+		t.Fatalf("the claim offers %d tools", len(c.Tools))
+	}
+	got := paSystemPromptFor(c)
+	for _, not := range []string{"Any tools you are offered", "they can look things up", "You may be offered none"} {
+		if strings.Contains(got, not) {
+			t.Errorf("the no-tools prompt says %q", not)
 		}
+	}
+	for _, want := range []string{"You have no tools in this chat", "you cannot search, look anything up", "do not guess"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the no-tools prompt lacks %q", want)
+		}
+	}
+	phase1, none := strings.Split(paPromptPhase1, "\n"), strings.Split(got, "\n")
+	if len(none) != len(phase1) {
+		t.Fatalf("%d lines, want %d", len(none), len(phase1))
+	}
+	for i := range phase1 {
+		if i != 3 && phase1[i] != none[i] {
+			t.Errorf("line %d differs: %q", i, none[i])
+		}
+	}
+	for i, sent := range systemPrompts(t, c) {
+		if sent != got {
+			t.Errorf("model call %d was sent the system prompt\n%s", i, sent)
+		}
+	}
+	c.ActionsHint = "consent_v2_needed"
+	if hinted := paSystemPromptFor(c); hinted != got+"\n"+paActionsHint[c.ActionsHint] {
+		t.Errorf("with a hint: paSystemPromptFor =\n%s", hinted)
 	}
 }
 

@@ -651,6 +651,31 @@ type rowsQueryer interface {
 // before agent_jobs.runtime existed (NULL) is not fenced.
 const completeRuntimeFence = `(runtime IS NULL OR runtime = COALESCE((SELECT ap.runtime FROM agent_profiles ap WHERE ap.user_id = agent_jobs.user_id), 'own'))`
 
+// routeCompletedJobTx forwards a finishing job's event to the operator stream
+// when it failed, or when it ends with its reply still denied: a redraftable
+// denial is not forwarded when it is recorded (#1646). The first reason wins
+// per event, so a denial forwarded earlier is not repeated.
+func (s *Store) routeCompletedJobTx(ctx context.Context, tx *sql.Tx, jobID int64, status string) (bool, error) {
+	if !s.operatorRouting || s.outbox == nil {
+		return false, nil
+	}
+	if status == JobFailed {
+		return s.routeJobEventTx(ctx, tx, jobID, RouteWorkerFailure)
+	}
+	var denied bool
+	if err := tx.QueryRowContext(ctx,
+		`SELECT EXISTS(SELECT 1 FROM agent_actions
+		   WHERE job_id = $1 AND action_type = $2 AND status = $3 AND policy_decision = $4)`,
+		jobID, ActionTypeReply, ActionDenied, PolicyDeny,
+	).Scan(&denied); err != nil {
+		return false, fmt.Errorf("load denied reply for routing: %w", err)
+	}
+	if !denied {
+		return false, nil
+	}
+	return s.routeJobEventTx(ctx, tx, jobID, RoutePolicyDeny)
+}
+
 // CompleteAgentJob closes a processing job with a terminal status
 // (completed, failed, or ignored) and finishes its open attempt row.
 //
@@ -684,11 +709,12 @@ func (s *Store) CompleteAgentJob(ctx context.Context, jobID int64, attempt int, 
 	if err := finishOpenAttempt(ctx, tx, jobID, status, note, now); err != nil {
 		return err
 	}
-	var routed bool
-	if status == JobFailed {
-		if routed, err = s.routeJobEventTx(ctx, tx, jobID, RouteWorkerFailure); err != nil {
-			return err
-		}
+	if err := s.queueUnansweredAlertTx(ctx, tx, jobID, status, now); err != nil {
+		return err
+	}
+	routed, err := s.routeCompletedJobTx(ctx, tx, jobID, status)
+	if err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit complete tx: %w", err)
@@ -782,11 +808,12 @@ func (s *Store) CompleteAgentJobWithResult(
 	if err := finishOpenAttempt(ctx, tx, jobID, status, note, now); err != nil {
 		return err
 	}
-	var routed bool
-	if status == JobFailed {
-		if routed, err = s.routeJobEventTx(ctx, tx, jobID, RouteWorkerFailure); err != nil {
-			return err
-		}
+	if err := s.queueUnansweredAlertTx(ctx, tx, jobID, status, now); err != nil {
+		return err
+	}
+	routed, err := s.routeCompletedJobTx(ctx, tx, jobID, status)
+	if err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit complete-with-result tx: %w", err)
@@ -934,6 +961,9 @@ func (s *Store) retryAgentJob(ctx context.Context, jobID int64, attempt int, err
 	}
 	var routed bool
 	if status == JobDeadLetter {
+		if err := s.queueUnansweredAlertTx(ctx, tx, jobID, status, now); err != nil {
+			return "", err
+		}
 		if routed, err = s.routeJobEventTx(ctx, tx, jobID, RouteWorkerFailure); err != nil {
 			return "", err
 		}
@@ -1129,6 +1159,9 @@ func (s *Store) RequeueStaleAgentJobs(ctx context.Context, visibility time.Durat
 	}
 	var routed bool
 	for _, id := range deadIDs {
+		if err := s.queueUnansweredAlertTx(ctx, tx, id, JobDeadLetter, now); err != nil {
+			return 0, 0, err
+		}
 		wrote, err := s.routeJobEventTx(ctx, tx, id, RouteWorkerFailure)
 		if err != nil {
 			return 0, 0, err

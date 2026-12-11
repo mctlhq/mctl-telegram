@@ -1,7 +1,6 @@
 package agentapi
 
 import (
-	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -11,7 +10,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/mctlhq/mctl-telegram/internal/agent/policy"
 	"github.com/mctlhq/mctl-telegram/internal/auth"
-	"github.com/mctlhq/mctl-telegram/internal/db"
 	"github.com/mctlhq/mctl-telegram/internal/metrics"
 )
 
@@ -25,34 +23,35 @@ import (
 func jobBound(id *auth.Identity) bool { return id != nil && id.JobID != 0 }
 
 // denyBinding writes the 403 and audits the refusal as "denied".
+//
+// The audit write is checked and typed job_binding_mismatch (#1271): the code
+// is the durable record, and reason goes to the log only.
 func (s *Server) denyBinding(w http.ResponseWriter, r *http.Request, id *auth.Identity, tool, reason string) {
-	s.audit(r.Context(), id.UserID, tool, "denied", "conversation binding: "+reason)
-	writeJSONError(w, http.StatusForbidden, "credential is bound to another conversation")
-}
-
-// denyBindingCode is denyBinding with a stable typed code (#1267): the audit
-// row's error column reads "conversation binding: <code>: <detail>" (detail
-// holds only numeric ids from the credential and request, never message text)
-// and the denial is counted under that policy.DenyCode. The audit write is
-// checked: when it fails the request is still refused (fail closed) but with a
-// sanitized 500, not the 403 that would imply a recorded denial.
-func (s *Server) denyBindingCode(w http.ResponseWriter, r *http.Request, id *auth.Identity, tool string, code policy.DenyCode, detail string) {
-	s.m.CountPolicyDenial(string(code), metrics.PolicySurfaceToolGate)
-	if err := s.auditChecked(r.Context(), id.UserID, tool, "denied", "conversation binding: "+string(code)+": "+detail); err != nil {
+	slog.Warn("agentapi binding refused", "tool", tool, "deny_code", string(policy.DenyJobBindingMismatch), "detail", reason)
+	if err := s.auditDenied(r.Context(), id.UserID, tool, auditErrBinding(policy.DenyJobBindingMismatch), policy.DenyJobBindingMismatch); err != nil {
 		writeBindingAuditFailure(w, tool, err)
 		return
 	}
 	writeJSONError(w, http.StatusForbidden, "credential is bound to another conversation")
 }
 
-// auditChecked is audit with the write outcome returned, for refusals that must
-// not be reported as recorded unless the chained row was committed. It uses the
-// same single audit implementation (chain, scrubbing, tenant scoping) as audit.
-func (s *Server) auditChecked(ctx context.Context, userID int64, tool, status, errMsg string) error {
-	if s.Store == nil {
-		return nil
+// denyBindingCode is denyBinding with a stable typed code (#1267): the audit
+// row's error column reads "conversation binding: <code>: denied", detail goes
+// to the log only (it holds numeric ids from the credential and request, never
+// message text) and the denial is counted under that policy.DenyCode. The audit
+// write is checked: when it fails the request is still refused (fail closed)
+// but with a sanitized 500, not the 403 that would imply a recorded denial.
+func (s *Server) denyBindingCode(w http.ResponseWriter, r *http.Request, id *auth.Identity, tool string, code policy.DenyCode, detail string) {
+	s.m.CountPolicyDenial(string(code), metrics.PolicySurfaceToolGate)
+	// Ids stay out of the audit text (#1271); the typed code is the durable
+	// record and the numeric-only detail goes to the log. The attribute is
+	// deny_code because the redacting log handler masks a key named "code".
+	slog.Warn("agentapi binding refused", "tool", tool, "deny_code", string(code), "detail", detail)
+	if err := s.auditDenied(r.Context(), id.UserID, tool, auditErrBinding(code), code); err != nil {
+		writeBindingAuditFailure(w, tool, err)
+		return
 	}
-	return s.Store.LogToolCallChecked(ctx, db.ToolCall{UserID: userID, Tool: tool, Status: status, ErrMsg: errMsg})
+	writeJSONError(w, http.StatusForbidden, "credential is bound to another conversation")
 }
 
 // writeBindingAuditFailure answers a binding refusal whose durable audit write

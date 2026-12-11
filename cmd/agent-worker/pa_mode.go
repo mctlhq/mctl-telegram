@@ -7,13 +7,14 @@ package main
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/url"
 	"os"
-	"regexp"
 	"strings"
 
 	"github.com/mctlhq/mctl-telegram/internal/agentworker"
+	"github.com/mctlhq/mctl-telegram/internal/pa/jobs"
 )
 
 // openAIClientFromEnv reads the OpenAI-compatible model settings shared by
@@ -43,7 +44,16 @@ func openAIClientFromEnv() (*agentworker.OpenAIClient, agentworker.Prices, error
 	if err != nil {
 		return nil, agentworker.Prices{}, err
 	}
+	extraBody, err := agentworker.ParseExtraBody(os.Getenv("AGENT_OPENAI_EXTRA_BODY"))
+	if err != nil {
+		return nil, agentworker.Prices{}, fmt.Errorf("AGENT_OPENAI_EXTRA_BODY %w", err)
+	}
+	if len(extraBody) > 0 {
+		// Key names only: the values may carry provider settings.
+		slog.Info("agent-worker: AGENT_OPENAI_EXTRA_BODY set", "keys", strings.Join(agentworker.ExtraBodyKeys(extraBody), ","))
+	}
 	return &agentworker.OpenAIClient{
+		ExtraBody:       extraBody,
 		BaseURL:         baseURL,
 		APIKey:          apiKey,
 		GatewayToken:    os.Getenv("AGENT_GATEWAY_TOKEN"),
@@ -104,8 +114,6 @@ func paWorkerFromEnv(runnerName, poolToken string, stages agentworker.PAStageObs
 	}, nil
 }
 
-var priceSourcePattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,64}$`)
-
 // envPriceSource reads the optional price provenance label; unset is
 // agentworker.PriceSourceDefault.
 func envPriceSource(name string) (string, error) {
@@ -113,7 +121,7 @@ func envPriceSource(name string) (string, error) {
 	if v == "" {
 		return agentworker.PriceSourceDefault, nil
 	}
-	if !priceSourcePattern.MatchString(v) {
+	if !jobs.ValidPriceSource(v) {
 		return "", fmt.Errorf("%s must match [A-Za-z0-9._:-]{1,64}", name)
 	}
 	return v, nil

@@ -135,6 +135,15 @@ const paPromptAliceDevices = "For a tool that changes something, first find the 
 	"never a name or a room, and never a room argument. Only speakers take volume, playback and music; " +
 	"only lights and wall switches take alice__alice_set_light. A device of any other type (a socket, for example) cannot be changed: say so."
 
+// paPromptNoTools replaces paPromptReadOnlyTools when the claim offers no
+// tool at all. Left with the line about read-only tools that "can look
+// things up", the model told people it could search, and when asked about
+// their chats it invented reasons why it could not (#1568). The claim does
+// not say why it is empty, so the line names no cause.
+const paPromptNoTools = "You have no tools in this chat: you cannot search, look anything up, or read the person's chats, accounts or devices, so say that when they ask for it. " +
+	"Answer from this conversation, what the person sends and what you already know. " +
+	"Beyond what these instructions say, you do not know what is connected or why you have no tools: do not guess."
+
 // paActionsHint is the one sentence added to the read-only prompt for each
 // reason the server may give for offering no tool that needs approval
 // (pa.ActionsHintConsent, pa.ActionsHintScope). The sentences are fixed
@@ -144,9 +153,11 @@ var paActionsHint = map[string]string{
 	"write_scope_needed": "Actions that change something are switched on for this assistant, but the connected service was not given permission for them. If the person asks for such an action, tell them to send /connect alice again and to ask afterwards. Do not claim the action was done.",
 }
 
-// paSystemPromptFor is the system prompt of c's run: paSystemPrompt, byte
-// for byte, unless the claim offers a tool marked as needing approval.
-// Only then does it say what calling such a tool does. The names listed
+// paSystemPromptFor is the system prompt of c's run. A claim that offers
+// read tools only gets paSystemPrompt byte for byte; one that offers no
+// tool gets paPromptNoTools in place of the tools line; one that offers a
+// tool marked as needing approval gets the write variant, which says what
+// calling such a tool does. The names listed
 // are the model-facing ones, from the claim the server signed; a tool
 // whose name the model cannot be given is refused by paClaimTools before
 // this is used.
@@ -167,13 +178,17 @@ func paSystemPromptFor(c *PAClaim) string {
 		}
 	}
 	if len(writes) == 0 {
-		// No tool that needs approval. The prompt is the fixed one, plus
-		// one fixed sentence when the server said why it offered none; an
-		// unknown reason adds nothing.
-		if hint, ok := paActionsHint[c.ActionsHint]; ok {
-			return paSystemPrompt + "\n" + hint
+		// No tool that needs approval. The prompt is the fixed one (or its
+		// no-tools form), plus one fixed sentence when the server said why
+		// it offered no such tool; an unknown reason adds nothing.
+		p := paSystemPrompt
+		if len(c.Tools) == 0 {
+			p = strings.Replace(p, paPromptReadOnlyTools, paPromptNoTools, 1)
 		}
-		return paSystemPrompt
+		if hint, ok := paActionsHint[c.ActionsHint]; ok {
+			p += "\n" + hint
+		}
+		return p
 	}
 	slices.Sort(writes)
 	p := strings.Replace(paSystemPrompt, paPromptReadOnlyTools, fmt.Sprintf(paPromptWriteTools, strings.Join(writes, ", ")), 1)
@@ -1132,8 +1147,17 @@ func paMessages(frags []paFragment) []ChatMessage {
 			msgs = append(msgs, ChatMessage{Role: "user", Content: paExternalBlock(f)})
 		}
 	}
+	// A request must not end with an assistant message: some models reject
+	// it and the others continue the old answer. The server orders history
+	// so that it does not (#1661); this covers rows stored before that.
+	if msgs[len(msgs)-1].Role == "assistant" {
+		msgs = append(msgs, ChatMessage{Role: "user", Content: paUnansweredNote})
+	}
 	return msgs
 }
+
+// paUnansweredNote closes a history that ends with an earlier answer.
+const paUnansweredNote = "Answer my latest message that your previous replies have not addressed."
 
 // paExternalEscaper escapes external text unconditionally: every "<" and
 // ">" becomes an entity, as does "&" so an entity in the text stays
