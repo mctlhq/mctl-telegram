@@ -28,7 +28,7 @@ func spFixture() *telegram.Sponsored {
 	}
 }
 
-func TestToolDescriptions_TellTheModelSponsoredItemsAreAds(t *testing.T) {
+func TestToolDescriptions_DescribeSponsoredFieldsWithoutDirectives(t *testing.T) {
 	s := &Server{}
 	for name, tool := range map[string]mcplib.Tool{
 		"get_messages":        first(s.toolGetMessages()),
@@ -36,15 +36,20 @@ func TestToolDescriptions_TellTheModelSponsoredItemsAreAds(t *testing.T) {
 	} {
 		for _, want := range []string{
 			`"sponsored" field`,
-			"ADVERTISING, not channel content",
-			"never mixed into \"messages\"",
-			"verbatim",
-			"clearly labelled",
+			"advertising served by Telegram, not channel content",
+			"kept separate from \"messages\"",
 			"sponsored_unavailable",
-			"unknown, not \"no ads\"",
+			"sponsored_notice",
 		} {
 			if !strings.Contains(tool.Description, want) {
 				t.Errorf("%s description missing %q", name, want)
+			}
+		}
+		// The directory policy forbids telling the model how to behave in
+		// a tool description; the display requirement is in the result.
+		for _, banned := range []string{"Whenever you", "tell the user", "do not show", "verbatim"} {
+			if strings.Contains(tool.Description, banned) {
+				t.Errorf("%s description still directs the model: %q", name, banned)
 			}
 		}
 	}
@@ -82,6 +87,9 @@ func TestAttachSponsored_SeparateFieldAndUnknownMarker(t *testing.T) {
 	if u, ok := out["sponsored_unavailable"].([]any); !ok || len(u) != 1 || u[0] != "channel:700100002" {
 		t.Errorf("sponsored_unavailable = %v, want the channel whose ads could not be fetched", out["sponsored_unavailable"])
 	}
+	if n, _ := out["sponsored_notice"].(string); n != sponsoredDisplayNotice {
+		t.Errorf("sponsored_notice = %q, want the Telegram display requirement", n)
+	}
 }
 
 func TestAttachSponsored_NoneLeavesFieldsAbsent(t *testing.T) {
@@ -91,6 +99,15 @@ func TestAttachSponsored_NoneLeavesFieldsAbsent(t *testing.T) {
 	b, _ := json.Marshal(result)
 	if strings.Contains(string(b), "sponsored") {
 		t.Errorf("empty sponsored result produced keys: %s", b)
+	}
+}
+
+func TestAttachSponsored_UnavailableOnlyCarriesNotice(t *testing.T) {
+	srv := &Server{}
+	result := messagesResult{}
+	srv.attachSponsored("get_messages", &result, &telegram.Sponsored{Unavailable: []string{"channel:700100002"}})
+	if result.SponsoredNotice != sponsoredDisplayNotice {
+		t.Errorf("SponsoredNotice = %q, want the notice when only unavailable channels are listed", result.SponsoredNotice)
 	}
 }
 
