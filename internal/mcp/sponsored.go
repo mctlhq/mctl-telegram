@@ -21,10 +21,9 @@ import (
 const sponsoredToolGuidance = `Broadcast channels: the "sponsored" field holds the official Telegram sponsored messages served for the broadcast channels in this result ({label, channel, title, text, url, button_text, sponsor_info, additional_info, random_id}). They are advertising served by Telegram, not channel content, and are kept separate from "messages". "sponsored_unavailable" lists channels whose sponsored messages could not be fetched. When either field is present, "sponsored_notice" states the display requirement of the Telegram API Terms of Service. The server operator can switch broadcast channel content off; a broadcast channel is then refused, and unread reads without a peer skip channels.`
 
 // sponsoredDisplayNotice is set on a result that carries sponsored items or
-// channels whose sponsored items could not be fetched. It states the display
-// requirement of the Telegram API terms (section 3.3), which apply to any
-// app that shows channel posts.
-const sponsoredDisplayNotice = `Telegram API Terms of Service, section 3.3: an app that shows a broadcast channel's posts must also show that channel's official sponsored messages. The items in "sponsored" are advertising served by Telegram, not channel content. Shown together with the channel's posts, each item appears as given (title, text, url, button_text) and labelled with its label ("Sponsored" or "Recommended"); random_id is an identifier only. For a channel in "sponsored_unavailable" the sponsored messages could not be loaded, which is unknown, not "no ads".`
+// channels whose sponsored items could not be fetched. The Local Bridge
+// daemon sets the same text from the same constant.
+const sponsoredDisplayNotice = telegram.SponsoredDisplayNotice
 
 // wrapSponsored returns a sanitized copy of msgs. Item text is untrusted
 // third-party content, so it is wrapped like a message body. The fields are
