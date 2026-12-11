@@ -35,7 +35,8 @@ forget the hosted one, and the relay still sees every payload it routes.
 The server half is production-grade and deployed, and the CLI has caught up
 with it: `mctl-telegram-local activate` walks a user from nothing to a
 connected, read-only daemon with zero operator MCP tool calls, and
-`set_send_consent` lets the owner turn real sending on themselves. What
+the owner turns real sending on themselves on the manage page
+(`set_send_consent` can only turn it off). What
 remains is narrower than it used to be: the correctness/cross-repo items
 below. Windows ACL hardening for on-disk secrets is done (#563). The legacy
 `connect --token` path is intentionally still there, unmodified, for accounts

@@ -141,7 +141,11 @@ func (s *Server) lookupMedia(ctx context.Context, id *auth.Identity, tool, peer 
 		}
 		return nil
 	})
-	s.audit(ctx, id, tool, telegram.RedactPeer(peer), err, startedAt)
+	// get_media audits its own download; its lookup is audited only when
+	// it fails, so one successful call leaves one row.
+	if tool != "get_media" || err != nil {
+		s.audit(ctx, id, tool, telegram.RedactPeer(peer), err, startedAt)
+	}
 	if err != nil {
 		if errors.Is(err, telegram.ErrPoolFull) {
 			return "", nil, time.Time{}, mcplib.NewToolResultError("server at session capacity — try again later")

@@ -61,7 +61,7 @@ account decides what the listing shows.
   and the four `*_dashboard_template` tools) are not registered there. The
   listing therefore shows **37 tools** (38 until `prepare_pin_message` was
   retired after the first review). Verified on 2026-12-11 with the
-  connector signed in as the non-admin demo identity: 38 tools, no operator
+  connector signed in as the non-admin demo identity (then 38 tools), no operator
   tools, `get_my_send_status` reports the send scope with `send_enabled=false`.
 
 ## 1. Connection
@@ -71,7 +71,7 @@ account decides what the listing shows.
 
 ## 2. Tools
 
-63 tools exist in the code; 46 are user tools and 17 are operator tools hidden
+62 tools exist in the code; 45 are user tools and 17 are operator tools hidden
 from non-admins. Production lists 37 of the user tools (see
 [Which account to connect](#which-account-to-connect-for-the-tool-sync)); the
 tables below cover every user tool and mark the ones production does not
