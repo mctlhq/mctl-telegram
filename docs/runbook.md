@@ -4836,9 +4836,16 @@ The draft refresh check can cancel a job in the same way as the tool result
 case; that path has not been tested. This list may not be complete. A lease
 expiry ended by a process that did not see the claim writes
 `pa.job` without a `pa.attempt` span, and a process that did not see the claim
-records no tool spans. A job cancelled because claiming it failed (a
-deterministic failure or the failure cap, met while claiming) is labelled
-`lease_expired` (#1596).
+records no tool spans.
+
+A job cancelled because claiming it failed has failure reason `claim_failed`
+(#1596), and its row is `cancelled`. The outcome on its spans is `cancelled`
+when the failure would recur, and `failed` when the job reached the cap of
+five failed claims. If the claim itself failed, the job has a `pa.job` span
+with a `partial` observation that starts at its end, no span for the failed
+claim, and no `mctl_pa_run_unanswered_seconds` sample. If the claim was
+committed and then released before handoff, it also has a `pa.attempt` span,
+and the sample carries the same outcome.
 
 Drops. `rate(mctl_pa_trace_spans_dropped_total[5m])` is the exporter health. A
 slow, unreachable or refusing Collector makes the bounded in-memory queue drop
@@ -4882,7 +4889,7 @@ not cover production or any other tenant.
 Status: **not accepted yet**.
 
 Retention. Configured values were read from the platform GitOps repository on
-2026-11-30 (`mctlhq/mctl-gitops` at `9f375ef2`). Check them again before
+2026-12-11 (`mctlhq/mctl-gitops` at `427c431d`). Check them again before
 sign-off.
 
 | Data | Logical retention (configured) | Physical deletion |
