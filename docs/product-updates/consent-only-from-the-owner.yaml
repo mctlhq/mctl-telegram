@@ -25,8 +25,10 @@ evidence:
     - {tool: set_send_consent, change: annotations}
     - {tool: set_send_consent, change: schema}
     - {tool: update_install, change: schema}
-status: draft
+status: approved
 provenance:
   author: mashkovd
   assisted_by: claude
+  reviewed_by: mashkovd
 created_at: "2026-12-11"
+reviewed_at: "2026-12-11"
