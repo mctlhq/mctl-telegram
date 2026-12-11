@@ -26,6 +26,7 @@ type messageContextResult struct {
 	Notice               string                      `json:"notice"`
 	Sponsored            []telegram.SponsoredMessage `json:"sponsored,omitempty"`
 	SponsoredUnavailable []string                    `json:"sponsored_unavailable,omitempty"`
+	SponsoredNotice      string                      `json:"sponsored_notice,omitempty"`
 }
 
 func (s *Server) toolGetMessageContext() (mcplib.Tool, mcpserver.ToolHandlerFunc) {
@@ -94,6 +95,7 @@ func (s *Server) toolGetMessageContext() (mcplib.Tool, mcpserver.ToolHandlerFunc
 			Notice:               untrustedContentNotice,
 			Sponsored:            sponsored.Sponsored,
 			SponsoredUnavailable: sponsored.SponsoredUnavailable,
+			SponsoredNotice:      sponsored.SponsoredNotice,
 		})
 		s.reportSponsoredViews(ctx, name, id.UserID, read.Sponsored, res)
 		return res, err

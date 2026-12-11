@@ -79,6 +79,7 @@ func TestDaemonAddSponsored_Keys(t *testing.T) {
 	var out struct {
 		Sponsored   []tg.SponsoredMessage `json:"sponsored"`
 		Unavailable []string              `json:"sponsored_unavailable"`
+		Notice      string                `json:"sponsored_notice"`
 	}
 	if err := json.Unmarshal(b, &out); err != nil {
 		t.Fatal(err)
@@ -88,6 +89,9 @@ func TestDaemonAddSponsored_Keys(t *testing.T) {
 	}
 	if len(out.Unavailable) != 1 || out.Unavailable[0] != "channel:700100002" {
 		t.Errorf("sponsored_unavailable = %v", out.Unavailable)
+	}
+	if out.Notice != tg.SponsoredDisplayNotice {
+		t.Errorf("sponsored_notice = %q, want the hosted server's display rule", out.Notice)
 	}
 }
 
@@ -175,5 +179,18 @@ func TestDaemonBroadcastContentArg(t *testing.T) {
 				t.Errorf("%s %s: broadcast content = %v, want %v", tool, tc.args, got, tc.want)
 			}
 		}
+	}
+}
+
+// A bridge result that only lists channels whose ads could not be fetched
+// still carries the display rule, as the hosted server's result does.
+func TestDaemonAddSponsored_UnavailableOnlyCarriesNotice(t *testing.T) {
+	resp := map[string]any{}
+	addSponsored(resp, &tg.Sponsored{Unavailable: []string{"channel:700100002"}})
+	if resp["sponsored_notice"] != tg.SponsoredDisplayNotice {
+		t.Errorf("sponsored_notice = %v, want the display rule", resp["sponsored_notice"])
+	}
+	if _, ok := resp["sponsored"]; ok {
+		t.Errorf("no items, yet a sponsored key: %v", resp)
 	}
 }

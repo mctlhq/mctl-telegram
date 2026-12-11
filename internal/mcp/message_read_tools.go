@@ -53,6 +53,7 @@ type pinnedMessagesResult struct {
 	Incomplete           bool                        `json:"incomplete"`
 	Sponsored            []telegram.SponsoredMessage `json:"sponsored,omitempty"`
 	SponsoredUnavailable []string                    `json:"sponsored_unavailable,omitempty"`
+	SponsoredNotice      string                      `json:"sponsored_notice,omitempty"`
 }
 
 func (s *Server) toolListPinnedMessages() (mcplib.Tool, mcpserver.ToolHandlerFunc) {
@@ -98,6 +99,7 @@ func (s *Server) toolListPinnedMessages() (mcplib.Tool, mcpserver.ToolHandlerFun
 			Incomplete:           incomplete,
 			Sponsored:            ads.Sponsored,
 			SponsoredUnavailable: ads.SponsoredUnavailable,
+			SponsoredNotice:      ads.SponsoredNotice,
 		})
 		s.reportSponsoredViews(ctx, tool.Name, auth.From(ctx).UserID, sponsored, res)
 		return res, err
