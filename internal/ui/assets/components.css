@@ -167,6 +167,24 @@
   .site-nav a.gh-link { display: inline-flex; align-items: center; }
   .site-nav a.gh-link svg { width: 18px; height: 18px; }
 
+  /* In-page product links, under the title. Not a second header. */
+  .page-sections {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 1.15rem;
+    margin: 0.85rem 0 1.25rem;
+  }
+  .page-sections a {
+    font-family: var(--font-display), system-ui, sans-serif;
+    font-size: var(--site-nav-size);
+    font-weight: 600;
+    color: var(--surface-fg-muted);
+    text-decoration: none;
+  }
+  .page-sections a:hover,
+  .page-sections a[aria-current="page"] { color: var(--surface-fg); }
+
   /* CSS-only mobile menu: a visually hidden checkbox drives the panel, so the
      menu works without JavaScript. On desktop the checkbox is display:none, so
      it is neither focusable nor exposed as a dead "Open menu" control; the

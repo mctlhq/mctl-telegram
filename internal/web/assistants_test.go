@@ -90,8 +90,8 @@ func TestAssistantsPage_RegistryCatalogAndFailure(t *testing.T) {
 // it (AGENT_ENABLED): a link on a deployment without the page is a 404 in
 // the main nav. With it mounted, the catalog page marks its own link active.
 func TestAssistantsNavLinkFollowsMount(t *testing.T) {
-	const active = `<a href="/assistants" class="active">Assistants</a>`
-	const footer = `<a href="/assistants">Assistants</a>`
+	const active = `<a href="/assistants" class="active" aria-current="page">Assistants</a>`
+	const link = `<a href="/assistants">Assistants</a>`
 	f := newManageAssistantFixture(t, nil)
 	render := func() string {
 		return getAssistantsPage(t, Assistants(f.svc, "https://tg.test", true)).Body.String()
@@ -105,14 +105,12 @@ func TestAssistantsNavLinkFollowsMount(t *testing.T) {
 
 	ui.SetAssistantsMounted(true)
 	body := render()
-	for _, want := range []string{active, footer} {
-		if !strings.Contains(body, want) {
-			t.Errorf("page lacks %q", want)
-		}
+	if !strings.Contains(body, active) {
+		t.Errorf("page lacks %q", active)
 	}
 	rec := httptest.NewRecorder()
 	Platforms("https://tg.test", "/mcp", "https://tg.test", true, testPlatformFacts()).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/platforms", nil))
-	if b := rec.Body.String(); !strings.Contains(b, `<a href="/assistants">Assistants</a>`) || strings.Contains(b, active) {
+	if b := rec.Body.String(); !strings.Contains(b, link) || strings.Contains(b, active) {
 		t.Error("/platforms must link to /assistants without marking it active")
 	}
 }

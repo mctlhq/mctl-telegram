@@ -45,11 +45,10 @@ func TestSecurity_ServesHTML(t *testing.T) {
 		"Tamper-evident audit log",
 		"Prompt-injection content boundary",
 		"Session TTL",
-		// shared chrome — unified with landing/docs
-		`class="mctl-site-header"`,
+		// one public bar; the legal page is this document, not a footer link
+		`class="mx-head"`,
+		`class="mx-foot"`,
 		`data-mx-theme="dark"`,
-		// legal pages left the top nav; the footer still links them
-		`<a href="/security">Security</a>`,
 		// mobile: wide table must sit in a horizontal-scroll wrapper
 		`class="table-scroll"`,
 	} {
@@ -89,11 +88,9 @@ func TestPrivacy_ServesHTML(t *testing.T) {
 		"MCTL Assistant, an unofficial third-party connector using the Telegram API",
 		"privacy@mctl.ai",
 		"support@mctl.ai",
-		// shared chrome — unified with landing/docs
-		`class="mctl-site-header"`,
+		`class="mx-head"`,
+		`class="mx-foot"`,
 		`data-mx-theme="dark"`,
-		// legal pages left the top nav; the footer still links them
-		`<a href="/privacy">Privacy</a>`,
 		// mobile: wide table must sit in a horizontal-scroll wrapper
 		`class="table-scroll"`,
 	} {
@@ -167,10 +164,8 @@ func TestTerms_ServesHTML(t *testing.T) {
 		"spam",
 		"without warranties of any kind",
 		"support@mctl.ai",
-		// shared chrome — unified with landing/docs
-		`class="mctl-site-header"`,
-		// legal pages left the top nav; the footer still links them
-		`<a href="/terms">Terms</a>`,
+		`class="mx-head"`,
+		`class="mx-foot"`,
 	} {
 		if !strings.Contains(body, must) {
 			t.Fatalf("/terms missing %q", must)
