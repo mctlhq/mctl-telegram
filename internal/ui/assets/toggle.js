@@ -1,12 +1,21 @@
 // prepaint.js resolves the stored theme before the first paint.
 (function () {
-  // The native return-focus target disappears when the header switches layout.
-  if (window.matchMedia) window.matchMedia('(max-width: 960px)').addEventListener?.('change', function () {
-    var menu = document.getElementById('mx-apps');
-    if (!menu || !menu.hidePopover || !menu.matches(':popover-open')) return;
-    menu.hidePopover();
+  function focusDirectoryTrigger() {
     var buttons = document.querySelectorAll('[popovertarget="mx-apps"]');
     Array.from(buttons).find(function (button) { return button.getClientRects().length; })?.focus();
+  }
+  // A hidden button can blur before the breakpoint event arrives.
+  document.addEventListener('focusout', function (event) {
+    var target = event.target;
+    if (event.relatedTarget || !(target instanceof HTMLElement) || target.getClientRects().length) return;
+    if (target.matches('.mx-head [popovertarget="mx-apps"], .mx-links > a')) focusDirectoryTrigger();
+  });
+  window.matchMedia?.('(max-width: 960px)')?.addEventListener?.('change', function () {
+    var menu = document.getElementById('mx-apps');
+    if (!menu || !menu.hidePopover || !menu.matches(':popover-open')) return;
+    var restore = menu.contains(document.activeElement) || document.activeElement?.matches('[popovertarget="mx-apps"]');
+    menu.hidePopover();
+    if (restore) focusDirectoryTrigger();
   });
   // Native popovers light-dismiss on pointer clicks and Escape, but not Tab.
   document.addEventListener('focusin', function (event) {
