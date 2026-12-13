@@ -7,7 +7,7 @@
 // The look follows the shared public site shell of mctl.ai and docs.mctl.ai
 // (mctl-design): full-width header with the accent-"M" wordmark, Title Case
 // nav in the display face, the BaseButton/BaseCard recipes, the docs table
-// style and the centred wordmark footer. The layout boxes (header, container,
+// style and product-specific legal links. The layout boxes (header, container,
 // hero, section, card grid, reading column, footer) are the shared
 // .mctl-site-* classes from @mctlhq/css site.css, so the brand, hero, section
 // titles and cards start on the same edge as on mctl.ai and docs.mctl.ai.
@@ -92,6 +92,9 @@ const AnalyticsScript = `<script defer src="https://stats.mctl.ai/insights.js" d
 // unreachable.
 const DesignVersion = "0.20.2"
 
+// PublicKitVersion is independent of the vendored no-script layout above.
+const PublicKitVersion = "0.22.0"
+
 // wordmark is the MCTL brand mark: accent "M" + "CTL", as LogoDefault.vue
 // (mctl.ai) and BrandMark.vue (docs.mctl.ai) draw it.
 const wordmark = `<span class="wordmark"><span class="wordmark-m">M</span><span class="wordmark-ctl">CTL</span></span>`
@@ -159,15 +162,41 @@ var defs = `
 <link rel="stylesheet" href="https://ui.mctl.ai/` + DesignVersion + `/mctl.css">
 <link rel="stylesheet" href="https://ui.mctl.ai/` + DesignVersion + `/global.css">
 <link rel="stylesheet" href="https://ui.mctl.ai/` + DesignVersion + `/site.css">
+<link rel="stylesheet" href="https://ui.mctl.ai/` + PublicKitVersion + `/ecosystem.css">
 <script src="{{asset "prepaint.js"}}"></script>
 ` + AnalyticsScript + `
 <style>` + componentsCSS + `</style>{{end}}
 
-{{define "ui_topbar"}}<header class="mctl-site-header">
+{{define "ui_topbar"}}<header class="mx-head">
+  <div class="mx-bar" id="mx-bar">
+    <a class="mx-logo" href="https://mctl.ai/" aria-label="MCTL home"><span>M</span>CTL</a>
+    <nav class="mx-links" aria-label="MCTL">
+      <button type="button" popovertarget="mx-apps" class="mx-wide">Apps <svg width="16" height="16" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
+      <a class="mx-fallback" href="#mx-apps">Menu</a>
+      <div id="mx-apps" class="mx-picker" popover="auto">
+        <a class="mx-fallback" href="#mx-bar">Close menu</a>
+        <a href="https://tg.mctl.ai/" aria-current="true">Telegram</a>
+<a href="https://alice.mctl.ai/en/">Alice</a>
+<a href="https://gm.mctl.ai/">Job Feed</a>
+<a href="https://academy.mctl.ai/">Academy</a>
+<div class="mx-more"><a href="https://mctl.ai/platform/">Platform</a> <a href="https://mctl.ai/approach/">Approach</a> <a href="https://docs.mctl.ai/">Docs</a></div>
+      </div>
+      <a href="https://mctl.ai/platform/">Platform</a> <a href="https://mctl.ai/approach/">Approach</a> <a href="https://docs.mctl.ai/">Docs</a>
+    </nav>
+    <div class="mx-tools">
+      <div class="mx-switch" role="group" aria-label="Theme">
+        <button type="button" data-mx-theme="light" aria-label="Light theme"><svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
+<button type="button" data-mx-theme="dark" aria-label="Dark theme"><svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z"/></svg></button>
+</div>
+    </div>
+        <button type="button" popovertarget="mx-apps" class="mx-menu" aria-label="MCTL menu"><svg width="22" height="22" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M3 12h18M3 17h18"/></svg></button>
+  </div>
+</header>
+  <div class="mctl-site-header">
     <div class="mctl-site-container mctl-site-header__inner">
-    <a class="mctl-site-brand" href="/" aria-label="MCTL home">` + wordmark + `</a>
+    <a class="mctl-site-brand" href="/" aria-label="Telegram home">Telegram</a>
     <input type="checkbox" id="site-nav-toggle" class="nav-toggle" aria-label="Open menu" aria-controls="site-nav">
-    <label for="site-nav-toggle" class="nav-burger" title="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></label>
+    <label for="site-nav-toggle" class="nav-burger" title="Menu"><span>More</span></label>
     <nav class="site-nav" id="site-nav" aria-label="Main">
       <a href="/docs"{{if eq .NavActive "docs"}} class="active"{{end}}>Docs</a>
       <a href="/platforms"{{if eq .NavActive "platforms"}} class="active"{{end}}>Platforms</a>
@@ -177,21 +206,12 @@ var defs = `
       {{if .ShowManage}}<a href="/telegram/connect/manage" class="nav-manage{{if eq .NavActive "manage"}} active{{end}}">Manage</a>{{end}}
       <a href="https://github.com/mctlhq/mctl-telegram" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub" class="gh-link"><svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.65 7.65 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
     </nav>
-    <button class="theme-toggle" type="button" aria-label="Toggle theme" title="Toggle theme">
-      <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
-      <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path></svg>
-    </button>
     </div>
-  </header>{{end}}
+  </div>{{end}}
 
-{{define "ui_footer"}}<footer class="mctl-site-footer">
+{{define "ui_footer"}}<div class="mctl-site-footer">
     <div class="mctl-site-container mctl-site-footer__inner">
-    <a class="brand" href="/" aria-label="MCTL home">` + wordmark + `</a>
-    <nav class="mctl-site-footer__links" aria-label="Footer">
-      <a href="https://mctl.ai" target="_blank" rel="noopener">MCTL</a>
-      <a href="https://docs.mctl.ai" target="_blank" rel="noopener">Docs</a>
-      <a href="https://academy.mctl.ai" target="_blank" rel="noopener">Academy</a>
-      <a href="https://alice.mctl.ai" target="_blank" rel="noopener">Alice MCP</a>
+    <nav class="mctl-site-footer__links" aria-label="Telegram resources">
       <a href="/">Home</a>
       <a href="/docs">Docs</a>
       <a href="/platforms">Platforms</a>
@@ -206,10 +226,18 @@ var defs = `
       {{if .ShowManage}}<a href="/telegram/connect/manage">Manage</a>
       {{end}}<a href="https://github.com/mctlhq/mctl-telegram" target="_blank" rel="noopener">GitHub</a>
     </nav>
-    <p class="mctl-site-footer__copy">© 2026 MCTL</p>
     <p class="service">Service: <code>{{.PublicBaseURL}}</code></p>
     </div>
-  </footer>{{end}}
+  </div>
+<footer class="mx-foot">
+  <small>© 2026 MCTL</small>
+  <nav aria-label="MCTL footer">
+    <a href="https://docs.mctl.ai/">Docs</a>
+    <a href="https://github.com/mctlhq">GitHub</a>
+    <a href="https://mctl.ai/contact/">Contact</a>
+    <a href="https://mctl.ai/privacy/">Privacy</a>
+  </nav>
+</footer>{{end}}
 
 {{define "ui_script"}}<script defer src="{{asset "toggle.js"}}"></script>{{end}}
 
@@ -235,7 +263,6 @@ const topbarLiteHTML = `<header class="mctl-site-header">
 
 const footerLiteHTML = `<footer class="mctl-site-footer">
     <div class="mctl-site-container mctl-site-footer__inner">
-    <a class="brand" href="/" aria-label="MCTL home">` + wordmark + `</a>
     <nav class="mctl-site-footer__links" aria-label="Footer">
       <a href="/">Home</a>
       <a href="/security">Security</a>

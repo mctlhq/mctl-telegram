@@ -1,5 +1,5 @@
   // Resolve theme and set data-theme BEFORE paint to avoid a flash. A stored
-  // mctl-theme wins (explicit user toggle); otherwise the page is dark, like
+  // mctl-theme wins (explicit user toggle); otherwise follow the system, like
   // mctl.ai and docs.mctl.ai. Light stays one click away on the toggle.
   // Accent is terracotta from the design system — never restore a stored
   // mctl-accent, so a leftover cyan/lime/lilac pick cannot override it.
@@ -11,7 +11,7 @@
       localStorage.removeItem('mctl-accent');
     } catch (e) {}
     if (t !== 'light' && t !== 'dark') {
-      t = 'dark';
+      t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     }
     root.setAttribute('data-theme', t);
     root.removeAttribute('data-accent');

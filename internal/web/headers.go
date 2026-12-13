@@ -72,7 +72,7 @@ func SecurityHeaders(publicBaseURL string) func(http.Handler) http.Handler {
 const chromeCSP = "default-src 'none'; " +
 	"script-src 'self' https://stats.mctl.ai; " +
 	"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://ui.mctl.ai; " +
-	"font-src https://fonts.gstatic.com; " +
+	"font-src https://fonts.gstatic.com https://ui.mctl.ai; " +
 	"img-src 'self' data: https://ui.mctl.ai; " +
 	"media-src 'self' https:; " +
 	"frame-src https://www.youtube.com https://www.loom.com; " +
