@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.166.0](https://github.com/mctlhq/mctl-telegram/compare/0.165.1...0.166.0) (2026-12-13)
+
+
+### Features
+
+* align Telegram public navigation and simplify setup ([65c3ec6](https://github.com/mctlhq/mctl-telegram/commit/65c3ec65f8c3a130f958809dbd928061914b7405))
+* align Telegram public navigation and simplify setup ([55326fd](https://github.com/mctlhq/mctl-telegram/commit/55326fde02801579db1abd287064641b2a092832))
+
+
+### Bug Fixes
+
+* dismiss the app directory when keyboard focus leaves ([6577e14](https://github.com/mctlhq/mctl-telegram/commit/6577e14a27f72fb79644b1b3b0d98bfa015001f2))
+* dismiss the app directory when keyboard focus leaves ([39367dd](https://github.com/mctlhq/mctl-telegram/commit/39367dd413568444a6c8b734901a05ad8f42ff0f))
+* preserve mobile focus order and support browsers without popovers ([25f093f](https://github.com/mctlhq/mctl-telegram/commit/25f093f73b058a47f163c1e78de3b049c4d6c4f5))
+* restore directory focus across responsive layouts ([7dc1c69](https://github.com/mctlhq/mctl-telegram/commit/7dc1c69f6a6e963692a29524fa788cbccff29445))
+* restore directory focus across responsive layouts ([32e56df](https://github.com/mctlhq/mctl-telegram/commit/32e56df5bfa91ffd46b1bf6b89388ac6411bd3c8))
+* retain focus for nested mobile links in both browser event orders ([24abc9e](https://github.com/mctlhq/mctl-telegram/commit/24abc9e0385ecd3480bb535caae7ed39e758131c))
+* retain keyboard focus when the closed directory switches layout ([c2b3f74](https://github.com/mctlhq/mctl-telegram/commit/c2b3f746778d90c49e4761c3897e86e3de270809))
+
 ## [0.165.1](https://github.com/mctlhq/mctl-telegram/compare/0.165.0...0.165.1) (2026-12-11)
 
 
