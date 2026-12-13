@@ -29,7 +29,8 @@ endorsed by, or operated by Telegram, Anthropic or OpenAI.<!-- claim:A1 -->
 ## What you are connecting
 
 The hosted endpoint is `https://tg.mctl.ai/mcp`.<!-- claim:A2 --> It requires OAuth: an unauthenticated
-request is refused, and the server publishes standard OAuth discovery metadata with PKCE (S256).<!-- claim:A3 -->
+request was refused (HTTP 401) when probed on 2026-12-13, and the server publishes standard OAuth
+discovery metadata with PKCE (S256).<!-- claim:A3 -->
 You sign in with Telegram when the browser opens.<!-- claim:A4 -->
 
 ## Step 1 - Add the connector
@@ -54,20 +55,24 @@ The first connection asks which permissions to grant, and "Read only" is the def
 For an account created through the sign-in flow, sending is opt-in: the send choice starts
 unchecked.<!-- claim:A10 -->
 
-Two server-side facts matter more than any instruction you type to the assistant:
+Server-side settings matter more than any instruction you type to the assistant:
 
-1. Even when a send tool is called, the server only sends for real when the account's send setting
-   is on; otherwise it returns a dry-run preview and nothing is sent.<!-- claim:A11 -->
-2. Sending can be turned on later only from the account page. No tool call can turn it on;
-   the `set_send_consent` tool can only turn it off.<!-- claim:A12 -->
+1. A real send needs all of: the server-wide send switch, the `telegram:messages:send` scope on the
+   token, and the per-account send setting. A missing scope can cause the call to be refused outright;
+   if only the account setting is off, the send tool returns a dry-run preview and nothing is
+   sent.<!-- claim:A11 -->
+2. You can turn sending on later from the account page after browser sign-in. The
+   `set_send_consent` tool available to clients can only turn it off; the tool that enables sending for
+   an account is restricted to operators.<!-- claim:A12 -->
 
-Note that OAuth scopes are separate from that account setting. If your client asks for no specific
-scope it can receive the full entitled scope set, so prefer clients that let you request only
+OAuth scopes are separate from the account setting. If your client names no scope, the request is not
+narrowed and the token can carry the full set the account is entitled to (a client-specific ceiling may
+still apply), so prefer clients that let you request only
 `telegram:dialogs:read telegram:messages:read`.<!-- claim:A13 -->
 
 ## Step 3 - Try a synthetic read
 
-Start with a prompt that cannot change anything:
+Start with a prompt that asks only for a read (the prompt enforces nothing; the settings above do):
 
 ```text
 Summarize unread messages in my project chat. Separate decisions from open questions,
@@ -83,11 +88,13 @@ open the chat and confirm each cited message exists and says what the summary cl
 - Your prompts, tool arguments and tool results, including message text, pass through your AI
   client and are processed by that provider under its own policy.<!-- claim:A15 -->
 - For ordinary calls the server fetches messages for the request and does not copy message bodies
-  into its audit log; it stores an encrypted session blob, your Telegram user ID and display
-  details, and audit metadata.<!-- claim:A16 -->
+  into its audit log. For a hosted account it stores an encrypted session blob, your Telegram user ID
+  and display details, and audit metadata. Optional features such as the Communication Agent store
+  encrypted message content and are not covered here.<!-- claim:A16 -->
 - You can hide specific chats from every connected assistant on the account page; this is one
   list per Telegram account, not per client.<!-- claim:A17 -->
-- You can disconnect or delete the account at any time; see the
+- You can disconnect the Telegram session or delete your MCTL account record. The MCP tools for
+  this need the `account:manage` scope, and the account page offers the same actions. See the
   [privacy page](https://tg.mctl.ai/privacy).<!-- claim:A18 -->
 
 ## Next

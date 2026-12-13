@@ -5,33 +5,35 @@
   "claims": [
     {
       "id": "C1",
-      "claim": "Scoped request => token is the intersection; refresh never widens",
-      "status": "supported",
+      "claim": "Scoped request => intersection for negotiable scopes; refresh never widens",
+      "status": "qualified",
       "source": "mctlhq/mctl-telegram@6577e14a27f72fb79644b1b3b0d98bfa015001f2:SECURITY.md",
       "locator": "'A grant is bounded by the request'",
-      "retrieved": "2026-12-13"
+      "retrieved": "2026-12-13",
+      "qualification": "Operator membership scopes are outside negotiation; client ceilings apply."
     },
     {
       "id": "C2",
       "claim": "No scope requested => full entitlement",
-      "status": "supported",
+      "status": "qualified",
       "source": "mctlhq/mctl-telegram@6577e14a27f72fb79644b1b3b0d98bfa015001f2:SECURITY.md",
       "locator": "same bullet",
-      "retrieved": "2026-12-13"
+      "retrieved": "2026-12-13",
+      "qualification": "Subject to client-specific ceilings."
     },
     {
       "id": "C3",
-      "claim": "Send needs scope AND per-account send_enabled, else dry-run",
+      "claim": "Real send needs ALLOW_SEND, send scope and per-account send_enabled; missing scope can refuse before the handler; account flag off => dry-run preview",
       "status": "supported",
-      "source": "mctlhq/mctl-telegram@6577e14a27f72fb79644b1b3b0d98bfa015001f2:internal/mcp/tools.go",
+      "source": "mctlhq/mctl-telegram@6577e14:README.md; internal/mcp/tools.go; internal/mcp/toolscopes.go",
       "locator": "send_message description",
       "retrieved": "2026-12-13"
     },
     {
       "id": "C4",
-      "claim": "No tool enables sending; set_send_consent only turns it off",
+      "claim": "Owner enables sending on the account page; set_send_consent only turns it off; operator-only set_account_send exists",
       "status": "supported",
-      "source": "mctlhq/mctl-telegram@6577e14a27f72fb79644b1b3b0d98bfa015001f2:README.md",
+      "source": "mctlhq/mctl-telegram@6577e14:README.md; internal/mcp/toolscopes.go",
       "locator": "paragraph after Connecting a client",
       "retrieved": "2026-12-13"
     },
@@ -82,23 +84,25 @@
       "source": "mctlhq/mctl-telegram@6577e14a27f72fb79644b1b3b0d98bfa015001f2:docs/local-bridge.md",
       "locator": "Limitations today",
       "retrieved": "2026-12-13",
-      "qualification": "Snapshot of docs at the pinned commit; deployed behavior not verified."
+      "qualification": "Snapshot of docs at the pinned commit; deployed behavior not verified; article wording says 'as documented'."
     },
     {
       "id": "C11",
-      "claim": "disconnect_telegram_account / delete_telegram_account semantics",
-      "status": "supported",
+      "claim": "disconnect_telegram_account / delete_telegram_account semantics; both need account:manage",
+      "status": "qualified",
       "source": "https://tg.mctl.ai/privacy",
       "locator": "'Revoke access'",
-      "retrieved": "2026-12-13"
+      "retrieved": "2026-12-13",
+      "qualification": "Telegram-side termination is best effort; both tools need account:manage."
     },
     {
       "id": "C12",
       "claim": "Removing the connector in a client revokes tokens only if the client calls /oauth/revoke",
-      "status": "supported",
+      "status": "qualified",
       "source": "https://tg.mctl.ai/privacy",
       "locator": "'Revoke access'",
-      "retrieved": "2026-12-13"
+      "retrieved": "2026-12-13",
+      "qualification": "Revocation applies to refresh-token families; already-issued access tokens survive until expiry."
     },
     {
       "id": "C13",
@@ -107,7 +111,7 @@
       "source": "mctlhq/mctl-telegram@6577e14a27f72fb79644b1b3b0d98bfa015001f2:SECURITY.md; https://tg.mctl.ai/privacy",
       "locator": "'Access tokens are not individually revocable'",
       "retrieved": "2026-12-13",
-      "qualification": "SECURITY.md describes a default 1h and a 24h ceiling; the privacy page says at most 1 hour in production. Deployed TTL not verified."
+      "qualification": "SECURITY.md: configurable default 1h and a 24h ceiling; privacy page: at most 1 hour in production. Deployed TTL not verified."
     },
     {
       "id": "C14",

@@ -35,14 +35,15 @@ screenshot; none of these are independent conformance tests.<!-- claim:B1 -->
 | Cursor Desktop | one read-only call observed OK<!-- claim:B4 --> | render observed, Refresh only, no Expand visible<!-- claim:B3 --> | NOT_TESTED | 2026-11-24 and 2026-11-26, owner |
 | Grok Chat (web) | observed OK<!-- claim:B2 --> | render observed after a reported fix; interaction and exact build unverified<!-- claim:B5 --> | NOT_TESTED | 2026-11-22 and 2026-11-26, owner |
 | Grok Bot (web, Android, macOS) | tool call reported OK on Android<!-- claim:B6 --> | no card shown; text summary only<!-- claim:B6 --> | text summary | 2026-11-26, owner |
-| Antigravity CLI | NOT_TESTED in this record | text fallback, resources listed<!-- claim:B7 --> | text | 2026-11-26, owner |
-| Antigravity App / IDE | NOT_TESTED | vendor docs say IDE and CLI have no iframe mount; GUI attribution unverified<!-- claim:B7 --> | n/a | 2026-11-26 |
-| VS Code, Gemini, Windsurf, Notion, Rayrun, MCP Inspector | not tested; allowlisted or no record<!-- claim:B8 --> | NOT_TESTED | NOT_TESTED | - |
+| Antigravity CLI | tool call reported PASS by the owner<!-- claim:B7 --> | no card; text fallback, resources listed | text | 2026-11-26, owner |
+| Antigravity App (v2.34.0+ per vendor docs) | NOT_TESTED | NOT_TESTED; an earlier GUI render reported as "IDE 2.35.2" is not attributed to a surface until confirmed<!-- claim:B7 --> | NOT_TESTED | 2026-11-26 |
+| Antigravity IDE | NOT_TESTED | vendor-documented as plain-text tools without an iframe mount; not independently tested<!-- claim:B7 --> | NOT_TESTED | 2026-11-26 |
+| VS Code, Gemini, Windsurf, Notion, Rayrun, MCP Inspector | no successful hosted run recorded; allowlisted, refused at registration, or in-process probe only<!-- claim:B8 --> | NOT_TESTED | NOT_TESTED | - |
 
-Grok Chat and Grok Bot are different surfaces: the project's own comparison with a synthetic
-fixture (no Telegram data) mounted in Grok Chat web and did not mount in Grok Bot web.<!-- claim:B9 -->
-The root cause is recorded as inconclusive; do not read it as a statement about either vendor's
-roadmap.<!-- claim:B10 -->
+Grok Chat and Grok Bot are different surfaces. The project's own comparison with a synthetic
+fixture (no Telegram data) mounted in Grok Chat web in two runs and did not mount in one Grok Bot
+web run.<!-- claim:B9 --> The root cause is recorded as inconclusive, so this draft does not attribute
+the difference to either vendor or to a specific cause.<!-- claim:B10 -->
 
 ## How to test a host yourself
 
@@ -53,7 +54,9 @@ roadmap.<!-- claim:B10 -->
    several hosts.)<!-- claim:B11 -->
 3. **One permitted read:** call a read-only tool such as `get_unread_messages` against a test
    account and check the result in Telegram.
-4. **Scope behavior:** confirm the token carries only the scopes you asked for.<!-- claim:B12 -->
+4. **Scope behavior:** request only read scopes and check what the token actually carries. A request that
+   names scopes is intersected with the account's entitlement, while a request that names none is not
+   narrowed.<!-- claim:B12 -->
 5. **UI rendering:** call `telegram_dashboard`; record whether a card mounts, whether Refresh works.
 6. **Fallback:** confirm a useful text answer when no card mounts.
 
@@ -62,8 +65,8 @@ did not run it.
 
 ## Why the distinction matters
 
-The same server can pass steps 1 to 4 on a host and fail step 5. That is a rendering limit of the
-host surface, not a sign-in failure, and it should change how you read an advertised "supports
-MCP".
+The same server can pass steps 1 to 4 on a host and show no card at step 5. In the records above that
+is a rendering outcome, not a sign-in failure, and its cause is not established. It should change
+how you read an advertised "supports MCP".
 
 **Compare hosts:** [tg.mctl.ai/platforms](https://tg.mctl.ai/platforms)

@@ -26,9 +26,9 @@ minutes and USD 10 per article as proposed defaults, not spending authorization)
 | 2 | Candidates are "brief, sources, claims and a draft outline" | Pilot is exactly three **full** English Markdown drafts (front matter, dated claim-source manifest, synthetic examples, CTA), product tg.mctl.ai only, English-first | #435 2026-12-13 |
 | 3 | Reference model `content_check.py` with seven checks | Keep scope; the pilot already ships a smaller stdlib `check_claims.py` (anchor/manifest/qualification/secret/draft-status). Reuse it as seed; do not build a second validator | this PR |
 | 4 | Host cells not observed = `UNKNOWN (not observed)` | Use `NOT_TESTED`; add a column that separates tool invocation, rendering and fallback. Grok Chat and Grok Bot are separate rows | article B, #650 |
-| 5 | CE5: first permitted MCP action "where observable" | Bind to #433: UTC cohort of new, successfully connected, non-test, non-canary accounts; first meaningful permitted action within `[signup, signup+24h)` and `+7d`; mature denominators; not D7 retention. Current `acquisition.go`/`public_stats.go` do not meet this (evidence-audit gap 4) | #433 |
+| 5 | CE5: first permitted MCP action "where observable" | Bind to the single #433 definition (do not restate it here; cohort exclusions and the successful-connection timestamp origin are #433's): UTC cohort; first meaningful permitted action within `[signup, signup+24h)` and `+7d`; mature denominators; not D7 retention. Current `acquisition.go`/`public_stats.go` do not meet this (evidence-audit gap 4) | #433 |
 | 6 | Measurement via GSC and Umami | Add small-cohort suppression, UNKNOWN (not zero) for missing article-to-account attribution, no cookie/fingerprint/identity join, no causal claim from pre/post | measurement-plan.md |
-| 7 | Backlog: mctl-telegram#1517 | Keep as backlog only; publish only after verified shipped capabilities; link #1152 as account-wide, not per-client | #435 |
+| 7 | Backlog: mctl-telegram#1517 | Keep as backlog only; any future publication only after verified shipped capabilities and separate approval; link #1152 as account-wide, not per-client | #435 |
 | 8 | Weekly digest not in proposal | Add #434 manual read-only weekly digest as the decision surface before any dashboard | measurement-plan.md |
 | 9 | Reuse list | Add #406 manual versioned templates (no new registry), #427 receives qualified learnings only, #315 supplies human-reviewed briefs | amendments |
 | 10 | Precondition: #435 conforms to `spike.yml` | Still open; owner action, no new issue created | audit gap 9 |
@@ -45,6 +45,9 @@ minutes and USD 10 per article as proposed defaults, not spending authorization)
 - IF measurement data lack attribution, privacy-safe denominators, cost or reviewer time THEN THE SYSTEM
   SHALL report `UNKNOWN`, not zero, and SHALL return `INCONCLUSIVE`.
 - IF a draft is changed after approval THEN approval is void and the exact-revision review restarts.
+
+Publication-dependent measurement (rows 5, 6, 8) is a later phase gated by separate exact-revision approval;
+before that, those figures are `UNKNOWN`.
 
 ## Negative checks to keep (T3-T5 of tasks.md) plus
 

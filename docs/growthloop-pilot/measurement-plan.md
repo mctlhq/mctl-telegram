@@ -3,6 +3,12 @@
 Owner of definitions: #433. Consumer of aggregates: #434. No query, export, tracking change or
 production access is authorized or was performed. All numbers below are rules, not results.
 
+## Phase boundary
+
+Everything below that depends on publication (28-day post windows, per-article landing/CTA, the weekly digest, the
+verdict) is a **future phase that needs separate owner approval of exact content revisions and publication**.
+Until then every publication-dependent figure is `UNKNOWN`. This plan authorizes nothing and measured nothing.
+
 ## Principles
 
 - Aggregates only. No account IDs, message content, raw prompts, session replay, fingerprinting or identity joins.
@@ -16,7 +22,7 @@ production access is authorized or was performed. All numbers below are rules, n
 | --- | --- | --- | --- |
 | Qualified non-brand impressions/clicks | GSC queries excluding brand terms, per canonical URL, 28 complete days | GSC | UNKNOWN until access approved |
 | Landing views, CTA clicks | Umami aggregate per canonical URL and CTA event | stats.mctl.ai (public pages load Umami per privacy page) | UNKNOWN until aggregate approved |
-| Eligible cohort | New accounts successfully connected in a UTC period, excluding test, canary, internal/admin, duplicates | #433 | not defined in code |
+| Eligible cohort | #433 definition governs: new, successfully connected, non-test, non-canary accounts in a UTC period, excluding internal/admin and duplicates; the successful-connection timestamp is the origin for the 24h and 7d windows | #433 | not defined in code |
 | Activation 24h | Share of mature eligible accounts with a first meaningful permitted action in `[signup, signup+24h)` | #433 | **not computable from current code** |
 | Activation 7d | Same, `+7d`. Never labelled D7 retention | #433 | not computable |
 | Self-reported source | Optional "How did you hear about us?" answers, aggregate | connect screen | exists, optional, sparse |

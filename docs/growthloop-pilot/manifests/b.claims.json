@@ -19,7 +19,7 @@
       "source": "mctlhq/mctl-telegram@6577e14a27f72fb79644b1b3b0d98bfa015001f2:docs/platforms/compatibility.md",
       "locator": "Claude, ChatGPT, Grok rows; PR #1393",
       "retrieved": "2026-12-13",
-      "qualification": "Owner observation, no run IDs; historical."
+      "qualification": "Owner observation, no run IDs; historical. The matrix Grok row does not separate Grok Chat from Grok Bot; this draft attributes it to Grok Chat only by the #650 records."
     },
     {
       "id": "B3",
@@ -54,20 +54,20 @@
       "source": "https://github.com/mctlhq/mctl-telegram/issues/650",
       "locator": "comments 2026-11-26T19:53Z and 21:49Z",
       "retrieved": "2026-12-13",
-      "qualification": "Owner screenshots/reports; macOS tool call not independently audited."
+      "qualification": "Owner screenshots/reports. Invocation evidence is per surface: Android audit OK reported; Web and macOS tool calls not independently audited."
     },
     {
       "id": "B7",
-      "claim": "Antigravity CLI shows text fallback; vendor docs say IDE/CLI have no iframe mount; GUI attribution unverified",
+      "claim": "Antigravity CLI: tool PASS reported, text fallback, resources listed; IDE/CLI documented by vendor as no iframe mount; App vs IDE GUI attribution unverified",
       "status": "qualified",
       "source": "https://github.com/mctlhq/mctl-telegram/issues/650",
       "locator": "comment 2026-11-26T21:47Z (cites https://antigravity.google/docs/mcp-apps)",
       "retrieved": "2026-12-13",
-      "qualification": "Vendor docs not re-fetched for this draft; reviewer to re-check."
+      "qualification": "Vendor docs (https://antigravity.google/docs/mcp-apps) cited via the issue comment, not re-fetched for this draft; reviewer to re-check."
     },
     {
       "id": "B8",
-      "claim": "VS Code, Gemini, Windsurf, Notion, Rayrun, MCP Inspector have no recorded run",
+      "claim": "VS Code, Gemini, Windsurf, Notion, Rayrun, MCP Inspector have no successful hosted run recorded (Rayrun/Notion: registration refused; Inspector: in-process probe only)",
       "status": "supported",
       "source": "mctlhq/mctl-telegram@6577e14a27f72fb79644b1b3b0d98bfa015001f2:docs/platforms/compatibility.md",
       "locator": "status 'not tested' rows",
@@ -100,11 +100,12 @@
     },
     {
       "id": "B12",
-      "claim": "Token scope is the intersection of entitlement and request",
-      "status": "supported",
+      "claim": "Scoped request is intersected with entitlement for negotiable scopes; unscoped request is not narrowed",
+      "status": "qualified",
       "source": "mctlhq/mctl-telegram@6577e14a27f72fb79644b1b3b0d98bfa015001f2:SECURITY.md",
       "locator": "scope bullet in Telegram-native OAuth",
-      "retrieved": "2026-12-13"
+      "retrieved": "2026-12-13",
+      "qualification": "Membership scopes and client ceilings are outside/over this rule."
     }
   ]
 }
