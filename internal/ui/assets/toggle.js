@@ -1,5 +1,13 @@
 // prepaint.js resolves the stored theme before the first paint.
 (function () {
+  // The native return-focus target disappears when the header switches layout.
+  if (window.matchMedia) window.matchMedia('(max-width: 960px)').addEventListener?.('change', function () {
+    var menu = document.getElementById('mx-apps');
+    if (!menu || !menu.hidePopover || !menu.matches(':popover-open')) return;
+    menu.hidePopover();
+    var buttons = document.querySelectorAll('[popovertarget="mx-apps"]');
+    Array.from(buttons).find(function (button) { return button.getClientRects().length; })?.focus();
+  });
   // Native popovers light-dismiss on pointer clicks and Escape, but not Tab.
   document.addEventListener('focusin', function (event) {
     var menu = document.getElementById('mx-apps');
