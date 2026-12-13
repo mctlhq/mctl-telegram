@@ -23,3 +23,19 @@ appended below; if it is absent, the drafts are `BLOCKED_REVIEW` and cannot be a
 Residual limits no reviewer could close: anonymous `/mcp` 401 not reproducible by the sandboxed reviewer; host menus,
 Antigravity vendor docs and the Reddit/competitor pages were not re-fetched live; the original proposal blobs were
 not available to the reviewer.
+
+## Round 2 (commit 8f4525a0939cf58af334b6c936c7ce735a6e71ac)
+
+CHANGES_REQUESTED, no P1. P2: carry scope limits into B12 and C1, narrow C4 heading, align C12, soften B closing,
+use the successful-connection timestamp (not "signup") in both plans. P3: attribute A7/A9 to the README. All applied.
+
+## Round 3 (commit 5f4c40df3aae3cde2cad5627a9dff730a28fdc9e)
+
+Verdict: **CHANGES_REQUESTED** on one item only: B12 did not say that a client ceiling can limit an unscoped grant.
+No new findings, none P1/P2/P3. Every other round-2 item FIXED. That wording was then corrected in article B.
+
+## Status
+
+**No reviewer has issued APPROVE.** The final B12 wording fix is not re-reviewed. Treat the drafts as
+**BLOCKED_REVIEW**: approval requires a fresh independent review bound to the exact final draft digest, which the owner
+must still decide (decisions.md D6). Reviewer verdicts are bound to the commits above, not to the final SHA.

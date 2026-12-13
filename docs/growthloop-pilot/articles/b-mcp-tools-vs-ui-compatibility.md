@@ -57,7 +57,7 @@ the difference to either vendor or to a specific cause.<!-- claim:B10 -->
 4. **Scope behavior:** request only read scopes and check what the token actually carries. A request that
    names scopes is intersected with the account's entitlement for the negotiable scopes (operator
    membership scopes and client ceilings sit outside this rule), while a request that names none is
-   not narrowed.<!-- claim:B12 -->
+   not narrowed by the request (a client ceiling can still limit the grant).<!-- claim:B12 -->
 5. **UI rendering:** call `telegram_dashboard`; record whether a card mounts, whether Refresh works.
 6. **Fallback:** confirm a useful text answer when no card mounts.
 
