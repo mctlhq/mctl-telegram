@@ -1,21 +1,27 @@
 // Copy MCP URL button.
 var copyBtn = document.getElementById('copy-mcp-url');
 if (copyBtn) {
-  copyBtn.addEventListener('click', function () {
-    var url = copyBtn.dataset.url;
-    var label = copyBtn.textContent;
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(url).then(function () {
-        copyBtn.textContent = 'Copied!';
-        setTimeout(function () { copyBtn.textContent = label; }, 2000);
-      }).catch(function () {
-        copyBtn.textContent = url;
-        setTimeout(function () { copyBtn.textContent = label; }, 4000);
-      });
-    } else {
-      copyBtn.textContent = url;
-      setTimeout(function () { copyBtn.textContent = label; }, 4000);
+  var restoreLabel;
+  function flash(text) {
+    clearTimeout(restoreLabel);
+    copyBtn.textContent = text;
+    restoreLabel = setTimeout(function () { copyBtn.textContent = 'Copy'; }, 2000);
+  }
+  function selectURL() {
+    var range = document.createRange();
+    range.selectNodeContents(copyBtn.parentNode.querySelector('code'));
+    var selection = window.getSelection();
+    if (selection) {
+      selection.removeAllRanges();
+      selection.addRange(range);
     }
+    flash('Press copy');
+  }
+  copyBtn.addEventListener('click', function () {
+    if (!navigator.clipboard) return selectURL();
+    navigator.clipboard.writeText(copyBtn.dataset.url).then(function () {
+      flash('Copied!');
+    }).catch(selectURL);
   });
 }
 

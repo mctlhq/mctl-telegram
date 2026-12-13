@@ -47,7 +47,7 @@ func TestSecurity_ServesHTML(t *testing.T) {
 		"Session TTL",
 		// shared chrome — unified with landing/docs
 		`class="mctl-site-header"`,
-		`class="theme-toggle"`,
+		`data-mx-theme="dark"`,
 		// legal pages left the top nav; the footer still links them
 		`<a href="/security">Security</a>`,
 		// mobile: wide table must sit in a horizontal-scroll wrapper
@@ -91,7 +91,7 @@ func TestPrivacy_ServesHTML(t *testing.T) {
 		"support@mctl.ai",
 		// shared chrome — unified with landing/docs
 		`class="mctl-site-header"`,
-		`class="theme-toggle"`,
+		`data-mx-theme="dark"`,
 		// legal pages left the top nav; the footer still links them
 		`<a href="/privacy">Privacy</a>`,
 		// mobile: wide table must sit in a horizontal-scroll wrapper
@@ -186,7 +186,7 @@ func TestLanding_HasTransparencySections(t *testing.T) {
 	}
 	body := w.Body.String()
 	for _, must := range []string{
-		"inside Claude</span></h1>",
+		"Telegram chats</span></h1>",
 		"Connect in a minute",
 		"Unofficial Telegram connector · MCP",
 		"MCTL Assistant is an unofficial third-party connector using the Telegram API. Not affiliated with Telegram, Anthropic or OpenAI.",

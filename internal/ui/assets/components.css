@@ -743,3 +743,24 @@
     .doc table th, .doc table td { padding: 7px 10px; }
     ol.steps > li { padding: 12px 14px 12px 50px; }
   }
+
+  /* Public pages keep the no-script product menu below the global bar. */
+  html.mx-site {
+    --font-display: var(--mx-type);
+    --surface-bg: var(--mx-paper);
+    --surface-fg: var(--mx-ink);
+    --surface-fg-muted: var(--mx-muted);
+    --surface-line: var(--mx-line);
+  }
+  .mx-site .mctl-site-container { width: var(--mx-width); padding-inline: 0; max-width: none; }
+  .mx-site .mctl-site-header { position: relative; z-index: 2; height: 56px; }
+  .mx-site .mctl-site-header__inner { justify-content: space-between; }
+  .mx-site .mctl-site-brand { font: 630 1.05rem var(--mx-type); letter-spacing: normal; }
+  .mx-site .mctl-site-footer { background: var(--mx-paper); padding-block: 1.5rem; }
+  .mx-site .mctl-site-footer__links { justify-content:flex-start; }
+  .mx-site .nav-burger { width:64px; height:44px; font-size: .875rem; }
+  @media(min-width:768px) and (max-width:990px) {
+    .mx-site .site-nav { gap: 12px; flex-wrap:wrap; justify-content:end; }
+    .mx-site .mctl-site-header { height:auto; }
+    .mx-site .mctl-site-header__inner { min-height:56px; }
+  }

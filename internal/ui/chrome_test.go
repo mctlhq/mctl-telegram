@@ -27,10 +27,11 @@ func TestFullChrome(t *testing.T) {
 	for _, s := range []string{
 		// Shared public-site shell (site.css): full-bleed header and footer,
 		// their content in the one container the page content uses.
-		`<header class="mctl-site-header">`,
+		`<header class="mx-head">`,
+		`class="mx-logo"`,
 		`<div class="mctl-site-container mctl-site-header__inner">`,
 		`<a class="mctl-site-brand" href="/"`,
-		`<footer class="mctl-site-footer">`,
+		`<footer class="mx-foot">`,
 		`<div class="mctl-site-container mctl-site-footer__inner">`,
 		`<nav class="mctl-site-footer__links"`,
 		// The pin comes from DesignVersion, so a bump is one edit in chrome.go.
@@ -51,16 +52,16 @@ func TestFullChrome(t *testing.T) {
 		// GitHub icon link — inline SVG with accessible label.
 		`aria-label="GitHub"`,
 		// Light/dark toggle — content pages can flip the theme.
-		`class="theme-toggle"`,
-		`aria-label="Toggle theme"`,
+		`data-mx-theme="light"`,
+		`data-mx-theme="dark"`,
 		"#e25a3c",
 		// Self-hosted Umami page-view counter on public content pages.
 		AnalyticsScript,
 		// Ecosystem cross-links and Schema.org metadata.
-		`<a href="https://mctl.ai" target="_blank" rel="noopener">MCTL</a>`,
-		`<a href="https://docs.mctl.ai" target="_blank" rel="noopener">Docs</a>`,
-		`<a href="https://academy.mctl.ai" target="_blank" rel="noopener">Academy</a>`,
-		`<a href="https://alice.mctl.ai" target="_blank" rel="noopener">Alice MCP</a>`,
+		`class="mx-logo" href="https://mctl.ai/"`,
+		`<a href="https://docs.mctl.ai/">Docs</a>`,
+		`<a href="https://academy.mctl.ai/">Academy</a>`,
+		`<a href="https://alice.mctl.ai/en/">Alice</a>`,
 		`<link rel="apple-touch-icon" href="/apple-touch-icon.png">`,
 		`<link rel="icon" href="/favicon.ico" sizes="any">`,
 		"og.png?v=3",
@@ -163,15 +164,10 @@ func TestLiteChromeHasNoExternalDeps(t *testing.T) {
 	}
 }
 
-// Dark is the default on every tier, matching mctl.ai and docs.mctl.ai: the
-// pre-paint script falls back to dark (not the OS preference) when nothing is
-// stored, and the inline tokens no longer switch to light on their own.
-func TestThemeDefaultsToDark(t *testing.T) {
-	if strings.Contains(prepaintJS, "matchMedia") {
-		t.Error("pre-paint script must not follow the OS preference; default is dark")
-	}
-	if !strings.Contains(prepaintJS, "t = 'dark'") {
-		t.Error("pre-paint script must fall back to dark")
+// Public pages follow the system until the visitor chooses a theme.
+func TestThemeDefaultsToSystem(t *testing.T) {
+	if !strings.Contains(prepaintJS, "matchMedia('(prefers-color-scheme: dark)')") {
+		t.Error("resolve the system preference before painting the public pages")
 	}
 	if strings.Contains(tokensCSS, "prefers-color-scheme") {
 		t.Error("inline tokens must not switch theme on prefers-color-scheme")
@@ -255,10 +251,13 @@ func TestChromeBrandIsMCTL(t *testing.T) {
 	}
 	for name, page := range pages {
 		out := render(t, name, page, Data{Title: "T", PublicBaseURL: "https://tg.mctl.ai"})
-		// Accent "M" + "CTL" wordmark, in both the topbar and the footer.
-		const mark = `<span class="wordmark"><span class="wordmark-m">M</span><span class="wordmark-ctl">CTL</span></span>`
-		if n := strings.Count(out, mark); n != 2 {
-			t.Errorf("%s page: topbar and footer must both carry the MCTL wordmark, found %d", name, n)
+		// The logo appears once. The footer keeps the plain copyright.
+		mark := `<span class="wordmark"><span class="wordmark-m">M</span><span class="wordmark-ctl">CTL</span></span>`
+		if name == "full" {
+			mark = `class="mx-logo"`
+		}
+		if n := strings.Count(out, mark); n != 1 {
+			t.Errorf("%s page: expected one MCTL wordmark, found %d", name, n)
 		}
 		if !strings.Contains(out, "© 2026 MCTL") {
 			t.Errorf("%s page: footer must carry the MCTL copyright line", name)

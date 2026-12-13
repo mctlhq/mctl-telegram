@@ -1,14 +1,18 @@
-  // Light/dark toggle: flips data-theme and persists the choice. The pre-paint
-  // head script reads mctl-theme back on the next load.
-  function toggleTheme() {
-    var root = document.documentElement;
-    var cur = root.getAttribute('data-theme') || 'dark';
-    var next = cur === 'light' ? 'dark' : 'light';
-    root.setAttribute('data-theme', next);
-    try { localStorage.setItem('mctl-theme', next); } catch (e) {}
+// prepaint.js resolves the stored theme before the first paint.
+(function () {
+  var root = document.documentElement;
+  var modes = document.querySelectorAll('[data-mx-theme]');
+  function sync() {
+    modes.forEach(function (button) {
+      button.setAttribute('aria-pressed', String(root.dataset.theme === button.dataset.mxTheme));
+    });
   }
-
-  // Wire up handlers without inline onclick attributes, so the markup stays
-  // compatible with a strict Content-Security-Policy (script-src 'self').
-  var tt = document.querySelector('.theme-toggle');
-  if (tt) { tt.addEventListener('click', toggleTheme); }
+  modes.forEach(function (button) {
+    button.addEventListener('click', function () {
+      root.dataset.theme = button.dataset.mxTheme;
+      try { localStorage.setItem('mctl-theme', root.dataset.theme); } catch (e) {}
+      sync();
+    });
+  });
+  sync();
+})();
