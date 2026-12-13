@@ -38,6 +38,7 @@ func TestFullChrome(t *testing.T) {
 		"ui.mctl.ai/" + DesignVersion + "/mctl.css",
 		// global.css and site.css are pinned as a set with mctl.css.
 		"ui.mctl.ai/" + DesignVersion + "/global.css",
+		"ui.mctl.ai/" + PublicKitVersion + "/ecosystem.css",
 		"ui.mctl.ai/" + DesignVersion + "/site.css",
 		"family=Onest:wght@300;400;500;600;700;800",
 		"Instrument+Serif",

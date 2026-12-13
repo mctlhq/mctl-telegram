@@ -752,7 +752,7 @@
     --surface-fg-muted: var(--mx-muted);
     --surface-line: var(--mx-line);
   }
-  .mx-site .mctl-site-container { width: var(--mx-width); padding-inline: 0; max-width: none; }
+  .mx-site .mctl-site-container { width: var(--mx-width, min(1160px, 89%)); padding-inline: 0; max-width: none; }
   .mx-site .mctl-site-header { position: relative; z-index: 2; height: 56px; }
   .mx-site .mctl-site-header__inner { justify-content: space-between; }
   .mx-site .mctl-site-brand { font: 630 1.05rem var(--mx-type); letter-spacing: normal; }

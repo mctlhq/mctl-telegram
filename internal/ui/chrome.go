@@ -92,6 +92,9 @@ const AnalyticsScript = `<script defer src="https://stats.mctl.ai/insights.js" d
 // unreachable.
 const DesignVersion = "0.20.2"
 
+// PublicKitVersion is independent of the vendored no-script layout above.
+const PublicKitVersion = "0.22.0"
+
 // wordmark is the MCTL brand mark: accent "M" + "CTL", as LogoDefault.vue
 // (mctl.ai) and BrandMark.vue (docs.mctl.ai) draw it.
 const wordmark = `<span class="wordmark"><span class="wordmark-m">M</span><span class="wordmark-ctl">CTL</span></span>`
@@ -159,18 +162,19 @@ var defs = `
 <link rel="stylesheet" href="https://ui.mctl.ai/` + DesignVersion + `/mctl.css">
 <link rel="stylesheet" href="https://ui.mctl.ai/` + DesignVersion + `/global.css">
 <link rel="stylesheet" href="https://ui.mctl.ai/` + DesignVersion + `/site.css">
-<link rel="stylesheet" href="https://ui.mctl.ai/0.22.0/ecosystem.css">
+<link rel="stylesheet" href="https://ui.mctl.ai/` + PublicKitVersion + `/ecosystem.css">
 <script src="{{asset "prepaint.js"}}"></script>
 ` + AnalyticsScript + `
 <style>` + componentsCSS + `</style>{{end}}
 
 {{define "ui_topbar"}}<header class="mx-head">
-  <div class="mx-bar">
+  <div class="mx-bar" id="mx-bar">
     <a class="mx-logo" href="https://mctl.ai/" aria-label="MCTL home"><span>M</span>CTL</a>
     <nav class="mx-links" aria-label="MCTL">
       <button type="button" popovertarget="mx-apps" class="mx-wide">Apps <svg width="16" height="16" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
-      <button type="button" popovertarget="mx-apps" class="mx-menu" aria-label="MCTL menu"><svg width="22" height="22" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M3 12h18M3 17h18"/></svg></button>
+      <a class="mx-fallback" href="#mx-apps">Menu</a>
       <div id="mx-apps" class="mx-picker" popover="auto">
+        <a class="mx-fallback" href="#mx-bar">Close menu</a>
         <a href="https://tg.mctl.ai/" aria-current="true">Telegram</a>
 <a href="https://alice.mctl.ai/en/">Alice</a>
 <a href="https://gm.mctl.ai/">Job Feed</a>
@@ -185,6 +189,7 @@ var defs = `
 <button type="button" data-mx-theme="dark" aria-label="Dark theme"><svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z"/></svg></button>
 </div>
     </div>
+        <button type="button" popovertarget="mx-apps" class="mx-menu" aria-label="MCTL menu"><svg width="22" height="22" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M3 12h18M3 17h18"/></svg></button>
   </div>
 </header>
   <div class="mctl-site-header">

@@ -1,11 +1,12 @@
 // Copy MCP URL button.
 var copyBtn = document.getElementById('copy-mcp-url');
 if (copyBtn) {
+  var label = copyBtn.textContent;
   var restoreLabel;
   function flash(text) {
     clearTimeout(restoreLabel);
     copyBtn.textContent = text;
-    restoreLabel = setTimeout(function () { copyBtn.textContent = 'Copy'; }, 2000);
+    restoreLabel = setTimeout(function () { copyBtn.textContent = label; }, 2000);
   }
   function selectURL() {
     var range = document.createRange();
