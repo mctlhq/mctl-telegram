@@ -10,7 +10,7 @@
       "source": "mctlhq/mctl-telegram@6577e14a27f72fb79644b1b3b0d98bfa015001f2:SECURITY.md",
       "locator": "'A grant is bounded by the request'",
       "retrieved": "2026-12-13",
-      "qualification": "Operator membership scopes are outside negotiation; client ceilings apply."
+      "qualification": "Operator membership scopes are outside negotiation; client ceilings apply. Client ceilings can narrow further."
     },
     {
       "id": "C2",
@@ -97,7 +97,7 @@
     },
     {
       "id": "C12",
-      "claim": "Removing the connector in a client revokes tokens only if the client calls /oauth/revoke",
+      "claim": "Removing the connector in a client revokes its refresh-token family only if the client calls /oauth/revoke; issued access tokens survive until expiry",
       "status": "qualified",
       "source": "https://tg.mctl.ai/privacy",
       "locator": "'Revoke access'",

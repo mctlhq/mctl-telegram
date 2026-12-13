@@ -23,8 +23,8 @@ Until then every publication-dependent figure is `UNKNOWN`. This plan authorizes
 | Qualified non-brand impressions/clicks | GSC queries excluding brand terms, per canonical URL, 28 complete days | GSC | UNKNOWN until access approved |
 | Landing views, CTA clicks | Umami aggregate per canonical URL and CTA event | stats.mctl.ai (public pages load Umami per privacy page) | UNKNOWN until aggregate approved |
 | Eligible cohort | #433 definition governs: new, successfully connected, non-test, non-canary accounts in a UTC period, excluding internal/admin and duplicates; the successful-connection timestamp is the origin for the 24h and 7d windows | #433 | not defined in code |
-| Activation 24h | Share of mature eligible accounts with a first meaningful permitted action in `[signup, signup+24h)` | #433 | **not computable from current code** |
-| Activation 7d | Same, `+7d`. Never labelled D7 retention | #433 | not computable |
+| Activation 24h | Share of mature eligible accounts with a first meaningful permitted action in `[connected_at, connected_at+24h)` | #433 | **not computable from current code** |
+| Activation 7d | Same, `connected_at+7d`. Never labelled D7 retention | #433 | not computable |
 | Self-reported source | Optional "How did you hear about us?" answers, aggregate | connect screen | exists, optional, sparse |
 | Cost, reviewer minutes | Actual model, editor, reviewer cost and time per article | pilot log | UNKNOWN |
 
@@ -53,12 +53,12 @@ denominator below 30.
 
 | Case | Expectation |
 | --- | --- |
-| Signup, `get_unread_messages` ok at +2h | activated 24h and 7d |
-| Signup, ok call at +30h | not 24h, activated 7d |
-| Signup, only `connect:success` and keepalive rows | not activated |
-| Signup, only a failed `get_messages` | not activated |
-| Signup, only `get_my_identity` | not activated (self-inspection) |
-| Signup 3 days ago | excluded from the 7d denominator (immature) |
+| Connected, `get_unread_messages` ok at +2h | activated 24h and 7d |
+| Connected, ok call at +30h | not 24h, activated 7d |
+| Connected, only `connect:success` and keepalive rows | not activated |
+| Connected, only a failed `get_messages` | not activated |
+| Connected, only `get_my_identity` | not activated (self-inspection) |
+| Connected 3 days ago | excluded from the 7d denominator (immature) |
 | Canary or test account with ok calls | excluded |
 | Two accounts on one day, one activated | 1/2, suppressed under threshold |
 | Dry-run `send_message` preview | not activated |

@@ -55,8 +55,9 @@ the difference to either vendor or to a specific cause.<!-- claim:B10 -->
 3. **One permitted read:** call a read-only tool such as `get_unread_messages` against a test
    account and check the result in Telegram.
 4. **Scope behavior:** request only read scopes and check what the token actually carries. A request that
-   names scopes is intersected with the account's entitlement, while a request that names none is not
-   narrowed.<!-- claim:B12 -->
+   names scopes is intersected with the account's entitlement for the negotiable scopes (operator
+   membership scopes and client ceilings sit outside this rule), while a request that names none is
+   not narrowed.<!-- claim:B12 -->
 5. **UI rendering:** call `telegram_dashboard`; record whether a card mounts, whether Refresh works.
 6. **Fallback:** confirm a useful text answer when no card mounts.
 
@@ -65,8 +66,9 @@ did not run it.
 
 ## Why the distinction matters
 
-The same server can pass steps 1 to 4 on a host and show no card at step 5. In the records above that
-is a rendering outcome, not a sign-in failure, and its cause is not established. It should change
+A host may complete sign-in and a tool call yet show no card at step 5. The Grok Bot records above are
+an example of a text-only result with a tool call reported OK on one surface; they do not show that
+steps 1 to 4 were all verified there, and the cause is not established. It should change
 how you read an advertised "supports MCP".
 
 **Compare hosts:** [tg.mctl.ai/platforms](https://tg.mctl.ai/platforms)

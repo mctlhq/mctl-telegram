@@ -42,7 +42,7 @@ them as a starting point and check your client's current UI.<!-- claim:A5 -->
   `https://tg.mctl.ai/mcp`.<!-- claim:A6 -->
 - **ChatGPT (web):** Plugins -> Personal -> Add -> custom MCP server, Server URL
   `https://tg.mctl.ai/mcp`, authentication OAuth. MCTL is not in the public plugin directory;
-  adding it as your own plugin is the documented path.<!-- claim:A7 -->
+  adding it as your own plugin is the documented path, per the README snapshot; plan or workspace eligibility was not verified.<!-- claim:A7 -->
 
 Per-host status and dates live in the [compatibility matrix](https://github.com/mctlhq/mctl-telegram/blob/main/docs/platforms/compatibility.md).
 That matrix records Claude and ChatGPT sign-in, token issuance and tool calls as observed by the
@@ -51,7 +51,7 @@ version today.<!-- claim:A8 -->
 
 ## Step 2 - Choose read-only
 
-The first connection asks which permissions to grant, and "Read only" is the default.<!-- claim:A9 -->
+According to the README, the first connection asks which permissions to grant and "Read only" is the default.<!-- claim:A9 -->
 For an account created through the sign-in flow, sending is opt-in: the send choice starts
 unchecked.<!-- claim:A10 -->
 

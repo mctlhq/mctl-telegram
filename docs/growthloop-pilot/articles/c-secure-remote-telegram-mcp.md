@@ -27,14 +27,14 @@ does not cover, and what to review before you enable writes.
 
 - **OAuth scopes** bound what a token can do. When the authorization request names scopes, the
   token carries the intersection of the account's entitlement and what was requested for the
-  negotiable scopes; refresh can preserve or shrink a grant but not widen it. Operator membership
+  negotiable scopes (a client-specific ceiling can narrow it further); refresh can preserve or shrink a grant but not widen it. Operator membership
   scopes are outside this negotiation.<!-- claim:C1 -->
   If the request names no scope, it is not narrowed and the full entitled set is granted, subject to any
   client-specific ceiling.<!-- claim:C2 -->
 - **Account-level send consent** is a separate switch. A real send needs the server-wide send switch,
   the send scope and the per-account setting; a missing scope can refuse the call, and a call that only
   lacks the account setting returns a dry-run preview.<!-- claim:C3 -->
-- **Clients cannot turn sending on.** Consent is enabled by the owner on the account page after browser
+- **Ordinary clients cannot turn sending on.** Consent is enabled by the owner on the account page after browser
   sign-in. The client-facing `set_send_consent` tool can only turn it off; an operator-only tool
   exists that can enable sending for an account.<!-- claim:C4 -->
 - **Hidden chats** are one list per Telegram account, enforced on the server for every connected
