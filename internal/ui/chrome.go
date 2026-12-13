@@ -4,17 +4,15 @@
 // because both internal/web and internal/oauth render pages and web
 // deliberately avoids importing oauth.
 //
-// The look follows the shared public site shell of mctl.ai and docs.mctl.ai
-// (mctl-design): full-width header with the accent-"M" wordmark, Title Case
-// nav in the display face, the BaseButton/BaseCard recipes, the docs table
-// style and product-specific legal links. The layout boxes (header, container,
-// hero, section, card grid, reading column, footer) are the shared
-// .mctl-site-* classes from @mctlhq/css site.css, so the brand, hero, section
-// titles and cards start on the same edge as on mctl.ai and docs.mctl.ai.
+// The look follows the shared public site shell of mctl.ai (mctl-design):
+// one mx-head and one mx-foot. Product section links are the ui_sections
+// nav under the page title, not a second header. The layout boxes
+// (container, hero, section, card grid, reading column) are the shared
+// .mctl-site-* classes from @mctlhq/css site.css.
 //
-// Page markup: the header and footer sit directly in <body>, full-bleed, and
-// the page content sits in <main class="mctl-site-container ...">. Long-form
-// pages put their content in .mctl-site-prose (the 720px reading width).
+// Page markup: the header and footer sit directly in <body>, and the page
+// content sits in <main class="mctl-site-container ...">. Long-form pages
+// put their content in .mctl-site-prose (the 720px reading width).
 //
 // Two tiers are provided:
 //   - "full"  — content pages (landing, docs, security, privacy). Loads
@@ -191,45 +189,18 @@ var defs = `
     </div>
         <button type="button" popovertarget="mx-apps" class="mx-menu" aria-label="MCTL menu"><svg width="22" height="22" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M3 12h18M3 17h18"/></svg></button>
   </div>
-</header>
-  <div class="mctl-site-header">
-    <div class="mctl-site-container mctl-site-header__inner">
-    <a class="mctl-site-brand" href="/" aria-label="Telegram home">Telegram</a>
-    <input type="checkbox" id="site-nav-toggle" class="nav-toggle" aria-label="Open menu" aria-controls="site-nav">
-    <label for="site-nav-toggle" class="nav-burger" title="Menu"><span>More</span></label>
-    <nav class="site-nav" id="site-nav" aria-label="Main">
-      <a href="/docs"{{if eq .NavActive "docs"}} class="active"{{end}}>Docs</a>
-      <a href="/platforms"{{if eq .NavActive "platforms"}} class="active"{{end}}>Platforms</a>
-      {{if assistantsMounted}}<a href="/assistants"{{if eq .NavActive "assistants"}} class="active"{{end}}>Assistants</a>{{end}}
-      <a href="/examples"{{if eq .NavActive "examples"}} class="active"{{end}}>Examples</a>
-      <a href="/demo"{{if eq .NavActive "demo"}} class="active"{{end}}>Demo</a>
-      {{if .ShowManage}}<a href="/telegram/connect/manage" class="nav-manage{{if eq .NavActive "manage"}} active{{end}}">Manage</a>{{end}}
-      <a href="https://github.com/mctlhq/mctl-telegram" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub" class="gh-link"><svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.65 7.65 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
-    </nav>
-    </div>
-  </div>{{end}}
+</header>{{end}}
 
-{{define "ui_footer"}}<div class="mctl-site-footer">
-    <div class="mctl-site-container mctl-site-footer__inner">
-    <nav class="mctl-site-footer__links" aria-label="Telegram resources">
-      <a href="/">Home</a>
-      <a href="/docs">Docs</a>
-      <a href="/platforms">Platforms</a>
-      {{if assistantsMounted}}<a href="/assistants">Assistants</a>
-      {{end}}<a href="/examples">Examples</a>
-      <a href="/demo">Demo</a>
-      <a href="/security">Security</a>
-      <a href="/privacy">Privacy</a>
-      <a href="/limits">Usage limits</a>
-      <a href="/terms">Terms</a>
-      <a href="mailto:support@mctl.ai">Support</a>
-      {{if .ShowManage}}<a href="/telegram/connect/manage">Manage</a>
-      {{end}}<a href="https://github.com/mctlhq/mctl-telegram" target="_blank" rel="noopener">GitHub</a>
-    </nav>
-    <p class="service">Service: <code>{{.PublicBaseURL}}</code></p>
-    </div>
-  </div>
-<footer class="mx-foot">
+{{define "ui_sections"}}<nav class="page-sections" aria-label="Telegram">
+      <a href="/docs"{{if eq .NavActive "docs"}} class="active" aria-current="page"{{end}}>Docs</a>
+      <a href="/platforms"{{if eq .NavActive "platforms"}} class="active" aria-current="page"{{end}}>Platforms</a>
+      {{if assistantsMounted}}<a href="/assistants"{{if eq .NavActive "assistants"}} class="active" aria-current="page"{{end}}>Assistants</a>{{end}}
+      <a href="/examples"{{if eq .NavActive "examples"}} class="active" aria-current="page"{{end}}>Examples</a>
+      <a href="/demo"{{if eq .NavActive "demo"}} class="active" aria-current="page"{{end}}>Demo</a>
+      {{if .ShowManage}}<a href="/telegram/connect/manage" class="nav-manage{{if eq .NavActive "manage"}} active{{end}}"{{if eq .NavActive "manage"}} aria-current="page"{{end}}>Manage</a>{{end}}
+    </nav>{{end}}
+
+{{define "ui_footer"}}<footer class="mx-foot">
   <small>© 2026 MCTL</small>
   <nav aria-label="MCTL footer">
     <a href="https://docs.mctl.ai/">Docs</a>

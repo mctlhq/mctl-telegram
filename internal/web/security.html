@@ -40,6 +40,7 @@
       <span>Security model</span>
     </div>
     <h1>Security <span class="accent">model</span></h1>
+    {{template "ui_sections" .}}
     <p class="lead">Threat model, cryptographic invariants, Communication Agent controls, and known limitations for this deployment.</p>
   </section>
 
@@ -197,7 +198,7 @@
   </ul>
 
   <h2 id="rate-limiting">Rate limiting</h2>
-  <p>The default per-identity token bucket is 30 requests/minute with the same burst. Write paths additionally use per-peer limits so one recipient cannot be targeted up to the global ceiling.</p>
+  <p>The default per-identity token bucket is 30 requests/minute with the same burst. Write paths additionally use per-peer limits so one recipient cannot be targeted up to the global ceiling. The numbers for this deployment are on <a href="/limits">Usage limits</a>.</p>
 
   <h2 id="session-ttl">Session TTL</h2>
   <ul>
