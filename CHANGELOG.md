@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.168.0](https://github.com/mctlhq/mctl-telegram/compare/0.167.0...0.168.0) (2026-12-14)
+
+
+### Features
+
+* **ui:** follow the system theme and tidy the mobile landing ([7479edc](https://github.com/mctlhq/mctl-telegram/commit/7479edcc45e350a8445159c7107a6e782a091cd7))
+* **ui:** follow the system theme and tidy the mobile landing ([7f0a97b](https://github.com/mctlhq/mctl-telegram/commit/7f0a97b7297fa8f8ecfb3d3600f68bed030367b5))
+
 ## [0.167.0](https://github.com/mctlhq/mctl-telegram/compare/0.166.0...0.167.0) (2026-12-14)
 
 
