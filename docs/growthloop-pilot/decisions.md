@@ -18,3 +18,15 @@ Nothing below has been done. "Recommendation" is advice; every item needs the ow
 | D12 | Grant the lab App write access to mctlhq/.github, or keep spike artifacts in property repos | **Decide** | The App has no push access there; this PR therefore lives in mctl-telegram |
 
 Verdict vocabulary for the later outcome stays KEEP / ITERATE / STOP / INCONCLUSIVE; today's state is **INCONCLUSIVE** by construction.
+
+## Owner answers recorded 2026-12-14 (card "GO D1,D4,D5,D7,D8,D10")
+
+| # | Status |
+| --- | --- |
+| D1 | GO given. **Not done:** lab rules forbid changing mctl-gitops and the lab App has no access there. `proposal-update.md` is the ready text; a gitops PR must be opened by the owner or a session with that scope. No approval or digest is implied. |
+| D4 | Recorded: USD 10 and 90 reviewer minutes per article are **ceilings only**, not spend authorization. |
+| D5 | Recorded: placement is the existing tg.mctl.ai pages (`/docs`, `/platforms`, `/security`, Local Bridge docs). No page was edited; publication stays NO-GO (D6). |
+| D7 | Done in #435: title prefix `spike: ` and the `Source:`/`Question:`/`Outcomes:`/`Lifecycle:`/`Related:`/`Why mctl:` lines. Labels were **not** added: `agents:intake` would start DevLoop intake, which is not authorized. |
+| D8 | Done as a comment in #433 (no new issue): https://github.com/mctlhq/.github/issues/433#issuecomment-7683957936 |
+| D10 | Done as a separate docs PR: mctlhq/mctl-telegram#1727 |
+| D2, D6 | Remain NO-GO. |
