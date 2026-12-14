@@ -1,4 +1,4 @@
-// prepaint.js resolves the stored theme before the first paint.
+// Keyboard and breakpoint behaviour of the MCTL directory menu.
 (function () {
   function focusDirectoryTrigger() {
     var buttons = document.querySelectorAll('[popovertarget="mx-apps"]');
@@ -31,19 +31,4 @@
     if (event.target.popoverTargetElement === menu) return;
     if (menu.matches(':popover-open')) menu.hidePopover();
   });
-  var root = document.documentElement;
-  var modes = document.querySelectorAll('[data-mx-theme]');
-  function sync() {
-    modes.forEach(function (button) {
-      button.setAttribute('aria-pressed', String(root.dataset.theme === button.dataset.mxTheme));
-    });
-  }
-  modes.forEach(function (button) {
-    button.addEventListener('click', function () {
-      root.dataset.theme = button.dataset.mxTheme;
-      try { localStorage.setItem('mctl-theme', root.dataset.theme); } catch (e) {}
-      sync();
-    });
-  });
-  sync();
 })();

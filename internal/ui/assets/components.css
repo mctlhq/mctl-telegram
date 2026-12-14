@@ -650,33 +650,6 @@
   .muted a:hover { color: var(--text); }
   .muted a.meta-em { color: var(--text-dim); text-decoration: underline; text-decoration-color: var(--link-underline); }
 
-  /* ===== Light/dark toggle ===== */
-  .theme-toggle {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px; height: 32px;
-    border: 1px solid var(--border);
-    background: transparent;
-    color: var(--text-dim);
-    border-radius: var(--mctl-radius-md);
-    cursor: pointer;
-    padding: 0;
-    transition: color .15s, border-color .15s, background .15s;
-    font: inherit;
-  }
-  .theme-toggle:hover {
-    color: var(--text);
-    border-color: var(--border-strong);
-    background: var(--surface-2);
-  }
-  .theme-toggle svg { width: 15px; height: 15px; }
-  /* data-theme is always set by the pre-paint script. */
-  .theme-toggle .icon-sun  { display: none; }
-  .theme-toggle .icon-moon { display: block; }
-  :root[data-theme="light"] .theme-toggle .icon-sun  { display: block; }
-  :root[data-theme="light"] .theme-toggle .icon-moon { display: none; }
-
   /* ===== Site footer (site.css .mctl-site-footer) ===== */
   .mctl-site-footer .wordmark { font-size: 20px; }
   .mctl-site-footer a { border-bottom: 0; text-decoration: none; color: var(--muted); transition: color .2s ease; }
@@ -725,7 +698,6 @@
     }
     .nav-burger svg { width: 16px; height: 16px; }
     .nav-toggle:focus-visible + .nav-burger { outline: 2px solid var(--accent); outline-offset: 2px; }
-    .theme-toggle { order: 2; }
     .site-nav {
       display: none;
       position: absolute;
@@ -782,3 +754,13 @@
     .mx-site .mctl-site-header { height:auto; }
     .mx-site .mctl-site-header__inner { min-height:56px; }
   }
+
+/* One group of footer links on the content's left edge. */
+.mx-foot nav[aria-label] {
+  margin-inline: 0;
+  column-gap: 1.75rem;
+}
+.mx-foot nav[aria-label] a {
+  min-width: 48px;
+  min-height: 48px;
+}

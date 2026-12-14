@@ -45,15 +45,12 @@ func TestFullChrome(t *testing.T) {
 		"https://tg.mctl.ai",
 		`<nav class="page-sections" aria-label="Telegram">`,
 		`<a href="/docs" class="active" aria-current="page">Docs</a>`,
-		// Light/dark toggle — content pages can flip the theme.
-		`data-mx-theme="light"`,
-		`data-mx-theme="dark"`,
 		"#e25a3c",
 		// Self-hosted Umami page-view counter on public content pages.
 		AnalyticsScript,
 		// Ecosystem cross-links and Schema.org metadata.
 		`class="mx-logo" href="https://mctl.ai/"`,
-		`<a href="https://docs.mctl.ai/">Docs</a>`,
+		`<a href="https://mctl.ai/approach/">Approach</a>`,
 		`<a href="https://academy.mctl.ai/">Academy</a>`,
 		`<a href="https://alice.mctl.ai/en/">Alice</a>`,
 		`<link rel="apple-touch-icon" href="/apple-touch-icon.png">`,
@@ -69,6 +66,10 @@ func TestFullChrome(t *testing.T) {
 	for _, bad := range []string{
 		"family=Geist", "'Geist'", "#00e5ff",
 		"accent-swatch", "accent-picker", "data-pick",
+		// No theme switch: the theme follows the system.
+		"data-mx-theme", "mx-switch", "mx-tools", "theme-toggle",
+		// The platform and its docs are not advertised in the shared chrome.
+		"https://docs.mctl.ai", "https://mctl.ai/platform",
 	} {
 		if strings.Contains(out, bad) {
 			t.Errorf("full page still has stale chrome %q", bad)
@@ -158,13 +159,27 @@ func TestLiteChromeHasNoExternalDeps(t *testing.T) {
 	}
 }
 
-// Public pages follow the system until the visitor chooses a theme.
-func TestThemeDefaultsToSystem(t *testing.T) {
-	if !strings.Contains(prepaintJS, "matchMedia('(prefers-color-scheme: dark)')") {
-		t.Error("resolve the system preference before painting the public pages")
+// The theme follows the system only, live: no stored choice is read, and the
+// pages without script get the light palette from the media query.
+func TestThemeFollowsSystemOnly(t *testing.T) {
+	for _, s := range []string{
+		"matchMedia('(prefers-color-scheme: dark)')",
+		"addEventListener?.('change', apply)",
+	} {
+		if !strings.Contains(prepaintJS, s) {
+			t.Errorf("prepaint.js missing %q", s)
+		}
 	}
-	if strings.Contains(tokensCSS, "prefers-color-scheme") {
-		t.Error("inline tokens must not switch theme on prefers-color-scheme")
+	for name, js := range map[string]string{"prepaint.js": prepaintJS, "toggle.js": toggleJS} {
+		for _, bad := range []string{"mctl-theme'", "getItem", "setItem", "data-mx-theme"} {
+			if strings.Contains(js, bad) {
+				t.Errorf("%s must not keep a theme choice: found %q", name, bad)
+			}
+		}
+	}
+	i := strings.Index(tokensCSS, "@media (prefers-color-scheme: light) {")
+	if i < 0 || !strings.Contains(tokensCSS[i:], ":root:not([data-theme]), [data-theme='light'] {") {
+		t.Error("inline tokens must switch to light on the system preference without a script")
 	}
 }
 
@@ -256,8 +271,8 @@ func TestChromeBrandIsMCTL(t *testing.T) {
 		if n := strings.Count(out, mark); n != 1 {
 			t.Errorf("%s page: expected one MCTL wordmark, found %d", name, n)
 		}
-		if !strings.Contains(out, "© 2026 MCTL") {
-			t.Errorf("%s page: footer must carry the MCTL copyright line", name)
+		if strings.Contains(out, "© 2026 MCTL") {
+			t.Errorf("%s page: footer must not carry a copyright line", name)
 		}
 		if name == "full" && !strings.Contains(out, `<meta property="og:site_name" content="MCTL Assistant">`) {
 			t.Errorf("%s page: og:site_name must be MCTL Assistant", name)

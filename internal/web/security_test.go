@@ -48,7 +48,6 @@ func TestSecurity_ServesHTML(t *testing.T) {
 		// one public bar; the legal page is this document, not a footer link
 		`class="mx-head"`,
 		`class="mx-foot"`,
-		`data-mx-theme="dark"`,
 		// mobile: wide table must sit in a horizontal-scroll wrapper
 		`class="table-scroll"`,
 	} {
@@ -90,7 +89,6 @@ func TestPrivacy_ServesHTML(t *testing.T) {
 		"support@mctl.ai",
 		`class="mx-head"`,
 		`class="mx-foot"`,
-		`data-mx-theme="dark"`,
 		// mobile: wide table must sit in a horizontal-scroll wrapper
 		`class="table-scroll"`,
 	} {

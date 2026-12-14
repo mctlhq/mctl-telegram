@@ -37,6 +37,7 @@
     letter-spacing: -.02em;
     color: var(--surface-fg);
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
   .stat__label {
     display: block;
@@ -263,8 +264,10 @@
   .faq-col summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .faq-col .answer { margin: 0; padding: 0 4px 18px; max-width: 64ch; font-size: 15px; line-height: 1.6; color: var(--surface-fg-muted); }
 
-  /* Publisher line, replacing the old Support section. */
-  .publisher { max-width: 70ch; margin: 0 auto; text-align: center; font-size: 13px; line-height: 1.6; color: var(--surface-fg-subtle); }
+  /* Publisher note above the footer, on the footer's content width. */
+  .publisher { padding-block: 24px; text-align: left; font-size: 13px; line-height: 1.6; color: var(--surface-fg-subtle); }
+  .publisher p { margin: 0; }
+  .publisher a { color: inherit; text-decoration: underline; }
 
   /* Landing entrance motion (keyframes in components.css): moves, never fades. */
   @media (prefers-reduced-motion: no-preference) {
@@ -327,7 +330,7 @@
     <p class="support-note">Your client does not work? Write to <a href="mailto:support@mctl.ai">support@mctl.ai</a></p>
     {{if .Stats}}
     <div class="stats-strip" id="stats" aria-label="Usage so far">
-      <div class="stat"><span class="stat__value" data-stat="tool_calls_total">{{fmtCount .Stats.ToolCallsTotal}}</span><span class="stat__label">tool calls, last 90 days</span></div>
+      <div class="stat"><span class="stat__value" data-stat="tool_calls_total">{{fmtCompact .Stats.ToolCallsTotal}}</span><span class="stat__label">tool calls, last 90 days</span></div>
       <div class="stat"><span class="stat__value" data-stat="accounts_total">{{fmtCount .Stats.AccountsTotal}}</span><span class="stat__label">accounts</span></div>
       <div class="stat"><span class="stat__value" data-stat="active_users_30d">{{fmtCount .Stats.ActiveUsers30d}}</span><span class="stat__label">active last 30 days</span></div>
       <div class="stat"><span class="stat__value" data-stat="sessions_connected">{{fmtCount .Stats.SessionsConnected}}</span><span class="stat__label">connected sessions</span></div>
@@ -500,8 +503,9 @@
   </section>
 
   <!-- ============ Publisher ============ -->
-  <section id="support" class="mctl-site-container mctl-site-section">
-    <p class="publisher">MCTL Assistant is an unofficial third-party connector using the Telegram API, published by mctl. Not affiliated with Telegram, Anthropic or OpenAI. Support: <a href="mailto:support@mctl.ai">support@mctl.ai</a> · Security: <a href="mailto:security@mctl.ai">security@mctl.ai</a> · <a href="/privacy">{{.PublicBaseURL}}/privacy</a></p>
+  <section id="support" class="mctl-site-container publisher">
+    <p>Unofficial Telegram connector by MCTL. Not affiliated with Telegram, Anthropic or OpenAI.</p>
+    <p><a href="mailto:support@mctl.ai">Support</a> · <a href="mailto:security@mctl.ai">Security</a></p>
   </section>
 
 </main>

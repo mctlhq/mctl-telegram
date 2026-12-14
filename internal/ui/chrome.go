@@ -1,5 +1,5 @@
 // Package ui holds the shared visual chrome (design tokens, topbar, footer,
-// theme script) for every human-facing mctl-telegram page, so the look is
+// theme scripts) for every human-facing mctl-telegram page, so the look is
 // defined once instead of copy-pasted per page. It lives in its own package
 // because both internal/web and internal/oauth render pages and web
 // deliberately avoids importing oauth.
@@ -17,16 +17,16 @@
 // Two tiers are provided:
 //   - "full"  — content pages (landing, docs, security, privacy). Loads
 //     ui.mctl.ai/<version>/{mctl,global,site}.css + Google Fonts as progressive
-//     enhancement and runs the light/dark toggle JS (the choice persists in
-//     localStorage; with nothing stored the page is dark, like the sibling
-//     sites; the theme and toggle scripts are same-origin files, see
-//     assets.go, so the page CSP needs no 'unsafe-inline' for scripts), plus the self-hosted Umami page-view counter (AnalyticsScript).
+//     enhancement. The theme follows the system, live; there is no switch.
+//     The theme and menu scripts are same-origin files (see assets.go), so
+//     the page CSP needs no 'unsafe-inline' for scripts. Also carries the
+//     self-hosted Umami page-view counter (AnalyticsScript).
 //     The mobile nav menu is CSS-only and works without JS.
 //   - "lite"  — OAuth-flow pages served under a strict CSP
 //     (default-src 'none'; style-src 'unsafe-inline'; img-src https://ui.mctl.ai).
 //     No external CSS/JS: same palette and layout via inlined tokens and the
-//     site.css mirror (dark, since there is no script to read a stored
-//     choice). The tab icon is the only CDN fetch (favicon-telegram.svg).
+//     site.css mirror (the theme follows the system through a media
+//     query). The tab icon is the only CDN fetch (favicon-telegram.svg).
 package ui
 
 import (
@@ -177,17 +177,11 @@ var defs = `
 <a href="https://alice.mctl.ai/en/">Alice</a>
 <a href="https://gm.mctl.ai/">Job Feed</a>
 <a href="https://academy.mctl.ai/">Academy</a>
-<div class="mx-more"><a href="https://mctl.ai/platform/">Platform</a> <a href="https://mctl.ai/approach/">Approach</a> <a href="https://docs.mctl.ai/">Docs</a></div>
+<div class="mx-more"><a href="https://mctl.ai/approach/">Approach</a></div>
       </div>
-      <a href="https://mctl.ai/platform/">Platform</a> <a href="https://mctl.ai/approach/">Approach</a> <a href="https://docs.mctl.ai/">Docs</a>
+      <a href="https://mctl.ai/approach/">Approach</a>
     </nav>
-    <div class="mx-tools">
-      <div class="mx-switch" role="group" aria-label="Theme">
-        <button type="button" data-mx-theme="light" aria-label="Light theme"><svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
-<button type="button" data-mx-theme="dark" aria-label="Dark theme"><svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z"/></svg></button>
-</div>
-    </div>
-        <button type="button" popovertarget="mx-apps" class="mx-menu" aria-label="MCTL menu"><svg width="22" height="22" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M3 12h18M3 17h18"/></svg></button>
+    <button type="button" popovertarget="mx-apps" class="mx-menu" aria-label="MCTL menu"><svg width="22" height="22" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M3 12h18M3 17h18"/></svg></button>
   </div>
 </header>{{end}}
 
@@ -201,9 +195,7 @@ var defs = `
     </nav>{{end}}
 
 {{define "ui_footer"}}<footer class="mx-foot">
-  <small>© 2026 MCTL</small>
   <nav aria-label="MCTL footer">
-    <a href="https://docs.mctl.ai/">Docs</a>
     <a href="https://github.com/mctlhq">GitHub</a>
     <a href="https://mctl.ai/contact/">Contact</a>
     <a href="https://mctl.ai/privacy/">Privacy</a>
@@ -240,7 +232,6 @@ const footerLiteHTML = `<footer class="mctl-site-footer">
       <a href="/privacy">Privacy</a>
       <a href="/limits">Usage limits</a>
     </nav>
-    <p class="mctl-site-footer__copy">© 2026 MCTL</p>
     </div>
   </footer>`
 
@@ -250,7 +241,7 @@ const footerLiteHTML = `<footer class="mctl-site-footer">
 // mirror first, so the .mctl-site-* layout classes work there too.
 // TopbarLite/FooterLite are the markup; the page puts them directly in <body>
 // around <div class="mctl-site-container"><main class="auth-main">...</main></div>.
-// The theme is the design system's dark default (no script, no stored choice).
+// The theme follows the system through the tokens' media query (no script).
 var (
 	TokensCSS     = tokensCSS
 	ComponentsCSS = siteCSS + componentsCSS
@@ -304,6 +295,7 @@ func SetAssistantsMounted(on bool) { assistantsMounted.Store(on) }
 var base = template.Must(template.New("ui").Funcs(template.FuncMap{
 	"assistantsMounted": assistantsMounted.Load,
 	"fmtCount":          FormatCount,
+	"fmtCompact":        FormatCompact,
 	"asset":             AssetURL,
 }).Parse(defs))
 
@@ -335,6 +327,16 @@ func FormatCount(n int64) string {
 		return "-" + s
 	}
 	return s
+}
+
+// FormatCompact renders a count of a thousand or more as full thousands,
+// rounded down ("176662" is "176k"), and a smaller one as is. The landing
+// page's refresh script does the same for the value it rewrites.
+func FormatCompact(n int64) string {
+	if n >= 1000 {
+		return strconv.FormatInt(n/1000, 10) + "k"
+	}
+	return strconv.FormatInt(n, 10)
 }
 
 // New returns a template named name whose body is page and which can reference

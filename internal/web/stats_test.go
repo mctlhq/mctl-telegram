@@ -162,7 +162,7 @@ func TestLanding_StatsStripOnlyWhenSampled(t *testing.T) {
 	body := rec.Body.String()
 	for _, must := range []string{
 		`id="stats"`,
-		`data-stat="tool_calls_total">57,339<`,
+		`data-stat="tool_calls_total">57k<`,
 		`data-stat="accounts_total">97<`,
 		`data-stat="active_users_30d">50<`,
 		`data-stat="sessions_connected">60<`,
@@ -203,6 +203,33 @@ func TestLandingScript_RefreshesStatsFromAPI(t *testing.T) {
 		if !strings.Contains(rec.Body.String(), must) {
 			t.Errorf("landing.js lost %q", must)
 		}
+	}
+}
+
+// The tool-call counter is shown in full thousands by the server and by the
+// refresh script, and no stat value may wrap on a narrow screen.
+func TestLanding_ToolCallsCompactAndNoWrap(t *testing.T) {
+	for n, want := range map[int64]string{0: "0", 999: "999", 1000: "1k", 1999: "1k", 176662: "176k", 1234567: "1234k"} {
+		if got := ui.FormatCompact(n); got != want {
+			t.Errorf("FormatCompact(%d) = %q, want %q", n, got, want)
+		}
+	}
+	rec := httptest.NewRecorder()
+	ui.AssetHandler().ServeHTTP(rec, httptest.NewRequest("GET", ui.AssetURL("landing.js"), nil))
+	for _, must := range []string{
+		`n >= 1000 ? Math.floor(n / 1000) + 'k' : String(n)`,
+		`key === 'tool_calls_total' ? compact(v) : fmt(v)`,
+	} {
+		if !strings.Contains(rec.Body.String(), must) {
+			t.Errorf("landing.js refresh missing %q", must)
+		}
+	}
+	page := httptest.NewRecorder()
+	Landing("https://tg.mctl.ai", "/mcp", "https://tg.mctl.ai", true).ServeHTTP(page, httptest.NewRequest("GET", "/", nil))
+	_, rule, found := strings.Cut(page.Body.String(), ".stat__value {")
+	rule, _, _ = strings.Cut(rule, "}")
+	if !found || !strings.Contains(rule, "white-space: nowrap;") {
+		t.Errorf(".stat__value must not wrap; rule: %q", rule)
 	}
 }
 
