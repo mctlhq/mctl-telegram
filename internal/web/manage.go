@@ -503,8 +503,7 @@ const manageExtraCSS = `
   .assistant-install summary { cursor: pointer; font-weight: 500; }
 `
 
-// manageNav is the site navigation of the shared ui_topbar, without the
-// theme toggle: these pages run under a CSP with no script, and the CSS-only
+// manageNav is the site navigation of the shared ui_topbar: these pages run under a CSP with no script, and the CSS-only
 // menu (a checkbox and its label) needs none. The Assistants link follows
 // the same rule as the shared chrome: it is shown only where /assistants is
 // mounted, which is exactly when an install service is wired in.

@@ -20,9 +20,11 @@
    * immutable and mctl-design's CI refuses to edit a published version
    * directory, so this file can only fall behind on purpose (mctl-design#78).
    *
-   * Theme: dark is the default, as on mctl.ai and docs.mctl.ai. Light applies
-   * only under an explicit data-theme="light" (set by the pre-paint script on
-   * the full chrome); the lite pages run no script and stay dark.
+   * Theme: follows the system. Dark is the base, light applies under
+   * prefers-color-scheme: light. The full chrome also mirrors the system onto
+   * data-theme (prepaint.js) for the CDN sheets; the lite pages have no
+   * attribute and rely on the media query alone. Full-chrome pages without
+   * script keep the CDN sheets' light --mx-* palette.
    */
   :root {
     color-scheme: dark;
@@ -114,17 +116,20 @@
     --focus-ring: var(--accent);
     --overlay-scrim: color-mix(in srgb, var(--surface-bg) 84%, transparent);
   }
-  [data-theme='light'] {
-    color-scheme: light;
-    --surface-bg: #f1ede4; --surface-elevated: #f7f4ec; --surface-card: #fffdf8;
-    --surface-line: #d8d2c4; --surface-line-strong: #c4bcae;
-    --surface-fg: #15181d; --surface-fg-muted: #3a3f47; --surface-fg-subtle: #656a73;
-    --accent: #b83d28; --accent-highlight: #9a3220;
-    --accent-fg: #fff8f3; --accent-soft: #f6e4dc; --accent-text: #ab301b;
-    --status-ok: #2a7846; --status-warn: #ae4e00; --status-bad: #c23b3b;
-    --status-ok-text: #1a6b3a; --status-warn-text: #9e3f00; --status-bad-text: #af272b;
-    --shadow-sm: 0 2px 8px rgba(40, 32, 24, 0.06);
-    --shadow-md: 0 8px 24px rgba(40, 32, 24, 0.08);
+  @media (prefers-color-scheme: light) {
+    /* :not([data-theme]) outranks the CDN sheet's dark :root when no script ran. */
+    :root:not([data-theme]), [data-theme='light'] {
+      color-scheme: light;
+      --surface-bg: #f1ede4; --surface-elevated: #f7f4ec; --surface-card: #fffdf8;
+      --surface-line: #d8d2c4; --surface-line-strong: #c4bcae;
+      --surface-fg: #15181d; --surface-fg-muted: #3a3f47; --surface-fg-subtle: #656a73;
+      --accent: #b83d28; --accent-highlight: #9a3220;
+      --accent-fg: #fff8f3; --accent-soft: #f6e4dc; --accent-text: #ab301b;
+      --status-ok: #2a7846; --status-warn: #ae4e00; --status-bad: #c23b3b;
+      --status-ok-text: #1a6b3a; --status-warn-text: #9e3f00; --status-bad-text: #af272b;
+      --shadow-sm: 0 2px 8px rgba(40, 32, 24, 0.06);
+      --shadow-md: 0 8px 24px rgba(40, 32, 24, 0.08);
+    }
   }
   /* Derived colours, recomputed wherever the theme flips (as mctl.css does). */
   :root, [data-theme] {

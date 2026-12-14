@@ -29,10 +29,12 @@ if (copyBtn) {
 // Usage strip refresh: once a minute while the tab is visible, re-read
 // /api/stats (same origin, allowed by connect-src 'self') and rewrite the
 // four values in place. Any failure leaves the server-rendered numbers as
-// they are. Grouping matches ui.FormatCount ("57,339").
+// they are. Grouping matches ui.FormatCount ("57,339"); tool calls are shown
+// in full thousands, as ui.FormatCompact does ("176k").
 var strip = document.getElementById('stats');
 if (strip && window.fetch) {
   var fmt = function (n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); };
+  var compact = function (n) { return n >= 1000 ? Math.floor(n / 1000) + 'k' : String(n); };
   var refresh = function () {
     if (document.visibilityState === 'hidden') return;
     fetch('/api/stats', { cache: 'no-store', credentials: 'omit' }).then(function (r) {
@@ -42,8 +44,9 @@ if (strip && window.fetch) {
       if (!s) return;
       var els = strip.querySelectorAll('[data-stat]');
       for (var i = 0; i < els.length; i++) {
-        var v = s[els[i].getAttribute('data-stat')];
-        if (typeof v === 'number') els[i].textContent = fmt(v);
+        var key = els[i].getAttribute('data-stat');
+        var v = s[key];
+        if (typeof v === 'number') els[i].textContent = key === 'tool_calls_total' ? compact(v) : fmt(v);
       }
       var t = document.getElementById('stats-updated');
       if (t && s.updated_at) {

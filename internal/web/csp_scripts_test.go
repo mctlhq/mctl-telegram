@@ -174,7 +174,7 @@ func TestScanScripts_Classification(t *testing.T) {
 // Every external script on a chrome page is either the pinned analytics tag or
 // a same-origin /assets/ file the server really serves with the right headers.
 // prepaint.js must stay synchronous in <head>: deferring it would paint the
-// default theme before the stored choice is applied (a flash).
+// default theme before the system one is applied (a flash).
 func TestChromePages_ExternalScriptsAreServed(t *testing.T) {
 	asset := ui.AssetHandler()
 	for path, body := range chromePageBodies(t) {
