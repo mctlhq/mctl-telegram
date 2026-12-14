@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.167.0](https://github.com/mctlhq/mctl-telegram/compare/0.166.0...0.167.0) (2026-12-14)
+
+
+### Features
+
+* pin Telegram styles to ui.mctl.ai 0.23.0 ([bdef2a4](https://github.com/mctlhq/mctl-telegram/commit/bdef2a4c14c605dd39258d7bc052f8ed1c6932be))
+* pin Telegram styles to ui.mctl.ai 0.23.0 ([a8feb8b](https://github.com/mctlhq/mctl-telegram/commit/a8feb8b4cef2a045dd4f2fc9166a16d7efb1bad8))
+* use one bar and the hub footer on Telegram ([f137944](https://github.com/mctlhq/mctl-telegram/commit/f137944f6842f55c27a4140536e8abab7324b94c))
+* use one bar and the hub footer on Telegram ([746060f](https://github.com/mctlhq/mctl-telegram/commit/746060f722038d28a7ff30a18bb176ded2c68c37))
+
 ## [0.166.0](https://github.com/mctlhq/mctl-telegram/compare/0.165.1...0.166.0) (2026-12-13)
 
 
