@@ -53,6 +53,7 @@ func TestFullChrome(t *testing.T) {
 		`<a href="https://mctl.ai/approach/">Approach</a>`,
 		`<a href="https://academy.mctl.ai/">Academy</a>`,
 		`<a href="https://alice.mctl.ai/en/">Alice</a>`,
+		`<a href="https://jb.mctl.ai/">Job Feed</a>`,
 		`<link rel="apple-touch-icon" href="/apple-touch-icon.png">`,
 		`<link rel="icon" href="/favicon.ico" sizes="any">`,
 		"og.png?v=3",
