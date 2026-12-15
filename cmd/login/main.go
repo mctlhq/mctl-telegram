@@ -4,7 +4,7 @@
 // Usage (phone+SMS):
 //
 //	TG_API_ID=...   TG_API_HASH=... \
-//	OPERATOR_GITHUB_LOGIN=mashkovd \
+//	OPERATOR_GITHUB_LOGIN=your-github-login \
 //	DATABASE_URL='file:./mctl-telegram.db?_pragma=journal_mode(WAL)' \
 //	ENCRYPTION_KEY=$(openssl rand -hex 32) \
 //	go run ./cmd/login --phone +14155551234
