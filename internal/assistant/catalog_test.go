@@ -21,9 +21,8 @@ func TestEmbeddedCatalogServesTheDeployedPrompt(t *testing.T) {
 	if !ok {
 		t.Fatal("hr-recruiter@0.1.0 missing")
 	}
-	// The Mac mini worker installs this same file as its fallback prompt
-	// (deploy/agent-worker/mac-mini/self-update.sh), so the catalog and the
-	// fallback cannot disagree.
+	// The Mac mini worker's self-update installs this same file as its
+	// fallback prompt, so the catalog and the fallback cannot disagree.
 	want, err := os.ReadFile("../../deploy/agent-worker/system-prompt.txt")
 	if err != nil {
 		t.Fatal(err)

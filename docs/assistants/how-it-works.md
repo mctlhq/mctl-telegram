@@ -420,9 +420,9 @@ answer `503`, not "all tools". See [spec.md, Tool names](spec.md#tool-names).
 **Where jobs run.** Which process claims a job depends on the account's `runtime`.
 
 *Own runtime.* `cmd/agent-worker` runs off-cluster on the Mac mini (LaunchAgent
-`com.mctl.agent-worker`) against tg-preview's `/api/agent/v1`
-([deploy/agent-worker/mac-mini/README.md](../../deploy/agent-worker/mac-mini/README.md)).
-A second LaunchAgent self-updates it every 10 minutes to the commit
+`com.mctl.agent-worker`) against tg-preview's `/api/agent/v1`.
+A second LaunchAgent, kept with the host configuration outside this
+repository, self-updates it every 10 minutes to the commit
 tg-preview runs. For each claimed job it passes the server's `instructions`
 to `claude` through `--system-prompt-file` (a 0600 temp file) and allows
 exactly the job's `tools`. Its own `AGENT_SYSTEM_PROMPT` is used only when a
