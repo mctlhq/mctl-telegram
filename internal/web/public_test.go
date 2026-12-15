@@ -264,4 +264,33 @@ func TestSitemap_LastmodFromFeed(t *testing.T) {
 	}
 }
 
+func TestMountPublic_NoIndexEmptiesSitemapAndSetsHeader(t *testing.T) {
+	mux := chi.NewRouter()
+	MountPublic(mux, PublicDeps{
+		PublicBaseURL: "https://tg-preview.mctl.ai",
+		MCPPath:       "/mcp",
+		Platform:      testPlatformFacts(),
+		NoIndex:       true,
+	})
+	rec := get(t, mux, "/sitemap.xml")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("sitemap.xml: status %d", rec.Code)
+	}
+	var set struct {
+		URLs []sitemapURL `xml:"url"`
+	}
+	if err := xml.Unmarshal(rec.Body.Bytes(), &set); err != nil {
+		t.Fatalf("unmarshal sitemap: %v", err)
+	}
+	if len(set.URLs) != 0 {
+		t.Fatalf("noindex sitemap must have 0 URLs, got %d", len(set.URLs))
+	}
+	for _, p := range []string{"/", "/docs", "/platforms"} {
+		r := get(t, mux, p)
+		if got := r.Header().Get("X-Robots-Tag"); got != NoIndexValue {
+			t.Errorf("%s: X-Robots-Tag = %q, want %q", p, got, NoIndexValue)
+		}
+	}
+}
+
 var errFeedTest = errors.New("read feed: failed (test)")

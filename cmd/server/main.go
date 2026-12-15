@@ -529,7 +529,8 @@ func main() {
 	mux.Use(m.HTTPMiddleware())
 	mux.Use(middleware.Recoverer)
 	mux.Use(middleware.Timeout(60 * time.Second))
-	mux.Use(web.SecurityHeaders(cfg.PublicBaseURL))
+	ui.SetSiteNoIndex(cfg.NoIndex)
+	mux.Use(web.SecurityHeadersWithNoIndex(cfg.PublicBaseURL, cfg.NoIndex))
 	// Authorization server URL — for the Telegram-native local-jwt path
 	// (default), this is the same as PublicBaseURL: mctl-telegram is its own
 	// issuer. The legacy shared-hmac-legacy path keeps pointing at
@@ -548,7 +549,7 @@ func main() {
 	mux.Get("/.well-known/oauth-protected-resource", prmHandler)
 	mux.Get("/.well-known/oauth-protected-resource"+cfg.MCPPath, prmHandler)
 	mux.Get("/.well-known/openai-apps-challenge", web.OpenAIAppsChallenge())
-	mux.Get("/robots.txt", web.RobotsTxt(cfg.PublicBaseURL))
+	mux.Get("/robots.txt", web.RobotsTxtWithNoIndex(cfg.PublicBaseURL, cfg.NoIndex))
 	mux.Get("/favicon.svg", web.Favicon())
 	mux.Get("/favicon.ico", web.FaviconICO())
 	mux.Get("/apple-touch-icon.png", web.AppleTouchIcon())
@@ -933,6 +934,7 @@ func main() {
 		},
 		DemoVideoURL:      cfg.DemoVideoURL,
 		DocsBotAccess:     docsBotAccess,
+		NoIndex:           cfg.NoIndex,
 		ProductUpdates:    productupdate.RenderDocs(productUpdates.Feed),
 		ProductUpdatesErr: productUpdates.Err,
 		Assistants:        assistantSvc,

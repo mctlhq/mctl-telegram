@@ -39,6 +39,9 @@ type PublicDeps struct {
 	Platform      PlatformFacts
 	DemoVideoURL  string
 	DocsBotAccess bool
+	// NoIndex excludes every public page from sitemap.xml and marks mounted
+	// routes with X-Robots-Tag: noindex, follow (used on preview tiers).
+	NoIndex bool
 
 	// ProductUpdates is the rendered feed and ProductUpdatesErr its load
 	// error; a failed load renders no entries and gives no lastmod.
@@ -110,7 +113,22 @@ func publicPages(d PublicDeps) []publicPage {
 		Priority:   0.7,
 		LastMod:    productUpdatesLastMod(d.ProductUpdates, d.ProductUpdatesErr),
 	})
+	if d.NoIndex {
+		for i := range pages {
+			pages[i].Index = false
+		}
+	}
 	return pages
+}
+
+func wrapPublicNoIndex(h http.Handler, noIndex bool) http.Handler {
+	if !noIndex {
+		return h
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Robots-Tag", NoIndexValue)
+		h.ServeHTTP(w, r)
+	})
 }
 
 // MountPublic mounts every public content page and the sitemap built from
@@ -120,15 +138,16 @@ func MountPublic(r chi.Router, d PublicDeps) http.Handler {
 	pages := publicPages(d)
 	var root http.Handler
 	for _, p := range pages {
-		r.Method(http.MethodGet, p.Path, p.Handler)
+		h := wrapPublicNoIndex(p.Handler, d.NoIndex)
+		r.Method(http.MethodGet, p.Path, h)
 		if p.Path == PathLanding {
-			root = p.Handler
+			root = h
 		}
 	}
 	// Unknown slugs and trailing-slash variants of the guide pages; the
 	// handler 404s the former and canonicalizes the latter.
-	r.Method(http.MethodGet, PathLocalBridge+"/*", LocalBridge(d.PublicBaseURL, d.ShowManage))
-	r.Method(http.MethodGet, "/sitemap.xml", sitemapHandler(d.PublicBaseURL, pages))
+	r.Method(http.MethodGet, PathLocalBridge+"/*", wrapPublicNoIndex(LocalBridge(d.PublicBaseURL, d.ShowManage), d.NoIndex))
+	r.Method(http.MethodGet, "/sitemap.xml", wrapPublicNoIndex(sitemapHandler(d.PublicBaseURL, pages), d.NoIndex))
 	return root
 }
 

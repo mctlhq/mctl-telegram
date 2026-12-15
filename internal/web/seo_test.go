@@ -125,3 +125,15 @@ func TestFaviconAndIcons(t *testing.T) {
 		})
 	}
 }
+
+func TestRobotsTxtWithNoIndex_OmitsSitemapAndKeepsAllow(t *testing.T) {
+	rec := httptest.NewRecorder()
+	RobotsTxtWithNoIndex("https://tg-preview.mctl.ai", true).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/robots.txt", nil))
+	body := rec.Body.String()
+	if !strings.Contains(body, "Allow: /") {
+		t.Error("noindex robots.txt must still allow crawling so bots can observe X-Robots-Tag")
+	}
+	if strings.Contains(body, "Sitemap:") {
+		t.Error("noindex robots.txt must not advertise a sitemap")
+	}
+}

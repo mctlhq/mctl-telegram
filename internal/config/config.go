@@ -71,6 +71,9 @@ type Config struct {
 	// missing-encryption-key boot fatal regardless of the configured listen
 	// address.
 	Environment    string
+	// NoIndex marks the entire deployment non-indexable (ENV/APP_ENV=preview or
+	// NOINDEX=true). Keeps preview instances out of search engines.
+	NoIndex        bool
 	DatabaseURL    string
 	OAUTHJWTSecret string // HS256 signing key; see OAUTH_JWT_SIGNING_KEY
 	// OAUTHJWTSecretDedicated is true when OAUTHJWTSecret is mctl-telegram's
@@ -802,6 +805,7 @@ func Load() (*Config, error) {
 		AuthRequired:                    envBool("AUTH_REQUIRED", false),
 		OperatorLogin:                   envOr("OPERATOR_GITHUB_LOGIN", "operator"),
 		Environment:                     envOr("ENV", ""),
+		NoIndex:                         noIndexFromEnv(),
 		DatabaseURL:                     envOr("DATABASE_URL", "file:mctl-telegram.db?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"),
 		OAUTHJWTSecret:                  jwtSigningKey(authMode),
 		OAUTHJWTSecretDedicated:         strings.EqualFold(authMode, "local-jwt") && os.Getenv("OAUTH_JWT_SIGNING_KEY") != "",
@@ -1356,6 +1360,16 @@ func broadcastContentFromEnv() bool {
 		return true
 	}
 	return false
+}
+
+// noIndexFromEnv enables site-wide noindex on preview tiers (ENV/APP_ENV=preview)
+// unless overridden explicitly by NOINDEX.
+func noIndexFromEnv() bool {
+	if v, ok := os.LookupEnv("NOINDEX"); ok && strings.TrimSpace(v) != "" {
+		return envBool("NOINDEX", false)
+	}
+	return strings.EqualFold(strings.TrimSpace(os.Getenv("ENV")), "preview") ||
+		strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "preview")
 }
 
 func envBool(key string, def bool) bool {

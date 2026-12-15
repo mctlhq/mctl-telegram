@@ -21,6 +21,13 @@ type urlSet struct {
 
 // RobotsTxt serves robots.txt guiding search engine crawlers and referencing the sitemap.
 func RobotsTxt(publicBaseURL string) http.HandlerFunc {
+	return RobotsTxtWithNoIndex(publicBaseURL, false)
+}
+
+// RobotsTxtWithNoIndex serves robots.txt. When noIndex is true, crawlers remain
+// allowed to fetch public pages so they can observe X-Robots-Tag / meta noindex
+// and drop the deployment from the index, while Sitemap is omitted.
+func RobotsTxtWithNoIndex(publicBaseURL string, noIndex bool) http.HandlerFunc {
 	base := strings.TrimRight(publicBaseURL, "/")
 	if base == "" {
 		base = "https://tg.mctl.ai"
@@ -33,8 +40,10 @@ func RobotsTxt(publicBaseURL string) http.HandlerFunc {
 		"Disallow: /auth/\n" +
 		"Disallow: /metrics\n" +
 		"Disallow: /healthz\n" +
-		"Disallow: /readyz\n\n" +
-		"Sitemap: " + base + "/sitemap.xml\n"
+		"Disallow: /readyz\n"
+	if !noIndex {
+		content += "\nSitemap: " + base + "/sitemap.xml\n"
+	}
 
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
