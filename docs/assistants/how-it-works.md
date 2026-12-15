@@ -255,7 +255,7 @@ as a human admin. Nothing here is automated.
 ```sh
 NAME=hr-recruiter VERSION=0.1.1
 GIT_SHA=<merge commit on main>           # the commit CI built the artifact from
-WS=$HOME/PycharmProjects/mctlhq
+WS=/path/to/workspace                    # the directory that holds your mctl-telegram checkout
 OUT=$(mktemp -d)
 
 # 1. Materialize at exactly that commit and read the digest. It must equal
