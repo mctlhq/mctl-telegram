@@ -894,3 +894,35 @@ func TestLoadAppsPilot(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadNoIndex(t *testing.T) {
+	cases := []struct {
+		name   string
+		env    map[string]string
+		want   bool
+	}{
+		{"default", nil, false},
+		{"env preview", map[string]string{"ENV": "preview"}, true},
+		{"app_env preview", map[string]string{"APP_ENV": "preview"}, true},
+		{"env production", map[string]string{"ENV": "production", "APP_ENV": "production"}, false},
+		{"explicit noindex true", map[string]string{"NOINDEX": "true"}, true},
+		{"explicit noindex false overrides preview", map[string]string{"ENV": "preview", "NOINDEX": "false"}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, k := range []string{"ENV", "APP_ENV", "NOINDEX"} {
+				t.Setenv(k, "")
+			}
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
+			c, err := Load()
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if c.NoIndex != tc.want {
+				t.Errorf("NoIndex = %v, want %v", c.NoIndex, tc.want)
+			}
+		})
+	}
+}

@@ -35,6 +35,13 @@ func noIndexPath(p string) bool {
 // server would pin browsers to TLS it does not offer, so it is emitted only
 // when publicBaseURL is https. The other headers are harmless anywhere.
 func SecurityHeaders(publicBaseURL string) func(http.Handler) http.Handler {
+	return SecurityHeadersWithNoIndex(publicBaseURL, false)
+}
+
+// SecurityHeadersWithNoIndex is SecurityHeaders with an optional deployment-wide
+// X-Robots-Tag: noindex, follow directive (used for preview deployments so
+// crawlers drop preview URLs instead of indexing them alongside production).
+func SecurityHeadersWithNoIndex(publicBaseURL string, noIndexAll bool) func(http.Handler) http.Handler {
 	hsts := strings.HasPrefix(strings.ToLower(publicBaseURL), "https://")
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -46,7 +53,7 @@ func SecurityHeaders(publicBaseURL string) func(http.Handler) http.Handler {
 			h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 			// Set before the handler runs so it covers every status code,
 			// including 4xx/5xx and non-HTML bodies a meta tag cannot reach.
-			if noIndexPath(r.URL.Path) {
+			if noIndexAll || noIndexPath(r.URL.Path) {
 				h.Set("X-Robots-Tag", NoIndexValue)
 			}
 			next.ServeHTTP(w, r)
