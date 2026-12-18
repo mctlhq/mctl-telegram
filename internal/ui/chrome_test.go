@@ -50,7 +50,6 @@ func TestFullChrome(t *testing.T) {
 		AnalyticsScript,
 		// Ecosystem cross-links and Schema.org metadata.
 		`class="mx-logo" href="https://mctl.ai/"`,
-		`<a href="https://mctl.ai/approach/">Approach</a>`,
 		`<a href="https://academy.mctl.ai/">Academy</a>`,
 		`<a href="https://alice.mctl.ai/en/">Alice</a>`,
 		`<a href="https://jf.mctl.ai/">Job Feed</a>`,
@@ -70,7 +69,7 @@ func TestFullChrome(t *testing.T) {
 		// No theme switch: the theme follows the system.
 		"data-mx-theme", "mx-switch", "mx-tools", "theme-toggle",
 		// The platform and its docs are not advertised in the shared chrome.
-		"https://docs.mctl.ai", "https://mctl.ai/platform",
+		"https://docs.mctl.ai", "https://mctl.ai/platform", "https://mctl.ai/approach",
 	} {
 		if strings.Contains(out, bad) {
 			t.Errorf("full page still has stale chrome %q", bad)
