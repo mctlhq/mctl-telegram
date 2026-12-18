@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.168.1](https://github.com/mctlhq/mctl-telegram/compare/0.168.0...0.168.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* the Job Feed host is jf.mctl.ai, not jb.mctl.ai ([5369bc4](https://github.com/mctlhq/mctl-telegram/commit/5369bc4bf535cc16d6bcc6c86c234a88283f727e))
+* **ui:** drop the Approach link from the MCTL menu ([5f1482e](https://github.com/mctlhq/mctl-telegram/commit/5f1482e586b8a0dcebdf9ca529c31ebdc38c8522))
+* **ui:** drop the Approach link from the MCTL menu ([dc42618](https://github.com/mctlhq/mctl-telegram/commit/dc426186609fd83ca63217a71ea1aef480461e99))
+
 ## [0.168.0](https://github.com/mctlhq/mctl-telegram/compare/0.167.0...0.168.0) (2026-12-14)
 
 
