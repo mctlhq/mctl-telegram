@@ -177,9 +177,7 @@ var defs = `
 <a href="https://alice.mctl.ai/en/">Alice</a>
 <a href="https://jf.mctl.ai/">Job Feed</a>
 <a href="https://academy.mctl.ai/">Academy</a>
-<div class="mx-more"><a href="https://mctl.ai/approach/">Approach</a></div>
       </div>
-      <a href="https://mctl.ai/approach/">Approach</a>
     </nav>
     <button type="button" popovertarget="mx-apps" class="mx-menu" aria-label="MCTL menu"><svg width="22" height="22" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M3 12h18M3 17h18"/></svg></button>
   </div>
