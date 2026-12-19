@@ -5,8 +5,8 @@
 // deliberately avoids importing oauth.
 //
 // The look follows the shared public site shell of mctl.ai (mctl-design):
-// one mx-head and one mx-foot. Product section links are the ui_sections
-// nav under the page title, not a second header. The layout boxes
+// one mx-head shared by every MCTL site, one mx-sub row with this service's
+// own sections (ui_sections), and one mx-foot. The layout boxes
 // (container, hero, section, card grid, reading column) are the shared
 // .mctl-site-* classes from @mctlhq/css site.css.
 //
@@ -91,9 +91,9 @@ const AnalyticsScript = `<script defer src="https://stats.mctl.ai/insights.js" d
 const DesignVersion = "0.23.0"
 
 // PublicKitVersion is independent of the vendored no-script layout above.
-const PublicKitVersion = "0.23.0"
+const PublicKitVersion = "0.25.0"
 
-// wordmark is the MCTL brand mark: accent "M" + "CTL", as LogoDefault.vue
+// wordmark is the MCTL brand mark, "M" + "CTL" in one color, as LogoDefault.vue
 // (mctl.ai) and BrandMark.vue (docs.mctl.ai) draw it.
 const wordmark = `<span class="wordmark"><span class="wordmark-m">M</span><span class="wordmark-ctl">CTL</span></span>`
 
@@ -181,23 +181,35 @@ var defs = `
     </nav>
     <button type="button" popovertarget="mx-apps" class="mx-menu" aria-label="MCTL menu"><svg width="22" height="22" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M3 12h18M3 17h18"/></svg></button>
   </div>
-</header>{{end}}
+</header>
+{{template "ui_sections" .}}{{end}}
 
-{{define "ui_sections"}}<nav class="page-sections" aria-label="Telegram">
-      <a href="/docs"{{if eq .NavActive "docs"}} class="active" aria-current="page"{{end}}>Docs</a>
-      <a href="/platforms"{{if eq .NavActive "platforms"}} class="active" aria-current="page"{{end}}>Platforms</a>
-      {{if assistantsMounted}}<a href="/assistants"{{if eq .NavActive "assistants"}} class="active" aria-current="page"{{end}}>Assistants</a>{{end}}
-      <a href="/examples"{{if eq .NavActive "examples"}} class="active" aria-current="page"{{end}}>Examples</a>
-      <a href="/demo"{{if eq .NavActive "demo"}} class="active" aria-current="page"{{end}}>Demo</a>
-      {{if .ShowManage}}<a href="/telegram/connect/manage" class="nav-manage{{if eq .NavActive "manage"}} active{{end}}"{{if eq .NavActive "manage"}} aria-current="page"{{end}}>Manage</a>{{end}}
-    </nav>{{end}}
+{{define "ui_sections"}}<div class="mx-sub">
+  <nav class="mx-sub-bar" aria-label="Telegram">
+    <a class="mx-sub-name" href="/">Telegram</a>
+    <div class="mx-sub-links">
+      <a href="/docs"{{if eq .NavActive "docs"}} aria-current="page"{{end}}>Docs</a>
+      <a href="/platforms"{{if eq .NavActive "platforms"}} aria-current="page"{{end}}>Platforms</a>
+      {{if assistantsMounted}}<a href="/assistants"{{if eq .NavActive "assistants"}} aria-current="page"{{end}}>Assistants</a>{{end}}
+      <a href="/examples"{{if eq .NavActive "examples"}} aria-current="page"{{end}}>Examples</a>
+      <a href="/demo"{{if eq .NavActive "demo"}} aria-current="page"{{end}}>Demo</a>
+      {{if .ShowManage}}<a href="/telegram/connect/manage"{{if eq .NavActive "manage"}} aria-current="page"{{end}}>Manage</a>{{end}}
+    </div>
+  </nav>
+</div>{{end}}
 
 {{define "ui_footer"}}<footer class="mx-foot">
-  <nav aria-label="MCTL footer">
-    <a href="https://github.com/mctlhq">GitHub</a>
-    <a href="https://mctl.ai/contact/">Contact</a>
-    <a href="https://mctl.ai/privacy/">Privacy</a>
+  <nav aria-label="Telegram footer">
+    <a href="https://github.com/mctlhq/mctl-telegram">GitHub</a>
+    <a href="mailto:support@mctl.ai">Support</a>
+    <a href="/privacy">Privacy</a>
+    <a href="/terms">Terms</a>
+    <a href="/security">Security</a>
+    <a href="/limits">Usage limits</a>
   </nav>
+  <div class="mx-legal">
+    <p>Unofficial Telegram connector by MCTL. Not affiliated with Telegram, Anthropic or OpenAI.</p>
+  </div>
 </footer>{{end}}
 
 {{define "ui_script"}}<script defer src="{{asset "toggle.js"}}"></script>{{end}}

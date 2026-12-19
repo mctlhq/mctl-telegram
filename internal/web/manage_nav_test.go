@@ -17,6 +17,7 @@ func TestManageNavMatchesSharedTopbar(t *testing.T) {
 	t.Cleanup(func() { ui.SetAssistantsMounted(false); SetAssistantsMounted(false) })
 
 	var shared strings.Builder
+	// The service name in front of the links is the lite topbar's wordmark there.
 	tpl := ui.New("nav_probe", `{{template "ui_sections" .}}`)
 	if err := tpl.ExecuteTemplate(&shared, "nav_probe", ui.Data{ShowManage: true, NavActive: "manage"}); err != nil {
 		t.Fatalf("render ui_sections: %v", err)
@@ -38,7 +39,7 @@ func TestManageNavMatchesSharedTopbar(t *testing.T) {
 		}
 		return out
 	}
-	got, want := strings.Join(hrefs(manage.String()), " "), strings.Join(hrefs(shared.String()), " ")
+	got, want := strings.Join(hrefs(manage.String()), " "), strings.Join(hrefs(shared.String())[1:], " ")
 	if got != want {
 		t.Fatalf("manage nav links = %s\nshared topbar links = %s", got, want)
 	}

@@ -19,7 +19,7 @@ func render(t *testing.T, name, page string, data Data) string {
 
 func TestFullChrome(t *testing.T) {
 	page := `<!doctype html><html lang="en"><head>{{template "ui_head" .}}</head>` +
-		`<body>{{template "ui_topbar" .}}<main class="mctl-site-container"><h1>T</h1>{{template "ui_sections" .}}</main>{{template "ui_footer" .}}{{template "ui_script" .}}</body></html>`
+		`<body>{{template "ui_topbar" .}}<main class="mctl-site-container"><h1>T</h1></main>{{template "ui_footer" .}}{{template "ui_script" .}}</body></html>`
 	// CanonicalPath "/" because the SoftwareApplication block (with the
 	// organization id asserted below) is the landing page only.
 	out := render(t, "full", page, Data{Title: "T", NavActive: "docs", PublicBaseURL: "https://tg.mctl.ai", CanonicalPath: "/"})
@@ -30,8 +30,7 @@ func TestFullChrome(t *testing.T) {
 		`<header class="mx-head">`,
 		`class="mx-logo"`,
 		`<footer class="mx-foot">`,
-		`<a href="https://mctl.ai/contact/">Contact</a>`,
-		`<a href="https://mctl.ai/privacy/">Privacy</a>`,
+		`<a href="/privacy">Privacy</a>`,
 		// The pin comes from DesignVersion, so a bump is one edit in chrome.go.
 		"ui.mctl.ai/" + DesignVersion + "/mctl.css",
 		// global.css and site.css are pinned as a set with mctl.css.
@@ -43,8 +42,8 @@ func TestFullChrome(t *testing.T) {
 		"JetBrains+Mono",
 		"ui.mctl.ai/brand/favicon-telegram.svg",
 		"https://tg.mctl.ai",
-		`<nav class="page-sections" aria-label="Telegram">`,
-		`<a href="/docs" class="active" aria-current="page">Docs</a>`,
+		`<nav class="mx-sub-bar" aria-label="Telegram">`,
+		`<a href="/docs" aria-current="page">Docs</a>`,
 		"#e25a3c",
 		// Self-hosted Umami page-view counter on public content pages.
 		AnalyticsScript,
@@ -228,26 +227,29 @@ func TestAccentKeptForPrimaryAction(t *testing.T) {
 	}
 }
 
-// The public bar and the hub footer do not list product or legal pages.
-// Those links sit in ui_sections, under the page title.
-func TestPublicChromeHasOneBarAndHubFooter(t *testing.T) {
+// Every public page has the shared MCTL bar, one row with this service's own
+// sections, and one footer with this service's own links.
+func TestPublicChromeHasSharedBarServiceRowAndOneFooter(t *testing.T) {
 	render := func(name string) string {
 		return render(t, "page_"+name, `{{template "`+name+`" .}}`, Data{ShowManage: true, NavActive: "manage"})
 	}
-	head, foot, sections := render("ui_topbar"), render("ui_footer"), render("ui_sections")
-	if strings.Count(head, "<header") != 1 || strings.Contains(head, "mctl-site-header") {
-		t.Error("the public page has one mx-head and no second bar")
+	head, foot := render("ui_topbar"), render("ui_footer")
+	if strings.Count(head, "<header") != 1 || strings.Count(head, `class="mx-sub"`) != 1 {
+		t.Error("the public page has one mx-head and one mx-sub row")
 	}
-	for _, href := range []string{`href="/security"`, `href="/privacy"`, `href="/terms"`, `href="/docs"`} {
-		if strings.Contains(head, href) || strings.Contains(foot, href) {
-			t.Errorf("bar and hub footer must not link %s", href)
+	for _, href := range []string{`href="/security"`, `href="/privacy"`, `href="/terms"`} {
+		if strings.Contains(head, href) {
+			t.Errorf("the bars must not link %s", href)
+		}
+		if strings.Count(foot, href) != 1 {
+			t.Errorf("the footer must link %s once", href)
 		}
 	}
-	if !strings.Contains(foot, `href="https://mctl.ai/privacy/"`) {
-		t.Error("hub footer must link the shared privacy page")
+	if strings.Count(foot, "<nav") != 1 || strings.Contains(foot, `href="https://mctl.ai/`) {
+		t.Error("the footer is one row of this service's links")
 	}
-	if !strings.Contains(sections, `class="nav-manage active"`) {
-		t.Error("Manage must render as the nav-manage chip, active on its page")
+	if !strings.Contains(head, `<a href="/telegram/connect/manage" aria-current="page">Manage</a>`) {
+		t.Error("Manage must be current on its page")
 	}
 }
 

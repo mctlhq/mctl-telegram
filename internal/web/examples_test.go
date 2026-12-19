@@ -189,7 +189,7 @@ func TestExamples_PageRendersEveryPromptWithItsChip(t *testing.T) {
 	if !strings.Contains(body, `hidden>Copy</button>`) {
 		t.Error("copy buttons must start hidden so the page works without JavaScript")
 	}
-	if !strings.Contains(body, `href="/examples" class="active"`) {
+	if !strings.Contains(body, `href="/examples" aria-current="page"`) {
 		t.Error("the Examples nav link is not marked active")
 	}
 }
