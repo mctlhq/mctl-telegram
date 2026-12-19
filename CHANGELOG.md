@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.169.0](https://github.com/mctlhq/mctl-telegram/compare/0.168.1...0.169.0) (2026-12-19)
+
+
+### Features
+
+* **ui:** use the shared service row, footer and fonts ([d102472](https://github.com/mctlhq/mctl-telegram/commit/d102472d2d03ba78df973600e9bd8fb221fe9ca9))
+* **ui:** use the shared service row, footer and fonts ([18e8426](https://github.com/mctlhq/mctl-telegram/commit/18e842682862afb26ffd267a56d1da3ad9fb9314))
+
 ## [0.168.1](https://github.com/mctlhq/mctl-telegram/compare/0.168.0...0.168.1) (2026-12-18)
 
 
