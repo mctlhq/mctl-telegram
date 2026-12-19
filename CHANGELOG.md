@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.171.0](https://github.com/mctlhq/mctl-telegram/compare/0.170.0...0.171.0) (2026-12-19)
+
+
+### Features
+
+* **ui:** give the sign-in and manage pages the shared site look ([abcd25d](https://github.com/mctlhq/mctl-telegram/commit/abcd25dc9aa83193120e0002f25c333a604a3e0d))
+* **ui:** give the sign-in and manage pages the shared site look ([0494cef](https://github.com/mctlhq/mctl-telegram/commit/0494cefe4fad61b40b61bd6a893d96b2a69b5b31))
+
+
+### Bug Fixes
+
+* **ui:** style the h3 inside the sign-in card ([03f72f1](https://github.com/mctlhq/mctl-telegram/commit/03f72f1ef07aa11460288d54c19d694ff5016cec))
+
 ## [0.170.0](https://github.com/mctlhq/mctl-telegram/compare/0.169.0...0.170.0) (2026-12-19)
 
 
