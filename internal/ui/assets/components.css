@@ -183,9 +183,9 @@
     align-items: center;
     gap: 10px;
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: 12px;
     text-transform: uppercase;
-    letter-spacing: .14em;
+    letter-spacing: .12em;
     color: var(--marker-fg);
     margin-bottom: var(--mctl-layout-hero-eyebrow-gap);
   }
@@ -376,11 +376,13 @@
     gap: 8px;
     font-family: var(--font-display), system-ui, sans-serif;
     font-size: var(--text-label-size);
-    font-weight: var(--mctl-typography-font-weight-medium);
+    font-weight: 600;
     line-height: 1.4;
-    padding: 8px 20px;
+    min-height: 44px;
+    box-sizing: border-box;
+    padding: 8px 16px;
     border: 1px solid transparent;
-    border-radius: var(--mctl-radius-md);
+    border-radius: 6px; /* as .mx-button: the sign-in pages do not load the shared sheet */
     cursor: pointer;
     text-decoration: none;
     transition: background-color .2s ease, color .2s ease, border-color .2s ease;
@@ -511,6 +513,7 @@
     padding: 8px 16px;
     border: 1px solid var(--border);
     color: var(--text);
+    overflow-wrap: break-word; /* a narrow column keeps whole words; the table scrolls */
   }
   .tbl th, .table-scroll > table th, .doc table th {
     font-weight: var(--mctl-typography-font-weight-semibold);

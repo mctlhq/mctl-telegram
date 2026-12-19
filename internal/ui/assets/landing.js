@@ -26,9 +26,9 @@ if (copyBtn) {
   });
 }
 
-// Usage strip refresh: once a minute while the tab is visible, re-read
+// Usage line refresh: once a minute while the tab is visible, re-read
 // /api/stats (same origin, allowed by connect-src 'self') and rewrite the
-// four values in place. Any failure leaves the server-rendered numbers as
+// two values in place. Any failure leaves the server-rendered numbers as
 // they are. Grouping matches ui.FormatCount ("57,339"); tool calls are shown
 // in full thousands, as ui.FormatCompact does ("176k").
 var strip = document.getElementById('stats');
@@ -47,14 +47,6 @@ if (strip && window.fetch) {
         var key = els[i].getAttribute('data-stat');
         var v = s[key];
         if (typeof v === 'number') els[i].textContent = key === 'tool_calls_total' ? compact(v) : fmt(v);
-      }
-      var t = document.getElementById('stats-updated');
-      if (t && s.updated_at) {
-        var d = new Date(s.updated_at);
-        if (!isNaN(d)) {
-          t.setAttribute('datetime', d.toISOString());
-          t.textContent = ('0' + d.getUTCHours()).slice(-2) + ':' + ('0' + d.getUTCMinutes()).slice(-2) + ' UTC';
-        }
       }
     }).catch(function () {});
   };

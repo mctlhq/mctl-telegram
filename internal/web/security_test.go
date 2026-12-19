@@ -179,7 +179,7 @@ func TestLanding_HasTransparencySections(t *testing.T) {
 	}
 	body := w.Body.String()
 	for _, must := range []string{
-		"Telegram chats</span></h1>",
+		"Telegram chats</em></h1>",
 		"Connect in a minute",
 		"Unofficial Telegram connector · MCP",
 		"MCTL Assistant is an unofficial third-party connector using the Telegram API. Not affiliated with Telegram, Anthropic or OpenAI.",
@@ -367,7 +367,7 @@ func TestLanding_ClaudeFirst(t *testing.T) {
 	// The primary control is Copy MCP URL, followed by the Claude connectors
 	// link (owner decision, 2026-11-01); the Claude setup section still leads
 	// the page body below the hero.
-	copyAt := strings.Index(body, `<button class="cta-btn" type="button" id="copy-mcp-url"`)
+	copyAt := strings.Index(body, `<button class="mx-button" type="button" id="copy-mcp-url"`)
 	connectorsAt := strings.Index(body, `href="https://claude.ai/new#customize/connectors/yours"`)
 	if copyAt < 0 || connectorsAt < 0 || copyAt > connectorsAt {
 		t.Fatalf("hero actions must be Copy MCP URL then Open Claude connectors (copy=%d connectors=%d)", copyAt, connectorsAt)

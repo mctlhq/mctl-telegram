@@ -3,85 +3,15 @@
 <head>
 {{template "ui_head" .}}
 <style>
-  /* Landing-only styles. Buttons (.cta-btn, .btn-secondary) and the card
-     recipe (.use-card, .trust-card, .faq-item) are shared in components.css. */
+  /* Landing-only styles. Buttons, cards, section titles, labels, the address
+     box and the usage line are the shared .mx-* classes (ecosystem.css). */
 
   /* Layout (hero, section titles, card grid) is site.css: .mctl-site-*. */
 
   /* The hero stack is spaced by site.css's rhythm (eyebrow 20px, title to
      lede 24px, lede to actions 40px); the lede is one sentence. */
-  .mctl-site-hero__lede { max-width: 44ch; }
 
-  /* Usage strip: four deployment-wide counts under the actions. Rendered
-     only when a sample exists (see landingData.Stats); refreshed in place by
-     the script at the bottom of the page. The strip takes the hero's
-     actions-to-meta gap from site.css; the note sits tight under it and
-     the meta row keeps its own gap below the note. */
-  .stats-strip {
-    width: 100%;
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    border: 1px solid var(--surface-line);
-    border-radius: var(--mctl-radius-lg);
-    background: var(--surface-elevated);
-    overflow: hidden;
-  }
-  .stat { padding: 18px 22px; min-width: 0; border-left: 1px solid var(--surface-line); }
-  .stat:first-child { border-left: 0; }
-  .stat__value {
-    display: block;
-    font-family: var(--font-display), system-ui, sans-serif;
-    font-weight: 800;
-    font-size: clamp(26px, 2.6vw, 34px);
-    line-height: 1.1;
-    letter-spacing: -.02em;
-    color: var(--surface-fg);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-  .stat__label {
-    display: block;
-    margin-top: 6px;
-    font-family: var(--font-mono);
-    font-size: 11px;
-    letter-spacing: .12em;
-    text-transform: uppercase;
-    color: var(--marker-fg);
-  }
-  .mctl-site-hero__text > .stats-strip + .stats-note { margin-top: 10px; }
-  .stats-note {
-    display: flex; align-items: center; gap: 8px;
-    margin-bottom: 0;
-    font-family: var(--font-mono);
-    font-size: 11px; letter-spacing: .06em;
-    color: var(--surface-fg-subtle);
-  }
-  .live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--status-ok); flex-shrink: 0; }
-  @media (max-width: 760px) {
-    .stats-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .stat:nth-child(3) { border-left: 0; }
-    .stat:nth-child(n+3) { border-top: 1px solid var(--surface-line); }
-  }
-
-  /* Hero: URL box, chips, legal line. The URL and its Copy button share one
-     bordered box; the chips are informational, not links. */
-  .mctl-site-hero__actions { align-items: stretch; }
-  .url-box {
-    display: flex; align-items: stretch; min-width: 0;
-    border: 1px solid var(--border-interactive);
-    border-radius: var(--mctl-radius-md);
-    background: var(--surface-elevated);
-    overflow: hidden;
-  }
-  .url-box code {
-    display: flex; align-items: center; min-width: 0;
-    padding: 0 16px;
-    font-family: var(--font-mono); font-size: 14px;
-    color: var(--surface-fg);
-    background: none; border: 0;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  }
-  .url-box .cta-btn { width: 8rem; padding-inline: 4px; border-radius: 0; flex-shrink: 0; }
+  /* Hero: the chips are informational, not links. */
   .hero-chips {
     margin-top: 20px;
     display: flex; flex-wrap: wrap; gap: 8px;
@@ -95,7 +25,6 @@
   .hero-chips a { color: inherit; text-decoration: underline; }
   .support-note { margin: 14px 0 0; font-size: 14px; color: var(--surface-fg-muted); }
   .support-note a { color: inherit; text-decoration: underline; }
-  .hero-chips + .stats-strip, .support-note + .stats-strip { margin-top: 56px; }
   /* Telegram API terms 2.2: the Telegram-API fact stays in the first screen. */
   .hero-legal {
     margin: 20px 0 0; max-width: 70ch;
@@ -104,14 +33,9 @@
 
   /* Section rhythm for the shortened page. */
   .section-note { margin: 20px 0 0; font-size: 14px; color: var(--surface-fg-subtle); }
-  .mono-label {
-    font-family: var(--font-mono); font-size: 11px;
-    letter-spacing: .12em; text-transform: uppercase;
-    color: var(--surface-fg-subtle);
-  }
 
   /* Use-case cards: a label and one example prompt. */
-  .use-card { padding: 24px; display: flex; flex-direction: column; gap: 14px; }
+  .use-card { display: flex; flex-direction: column; gap: 14px; }
   .use-card p {
     margin: 0;
     font-family: var(--font-display), system-ui, sans-serif;
@@ -228,7 +152,6 @@
   .bridge > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
   .bridge .title { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 18px; font-weight: 600; color: var(--surface-fg); }
   .bridge .sub { font-size: 14px; color: var(--surface-fg-muted); }
-  .bridge .btn-secondary { white-space: nowrap; }
   .hosted {
     padding: 24px 28px;
     display: flex; align-items: center; gap: 24px;
@@ -241,7 +164,6 @@
   .hosted .sub { font-size: 14px; color: var(--surface-fg-muted); }
   .hosted-list { margin: 4px 0 0; padding-left: 18px; font-size: 14px; color: var(--surface-fg); display: flex; flex-direction: column; gap: 4px; }
   .hosted .disclosure { font-size: 12px; color: var(--surface-fg-muted); }
-  .hosted .cta-btn { white-space: nowrap; text-decoration: none; }
   .beta {
     padding: 2px 8px;
     font-family: var(--font-mono); font-size: 10.5px; font-weight: 600;
@@ -264,12 +186,6 @@
   .faq-col summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .faq-col .answer { margin: 0; padding: 0 4px 18px; max-width: 64ch; font-size: 15px; line-height: 1.6; color: var(--surface-fg-muted); }
 
-  /* Landing entrance motion (keyframes in components.css): moves, never fades. */
-  @media (prefers-reduced-motion: no-preference) {
-    .mctl-site-hero__actions { animation: riseIn .5s  cubic-bezier(.22,.68,0,1.2) .32s backwards; }
-    .hero-chips { animation: riseIn .45s cubic-bezier(.22,.68,0,1.2) .40s backwards; }
-  }
-
   /* Responsive — landing-specific only; shared breakpoints live in components.css */
   @media (max-width: 760px) {
     .data-grid { grid-template-columns: 1fr; }
@@ -279,13 +195,7 @@
     .flow-node { min-width: 0; width: 100%; max-width: 280px; }
     .flow-link { width: auto; flex-direction: row; gap: 10px; padding: 8px 0; }
     .flow-link::after { width: 1px; height: 22px; }
-    .mctl-site-hero__actions { flex-direction: column; align-items: stretch; }
     .bridge, .hosted { flex-direction: column; align-items: flex-start; }
-  }
-  @media (max-width: 540px) {
-    .url-box .cta-btn { width:100%; }
-    .url-box { flex-direction:column; width:100%; }
-    .url-box code { justify-content:center; padding:12px 4px; font-size: .8rem; }
   }
 </style>
 </head>
@@ -296,22 +206,18 @@
 <main>
 
   <!-- ============ Hero ============ -->
-  <section class="mctl-site-container mctl-site-hero">
-    <div class="mctl-site-hero__text">
-    <div class="eyebrow">
-      <span class="status-dot" aria-hidden="true"></span>
-      <span>Unofficial Telegram connector · MCP</span>
-    </div>
-    <h1 class="mctl-site-hero__title">Ask Claude about your <span class="accent">Telegram chats</span></h1>
-    <p class="mctl-site-hero__lede">
+  <section class="mctl-site-container mx-hero">
+    <p class="mx-hero-eyebrow">Unofficial Telegram connector · MCP</p>
+    <h1 class="mx-hero-title">Ask Claude about your <em>Telegram chats</em></h1>
+    <p class="mx-hero-lead">
       Find a message, catch up on unread chats or draft a reply. You choose which permissions to grant.
     </p>
-    <div class="mctl-site-hero__actions">
-      <div class="url-box">
+    <div class="mx-hero-actions">
+      <div class="mx-endpoint">
         <code>{{.MCPURL}}</code>
-        <button class="cta-btn" type="button" id="copy-mcp-url" data-url="{{.MCPURL}}" aria-label="Copy MCP URL">Copy</button>
+        <button class="mx-button" type="button" id="copy-mcp-url" data-url="{{.MCPURL}}" aria-label="Copy MCP URL">Copy</button>
       </div>
-      <a class="btn-secondary" href="https://claude.ai/new#customize/connectors/yours" target="_blank" rel="noopener">Open Claude connectors &#8599;</a>
+      <a class="mx-button mx-button--quiet" href="https://claude.ai/new#customize/connectors/yours" target="_blank" rel="noopener">Open Claude connectors &#8599;</a>
     </div>
     <p class="support-note"><a href="/docs">Setup guide</a>{{if .ShowManage}} · <a href="/telegram/connect/manage">Manage access</a>{{end}}</p>
     <div class="hero-chips">
@@ -323,35 +229,31 @@
     </div>
     <p class="support-note" id="support">Your client does not work? Write to <a href="mailto:support@mctl.ai">support@mctl.ai</a></p>
     {{if .Stats}}
-    <div class="stats-strip" id="stats" aria-label="Usage so far">
-      <div class="stat"><span class="stat__value" data-stat="tool_calls_total">{{fmtCompact .Stats.ToolCallsTotal}}</span><span class="stat__label">tool calls, last 90 days</span></div>
-      <div class="stat"><span class="stat__value" data-stat="accounts_total">{{fmtCount .Stats.AccountsTotal}}</span><span class="stat__label">accounts</span></div>
-      <div class="stat"><span class="stat__value" data-stat="active_users_30d">{{fmtCount .Stats.ActiveUsers30d}}</span><span class="stat__label">active last 30 days</span></div>
-      <div class="stat"><span class="stat__value" data-stat="sessions_connected">{{fmtCount .Stats.SessionsConnected}}</span><span class="stat__label">connected sessions</span></div>
-    </div>
-    <p class="stats-note"><span class="live-dot" aria-hidden="true"></span><span>live · updated <time id="stats-updated" datetime="{{.Stats.UpdatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.Stats.UpdatedAt.Format "15:04"}} UTC</time></span></p>
+    <p class="mx-stats" id="stats">
+      <span><b data-stat="tool_calls_total">{{fmtCompact .Stats.ToolCallsTotal}}</b> tool calls in the last 90 days</span>
+      <span><b data-stat="active_users_30d">{{fmtCount .Stats.ActiveUsers30d}}</b> people active in the last 30 days</span>
+    </p>
     {{end}}
     <p class="hero-legal">MCTL Assistant is an unofficial third-party connector using the Telegram API. Not affiliated with Telegram, Anthropic or OpenAI.</p>
-    </div>
   </section>
 
   <!-- ============ Use cases ============ -->
-  <section id="use-cases" class="mctl-site-container mctl-site-section">
-    <h2 class="mctl-site-section__title">What you can ask</h2>
+  <section id="use-cases" class="mctl-site-container mctl-site-section mx-section">
+    <h2 class="mx-title">What you can ask</h2>
     <div class="mctl-site-grid">
-      <div class="use-card"><span class="mono-label">Summarize</span><p>&ldquo;What did I miss in my chats today?&rdquo;</p></div>
-      <div class="use-card"><span class="mono-label">Draft &amp; review</span><p>&ldquo;Draft a polite reply to Anna.&rdquo;</p></div>
-      <div class="use-card"><span class="mono-label">Search</span><p>&ldquo;Find the address Max sent last week.&rdquo;</p></div>
-      <div class="use-card"><span class="mono-label">Triage</span><p>&ldquo;Which chats still need my reply?&rdquo;</p></div>
-      <div class="use-card"><span class="mono-label">Translate</span><p>&ldquo;Translate the last messages in this group.&rdquo;</p></div>
-      <div class="use-card"><span class="mono-label">Pin</span><p>&ldquo;Pin the meeting link in Team chat.&rdquo;</p></div>
+      <div class="use-card mx-card"><span class="mx-label">Summarize</span><p>&ldquo;What did I miss in my chats today?&rdquo;</p></div>
+      <div class="use-card mx-card"><span class="mx-label">Draft &amp; review</span><p>&ldquo;Draft a polite reply to Anna.&rdquo;</p></div>
+      <div class="use-card mx-card"><span class="mx-label">Search</span><p>&ldquo;Find the address Max sent last week.&rdquo;</p></div>
+      <div class="use-card mx-card"><span class="mx-label">Triage</span><p>&ldquo;Which chats still need my reply?&rdquo;</p></div>
+      <div class="use-card mx-card"><span class="mx-label">Translate</span><p>&ldquo;Translate the last messages in this group.&rdquo;</p></div>
+      <div class="use-card mx-card"><span class="mx-label">Pin</span><p>&ldquo;Pin the meeting link in Team chat.&rdquo;</p></div>
     </div>
     <p class="section-note">Nothing is sent until you turn sending on. <a href="/examples">More prompts to try</a></p>
   </section>
 
   <!-- ============ How it works ============ -->
-  <section id="how-it-works" class="mctl-site-container mctl-site-section">
-    <h2 class="mctl-site-section__title">How it works</h2>
+  <section id="how-it-works" class="mctl-site-container mctl-site-section mx-section">
+    <h2 class="mx-title">How it works</h2>
     <div class="flow-diagram">
       <div class="flow-node"><span class="node-name">Claude</span><span class="node-label">you ask</span></div>
       <div class="flow-link"><span>OAuth</span></div>
@@ -362,9 +264,9 @@
   </section>
 
   <!-- ============ Connect ============ -->
-  <section id="claude" class="mctl-site-container mctl-site-section">
+  <section id="claude" class="mctl-site-container mctl-site-section mx-section">
     <span id="connect"></span>
-    <h2 class="mctl-site-section__title">Connect in a minute</h2>
+    <h2 class="mx-title">Connect in a minute</h2>
     <div class="connect-col" id="connect-tabs">
       <div class="tabs" role="tablist" aria-label="Client" hidden>
         <button type="button" role="tab" id="tab-claude" aria-controls="panel-claude" aria-selected="true" data-tab="claude">Claude</button>
@@ -407,21 +309,21 @@
   </section>
 
   <!-- ============ Your data ============ -->
-  <section id="data" class="mctl-site-container mctl-site-section">
+  <section id="data" class="mctl-site-container mctl-site-section mx-section">
     <span id="trust"></span>
-    <h2 class="mctl-site-section__title">Your data</h2>
+    <h2 class="mx-title">Your data</h2>
     <div class="data-grid">
       <div class="data-cell">
-        <span class="mono-label">Stored, encrypted</span>
+        <span class="mx-label">Stored, encrypted</span>
         <span class="big">Telegram session</span>
         <span class="small">AES-256-GCM, with a key derived per user from one service key. Audit metadata (tool name, redacted peer, status) is stored without this encryption. When Communication Agent is enabled, relevant message and action content is also stored encrypted at rest; see the retention details in <a href="/privacy">/privacy</a>.</span>
       </div>
       <div class="data-cell">
-        <span class="mono-label">Not stored in logs or audit history</span>
+        <span class="mx-label">Not stored in logs or audit history</span>
         <span class="big">Message text, phone numbers, 2FA passwords, tokens</span>
       </div>
       <div class="data-cell">
-        <span class="mono-label">You control</span>
+        <span class="mx-label">You control</span>
         <span class="big">Disconnect or delete your account at any time</span>
         {{if .ShowManage}}<span class="small">Disconnect on the <a href="/telegram/connect/manage">manage</a> page or with MCP tools. Delete with an MCP tool or the API.</span>{{end}}
       </div>
@@ -434,19 +336,19 @@
   </section>
 
   <!-- ============ Local Bridge ============ -->
-  <section id="local-bridge" class="mctl-site-container mctl-site-section">
+  <section id="local-bridge" class="mctl-site-container mctl-site-section mx-section">
     <div class="bridge">
       <div>
         <span class="title">Keep the session on your machine <span class="beta">Beta</span></span>
         <span class="sub">With <a href="/docs/local-bridge">Local Bridge</a>, tg.mctl.ai only relays calls to a daemon you run.</span>
       </div>
-      <a class="btn-secondary" href="/docs/local-bridge/quickstart">Quick start &#8594;</a>
+      <a class="mx-button mx-button--quiet" href="/docs/local-bridge/quickstart">Quick start &#8594;</a>
     </div>
   </section>
 
   {{if .PartnerURL}}
   <!-- ============ Hosted agent (partner link) ============ -->
-  <section id="hosted-agent" class="mctl-site-container mctl-site-section">
+  <section id="hosted-agent" class="mctl-site-container mctl-site-section mx-section">
     <div class="hosted">
       <div class="hosted-body">
         <span class="title">Run it in an always-on agent <span class="beta">Partner</span></span>
@@ -459,14 +361,14 @@
         </ul>
         <span class="disclosure">Partner link: AgentsPodium pays MCTL a share of what a pod costs. The link carries only a referral code and campaign tags, nothing about your Telegram account.</span>
       </div>
-      <a class="cta-btn" href="{{.PartnerURL}}" target="_blank" rel="sponsored noopener" data-umami-event="agentspodium-partner-click" data-umami-event-placement="landing">Try Hermes on AgentsPodium &#8594;</a>
+      <a class="mx-button" href="{{.PartnerURL}}" target="_blank" rel="sponsored noopener" data-umami-event="agentspodium-partner-click" data-umami-event-placement="landing">Try Hermes on AgentsPodium &#8594;</a>
     </div>
   </section>
   {{end}}
 
   <!-- ============ FAQ ============ -->
-  <section id="faq" class="mctl-site-container mctl-site-section">
-    <h2 class="mctl-site-section__title">Questions</h2>
+  <section id="faq" class="mctl-site-container mctl-site-section mx-section">
+    <h2 class="mx-title">Questions</h2>
     <div class="faq-col">
       <details open>
         <summary>Is this an official Telegram app?</summary>

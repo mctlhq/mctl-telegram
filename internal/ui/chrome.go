@@ -91,7 +91,7 @@ const AnalyticsScript = `<script defer src="https://stats.mctl.ai/insights.js" d
 const DesignVersion = "0.23.0"
 
 // PublicKitVersion is independent of the vendored no-script layout above.
-const PublicKitVersion = "0.25.0"
+const PublicKitVersion = "0.26.0"
 
 // wordmark is the MCTL brand mark, "M" + "CTL" in one color, as LogoDefault.vue
 // (mctl.ai) and BrandMark.vue (docs.mctl.ai) draw it.
