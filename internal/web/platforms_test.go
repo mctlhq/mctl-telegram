@@ -53,7 +53,7 @@ func TestPlatforms_ServesHTML(t *testing.T) {
 		"every client's refresh tokens for that user, every worker token issued for the user's Telegram ID, and every Local Bridge device",
 		"only if your client calls <code>/oauth/revoke</code>",
 		`<link rel="canonical" href="https://tg.example.test/platforms">`,
-		`<a href="/platforms" class="active" aria-current="page">Platforms</a>`,
+		`<a href="/platforms" aria-current="page">Platforms</a>`,
 		`class="table-scroll"`,
 		"Try it before approval",
 		"accepts a loopback redirect",

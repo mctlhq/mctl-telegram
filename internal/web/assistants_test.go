@@ -90,7 +90,7 @@ func TestAssistantsPage_RegistryCatalogAndFailure(t *testing.T) {
 // it (AGENT_ENABLED): a link on a deployment without the page is a 404 in
 // the main nav. With it mounted, the catalog page marks its own link active.
 func TestAssistantsNavLinkFollowsMount(t *testing.T) {
-	const active = `<a href="/assistants" class="active" aria-current="page">Assistants</a>`
+	const active = `<a href="/assistants" aria-current="page">Assistants</a>`
 	const link = `<a href="/assistants">Assistants</a>`
 	f := newManageAssistantFixture(t, nil)
 	render := func() string {

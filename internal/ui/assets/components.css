@@ -126,7 +126,6 @@
     color: var(--surface-fg);
   }
   .wordmark-m {
-    color: var(--accent);
     margin-right: var(--site-wordmark-accent-gap);
   }
 
@@ -166,24 +165,6 @@
   .site-nav a.nav-manage.active { border-color: var(--border-interactive-hover); }
   .site-nav a.gh-link { display: inline-flex; align-items: center; }
   .site-nav a.gh-link svg { width: 18px; height: 18px; }
-
-  /* In-page product links, under the title. Not a second header. */
-  .page-sections {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.35rem 1.15rem;
-    margin: 0.85rem 0 1.25rem;
-  }
-  .page-sections a {
-    font-family: var(--font-display), system-ui, sans-serif;
-    font-size: var(--site-nav-size);
-    font-weight: 600;
-    color: var(--surface-fg-muted);
-    text-decoration: none;
-  }
-  .page-sections a:hover,
-  .page-sections a[aria-current="page"] { color: var(--surface-fg); }
 
   /* CSS-only mobile menu: a visually hidden checkbox drives the panel, so the
      menu works without JavaScript. On desktop the checkbox is display:none, so
@@ -743,6 +724,13 @@
     --surface-line: var(--mx-line);
   }
   .mx-site .mctl-site-container { width: var(--mx-width, min(1160px, 89%)); padding-inline: 0; max-width: none; }
+  /* Everything starts under the wordmark: site.css centres a hero without a
+     visual, section titles and the reading column. */
+  .mx-site .mctl-site-hero:not(:has(.mctl-site-hero__visual)) { justify-items: start; text-align: start; }
+  .mx-site .mctl-site-hero:not(:has(.mctl-site-hero__visual)) .mctl-site-hero__text { justify-items: start; }
+  .mx-site .mctl-site-hero:not(:has(.mctl-site-hero__visual)) .mctl-site-hero__actions { justify-content: flex-start; }
+  .mx-site .mctl-site-prose { margin-inline: 0; }
+  .mx-site .mctl-site-section__title { font-size: clamp(1.65rem, 2.6vw, 2rem); line-height: 1.2; text-align: start; }
   .mx-site .mctl-site-header { position: relative; z-index: 2; height: 56px; }
   .mx-site .mctl-site-header__inner { justify-content: space-between; }
   .mx-site .mctl-site-brand { font: 630 1.05rem var(--mx-type); letter-spacing: normal; }
@@ -754,13 +742,3 @@
     .mx-site .mctl-site-header { height:auto; }
     .mx-site .mctl-site-header__inner { min-height:56px; }
   }
-
-/* One group of footer links on the content's left edge. */
-.mx-foot nav[aria-label] {
-  margin-inline: 0;
-  column-gap: 1.75rem;
-}
-.mx-foot nav[aria-label] a {
-  min-width: 48px;
-  min-height: 48px;
-}
