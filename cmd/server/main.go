@@ -673,7 +673,6 @@ func main() {
 		// The public catalog page (the same entries as list_assistants) is
 		// mounted by web.MountPublic, which mounts it while assistantSvc is set.
 		ui.SetAssistantsMounted(true)
-		web.SetAssistantsMounted(true)
 	}
 
 	// Session management dashboard — only mounted in local-jwt mode alongside

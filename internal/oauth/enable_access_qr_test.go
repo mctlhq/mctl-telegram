@@ -70,6 +70,9 @@ type qrStub struct {
 	deadLogOutCtx atomic.Bool
 }
 
+// qrMark identifies the login QR code among the other inline icons of a page.
+const qrMark = `aria-label="Telegram login QR code"`
+
 // handOver gives the login's session to the caller the way LoginQR does:
 // through cfg.HoldSession when the caller set it, otherwise written
 // straight to the user's row.
@@ -397,7 +400,7 @@ func TestEnableQR_EndToEndWithTwoFA(t *testing.T) {
 		t.Errorf("status URL %q carries a query", enableQRStatusPath)
 	}
 
-	rec := pollQRStatus(t, mux, c, "<svg")
+	rec := pollQRStatus(t, mux, c, qrMark)
 	page := rec.Body.String()
 	for _, want := range []string{
 		`http-equiv="refresh"`,
@@ -462,7 +465,7 @@ func TestEnableQR_TwoPollsIssueOneCode(t *testing.T) {
 	srv, mux := newQRTestServer(t, q, true)
 	es, _ := driveToPhoneAs(t, mux, desktopUA)
 	c := startQR(t, mux, es)
-	pollQRStatus(t, mux, c, "<svg")
+	pollQRStatus(t, mux, c, qrMark)
 	close(q.scan)
 	waitForFlowDone(t, getEnableSession(t, srv, es).flowForTest(), 3*time.Second)
 
@@ -516,7 +519,7 @@ func TestEnableQR_MismatchKeepsTheExistingSession(t *testing.T) {
 	uid := seedExistingSession(t, srv)
 
 	c := startQR(t, mux, es)
-	pollQRStatus(t, mux, c, "<svg")
+	pollQRStatus(t, mux, c, qrMark)
 	close(q.scan)
 	rec := pollQRStatus(t, mux, c, "different Telegram account")
 	if !strings.Contains(rec.Body.String(), "Sign in with a QR code") {
@@ -611,7 +614,7 @@ func TestEnableQR_WaitEndsWithTheSession(t *testing.T) {
 	es, _ := driveToPhoneAs(t, mux, desktopUA)
 	c := startQR(t, mux, es)
 
-	rec := pollQRStatus(t, mux, c, "<svg")
+	rec := pollQRStatus(t, mux, c, qrMark)
 	if !strings.Contains(rec.Body.String(), "It stops after 2 minutes.") {
 		t.Errorf("the page does not state the session-bounded wait:\n%s", rec.Body.String())
 	}
@@ -661,7 +664,7 @@ func TestEnableQR_SecondAuthRestartEndsTheFlow(t *testing.T) {
 	srv, mux := newQRTestServer(t, q, true)
 	es, _ := driveToPhoneAs(t, mux, desktopUA)
 	c := startQR(t, mux, es)
-	pollQRStatus(t, mux, c, "<svg")
+	pollQRStatus(t, mux, c, qrMark)
 	close(q.scan)
 
 	rec := pollQRStatus(t, mux, c, "Telegram ended the sign-in session")
@@ -722,13 +725,13 @@ func TestEnableQR_FromTheCodeStep(t *testing.T) {
 		t.Fatalf("start did not reach the code step: %s", rec.Body.String())
 	}
 	page := postForm(t, mux, "/oauth/telegram/enable_access/code", url.Values{"es": {es}, "code": {""}}).Body.String()
-	if !strings.Contains(page, "get the code?") || !strings.Contains(page, `<button type="submit" class="secondary">Sign in with a QR code</button>`) {
+	if !strings.Contains(page, "get the code?") || !strings.Contains(page, `<button type="submit" class="mx-button mx-button--quiet">Sign in with a QR code</button>`) {
 		t.Fatalf("the code step does not offer the QR code: %s", page)
 	}
 	phoneFlow := getEnableSession(t, srv, es).flowForTest()
 
 	c := startQR(t, mux, es)
-	pollQRStatus(t, mux, c, "<svg")
+	pollQRStatus(t, mux, c, qrMark)
 	waitForFlowDone(t, phoneFlow, 3*time.Second)
 	if !phoneFlow.superseded.Load() {
 		t.Error("the phone flow was not marked superseded")
@@ -772,7 +775,7 @@ func TestEnableQR_CancelReturnsToThePhoneStep(t *testing.T) {
 	srv, mux := newQRTestServer(t, q, true)
 	es, _ := driveToPhoneAs(t, mux, desktopUA)
 	c := startQR(t, mux, es)
-	pollQRStatus(t, mux, c, "<svg")
+	pollQRStatus(t, mux, c, qrMark)
 	lf := getEnableSession(t, srv, es).flowForTest()
 
 	rec := postForm(t, mux, "/oauth/telegram/enable_access/qr/cancel", url.Values{"es": {es}})
@@ -796,7 +799,7 @@ func TestEnableQR_CancelBeatsALateScan(t *testing.T) {
 	es, _ := driveToPhoneAs(t, mux, desktopUA)
 	uid := seedExistingSession(t, srv)
 	c := startQR(t, mux, es)
-	pollQRStatus(t, mux, c, "<svg")
+	pollQRStatus(t, mux, c, qrMark)
 	lf := getEnableSession(t, srv, es).flowForTest()
 
 	postForm(t, mux, "/oauth/telegram/enable_access/qr/cancel", url.Values{"es": {es}})
@@ -808,7 +811,7 @@ func TestEnableQR_CancelBeatsALateScan(t *testing.T) {
 	}
 	assertExistingSessionUntouched(t, srv, uid)
 	assertLateLogOut(t, q)
-	if body := getQRStatus(t, mux, c).Body.String(); strings.Contains(body, "<svg") || strings.Contains(body, "linked") {
+	if body := getQRStatus(t, mux, c).Body.String(); strings.Contains(body, qrMark) || strings.Contains(body, "linked") {
 		t.Errorf("the status page still serves the cancelled flow:\n%s", body)
 	}
 }
@@ -826,7 +829,7 @@ func TestEnableQR_PhoneStartBeatsALateScan(t *testing.T) {
 	es2, _ := driveToPhoneAs(t, mux, desktopUA)
 	uid := seedExistingSession(t, srv)
 	c := startQR(t, mux, es)
-	pollQRStatus(t, mux, c, "<svg")
+	pollQRStatus(t, mux, c, qrMark)
 	lf := getEnableSession(t, srv, es).flowForTest()
 
 	// The phone /start waits for its code step, which queues on the uid
@@ -952,7 +955,7 @@ func TestEnableQR_NoOrForeignCookieGetsNothing(t *testing.T) {
 	srv, mux := newQRTestServer(t, q, true)
 	es, _ := driveToPhoneAs(t, mux, desktopUA)
 	c := startQR(t, mux, es)
-	pollQRStatus(t, mux, c, "<svg")
+	pollQRStatus(t, mux, c, qrMark)
 	lf := getEnableSession(t, srv, es).flowForTest()
 
 	check := func(name string, rec *httptest.ResponseRecorder) {
@@ -961,7 +964,7 @@ func TestEnableQR_NoOrForeignCookieGetsNothing(t *testing.T) {
 		if !strings.Contains(body, "sign-in session has expired") {
 			t.Errorf("%s: not the expired page:\n%s", name, body)
 		}
-		for _, leak := range []string{es, "dana_tg", "<svg", qrTestToken} {
+		for _, leak := range []string{es, "dana_tg", qrMark, qrTestToken} {
 			if strings.Contains(body, leak) {
 				t.Errorf("%s: response carries %q", name, leak)
 			}
@@ -998,7 +1001,7 @@ func TestEnableQR_FunnelCountsAQRSuccess(t *testing.T) {
 	srv, mux := newQRTestServer(t, q, true)
 	es, _ := driveToPhoneAs(t, mux, desktopUA)
 	c := startQR(t, mux, es)
-	pollQRStatus(t, mux, c, "<svg")
+	pollQRStatus(t, mux, c, qrMark)
 	close(q.scan)
 	pollQRStatus(t, mux, c, "linked")
 
@@ -1086,11 +1089,11 @@ func TestEnableQR_ConnectingPageAfterScan(t *testing.T) {
 	es, _ := driveToPhoneAs(t, mux, desktopUA)
 
 	c := startQR(t, mux, es)
-	pollQRStatus(t, mux, c, "<svg")
+	pollQRStatus(t, mux, c, qrMark)
 	close(q.scan)
 	rec := pollQRStatus(t, mux, c, "Confirmed in Telegram")
 	page := rec.Body.String()
-	if strings.Contains(page, "<svg") {
+	if strings.Contains(page, qrMark) {
 		t.Error("connecting page still draws the spent QR code")
 	}
 	if !strings.Contains(page, `http-equiv="refresh" content="1"`) {
@@ -1124,7 +1127,7 @@ func TestEnableQR_StalledConnectFails(t *testing.T) {
 	es, _ := driveToPhoneAs(t, mux, desktopUA)
 
 	c := startQR(t, mux, es)
-	pollQRStatus(t, mux, c, "<svg")
+	pollQRStatus(t, mux, c, qrMark)
 	close(q.scan)
 	rec := pollQRStatus(t, mux, c, "connecting the session took too long")
 	if !strings.Contains(rec.Body.String(), "Sign in with a QR code") {
@@ -1165,7 +1168,7 @@ func testPasswordStopsTheStallClock(t *testing.T, hookLate bool) {
 	es, _ := driveToPhoneAs(t, mux, desktopUA)
 
 	c := startQR(t, mux, es)
-	pollQRStatus(t, mux, c, "<svg")
+	pollQRStatus(t, mux, c, qrMark)
 	close(q.scan)
 	pollQRStatus(t, mux, c, "/oauth/telegram/enable_access/password")
 	time.Sleep(4 * srv.qrStallWait)

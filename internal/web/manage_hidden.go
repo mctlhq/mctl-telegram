@@ -203,7 +203,7 @@ const manageHiddenSection = `
     {{if not .CanEdit}}<p class="meta" id="hidden-browser-only">` + msgHiddenBrowserOnly + `</p>
     {{else if .Unknown}}<p class="meta" id="hidden-unknown">We could not load your hidden chats right now. This does not mean none are hidden.</p>
     {{else}}{{range .Rows}}<div class="field-row"><span class="field-label">{{if .Title}}{{.Title}}{{else}}{{.Peer}}{{end}}</span><span class="field-value">
-      <form method="POST" action="/telegram/connect/manage/show-chat" style="display:inline"><input type="hidden" name="peer" value="{{.Peer}}"><button type="submit" class="btn-secondary">Show</button></form></span></div>
+      <form method="POST" action="/telegram/connect/manage/show-chat" style="display:inline"><input type="hidden" name="peer" value="{{.Peer}}"><button type="submit" class="mx-button mx-button--quiet mx-button--small">Show</button></form></span></div>
     {{else}}<p class="meta" id="hidden-none">No chat is hidden.</p>{{end}}
     <p class="meta"><a href="/telegram/connect/manage/hidden-chats">Choose chats to hide</a></p>{{end}}{{end}}
 `
@@ -212,19 +212,19 @@ var manageHiddenPickerTemplate = newManageTemplate("manageHiddenPicker", manageH
     <p class="meta">A hidden chat is invisible to every AI client connected to this account. An AI client that already read it keeps what it read.</p>
     <h2 class="notif-heading">Hidden now</h2>
     {{range .Hidden}}<div class="field-row"><span class="field-label">{{if .Title}}{{.Title}}{{else}}{{.Peer}}{{end}}</span><span class="field-value">
-      <form method="POST" action="/telegram/connect/manage/show-chat" style="display:inline"><input type="hidden" name="peer" value="{{.Peer}}"><input type="hidden" name="back" value="picker"><button type="submit" class="btn-secondary">Show</button></form></span></div>
+      <form method="POST" action="/telegram/connect/manage/show-chat" style="display:inline"><input type="hidden" name="peer" value="{{.Peer}}"><input type="hidden" name="back" value="picker"><button type="submit" class="mx-button mx-button--quiet mx-button--small">Show</button></form></span></div>
     {{else}}<p class="meta" id="picker-none-hidden">No chat is hidden.</p>{{end}}
     <h2 class="notif-heading">Your chats</h2>
     {{if .ListNote}}<p class="meta" id="picker-note">{{.ListNote}}</p>{{end}}
     {{range .Dialogs}}<div class="field-row"><span class="field-label">{{.Title}}</span><span class="field-value">{{.Type}}
-      <form method="POST" action="/telegram/connect/manage/hide-chat" style="display:inline"><input type="hidden" name="peer" value="{{.ID}}"><input type="hidden" name="title" value="{{.Title}}"><input type="hidden" name="back" value="picker"><button type="submit" class="btn-secondary">Hide</button></form></span></div>
+      <form method="POST" action="/telegram/connect/manage/hide-chat" style="display:inline"><input type="hidden" name="peer" value="{{.ID}}"><input type="hidden" name="title" value="{{.Title}}"><input type="hidden" name="back" value="picker"><button type="submit" class="mx-button mx-button--quiet mx-button--small">Hide</button></form></span></div>
     {{end}}
     <h2 class="notif-heading">Hide by chat id</h2>
     <form method="POST" action="/telegram/connect/manage/hide-chat">
       <input type="hidden" name="back" value="picker">
       <label>Chat id <input type="text" name="peer" placeholder="channel:123456" required></label>
       <label>Name (optional) <input type="text" name="title" maxlength="256"></label>
-      <button type="submit" class="btn-secondary">Hide</button>
+      <button type="submit" class="mx-button mx-button--quiet">Hide</button>
     </form>
     <p class="meta"><a href="/telegram/connect/manage#hidden">Back</a></p>
 `+manageFoot)

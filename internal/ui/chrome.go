@@ -22,11 +22,12 @@
 //     the page CSP needs no 'unsafe-inline' for scripts. Also carries the
 //     self-hosted Umami page-view counter (AnalyticsScript).
 //     The mobile nav menu is CSS-only and works without JS.
-//   - "lite"  — OAuth-flow pages served under a strict CSP
-//     (default-src 'none'; style-src 'unsafe-inline'; img-src https://ui.mctl.ai).
-//     No external CSS/JS: same palette and layout via inlined tokens and the
-//     site.css mirror (the theme follows the system through a media
-//     query). The tab icon is the only CDN fetch (favicon-telegram.svg).
+//   - "lite"  — sign-in, OAuth and manage pages served under a strict CSP
+//     (default-src 'none'; style-src 'unsafe-inline'; font-src 'self';
+//     img-src https://ui.mctl.ai). No external CSS/JS: the same header, footer,
+//     palette and layout from inlined copies of the shared sheets, with the
+//     fonts served by this origin (the theme follows the system through a
+//     media query). The tab icon is the only CDN fetch (favicon-telegram.svg).
 package ui
 
 import (
@@ -50,6 +51,31 @@ var componentsCSS string
 //
 //go:embed assets/site.css
 var siteCSS string
+
+// ecosystemCSS mirrors ui.mctl.ai/<PublicKitVersion>/ecosystem.css verbatim for
+// the strict-CSP pages; content pages link the CDN copy.
+//
+//go:embed assets/ecosystem.css
+var ecosystemCSS string
+
+// onestCSS declares the two faces ecosystem.css expects its host to provide.
+// Content pages get them from Google Fonts.
+const onestCSS = `
+  @font-face {
+    font-family: 'Onest'; font-weight: 100 900; font-display: swap;
+    src: url('./onest-cyrillic-wght-normal.woff2') format('woff2');
+    unicode-range: U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116;
+  }
+  @font-face {
+    font-family: 'Onest'; font-weight: 100 900; font-display: swap;
+    src: url('./onest-latin-wght-normal.woff2') format('woff2');
+    unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+  }
+  @font-face {
+    font-family: 'JetBrains Mono'; font-weight: 100 800; font-display: swap;
+    src: url('./jetbrains-mono-latin-wght-normal.woff2') format('woff2');
+  }
+`
 
 //go:embed assets/prepaint.js
 var prepaintJS string
@@ -90,12 +116,9 @@ const AnalyticsScript = `<script defer src="https://stats.mctl.ai/insights.js" d
 // unreachable.
 const DesignVersion = "0.23.0"
 
-// PublicKitVersion is independent of the vendored no-script layout above.
+// PublicKitVersion is the shared public-site sheet (ecosystem.css), independent
+// of the dashboard sheets above. Refresh assets/ecosystem.css with it.
 const PublicKitVersion = "0.26.0"
-
-// wordmark is the MCTL brand mark, "M" + "CTL" in one color, as LogoDefault.vue
-// (mctl.ai) and BrandMark.vue (docs.mctl.ai) draw it.
-const wordmark = `<span class="wordmark"><span class="wordmark-m">M</span><span class="wordmark-ctl">CTL</span></span>`
 
 // Shared template defines. CSS/JS are concatenated in as literal template text
 // (they contain no {{ }} actions), so there is no escaping concern.
@@ -165,23 +188,7 @@ var defs = `
 ` + AnalyticsScript + `
 <style>` + componentsCSS + `</style>{{end}}
 
-{{define "ui_topbar"}}<header class="mx-head">
-  <div class="mx-bar" id="mx-bar">
-    <a class="mx-logo" href="https://mctl.ai/" aria-label="MCTL home"><span>M</span>CTL</a>
-    <nav class="mx-links" aria-label="MCTL">
-      <button type="button" popovertarget="mx-apps" class="mx-wide">Apps <svg width="16" height="16" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
-      <a class="mx-fallback" href="#mx-apps">Menu</a>
-      <div id="mx-apps" class="mx-picker" popover="auto">
-        <a class="mx-fallback" href="#mx-bar">Close menu</a>
-        <a href="https://tg.mctl.ai/" aria-current="true">Telegram</a>
-<a href="https://alice.mctl.ai/en/">Alice</a>
-<a href="https://jf.mctl.ai/">Job Feed</a>
-<a href="https://academy.mctl.ai/">Academy</a>
-      </div>
-    </nav>
-    <button type="button" popovertarget="mx-apps" class="mx-menu" aria-label="MCTL menu"><svg width="22" height="22" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M3 12h18M3 17h18"/></svg></button>
-  </div>
-</header>
+{{define "ui_topbar"}}` + topbarHTML + `
 {{template "ui_sections" .}}{{end}}
 
 {{define "ui_sections"}}<div class="mx-sub">
@@ -198,7 +205,44 @@ var defs = `
   </nav>
 </div>{{end}}
 
-{{define "ui_footer"}}<footer class="mx-foot">
+{{define "ui_footer"}}` + footerHTML + `{{end}}
+
+{{define "ui_script"}}<script defer src="{{asset "toggle.js"}}"></script>{{end}}
+
+{{define "ui_head_lite"}}<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}}</title>
+` + FaviconLink + `
+<style>` + TokensCSS + ComponentsCSS + `</style>{{end}}
+
+{{define "ui_topbar_lite"}}` + topbarLiteHTML + `{{end}}
+
+{{define "ui_footer_lite"}}` + footerHTML + `{{end}}
+
+{{define "ui_topbar_manage"}}{{with manageChrome}}{{template "ui_topbar" .}}{{end}}{{end}}
+`
+
+// topbarHTML is the bar shared by every MCTL site and footerHTML this service's
+// one footer. The Apps menu is a native popover, so neither needs a script.
+const topbarHTML = `<header class="mx-head">
+  <div class="mx-bar" id="mx-bar">
+    <a class="mx-logo" href="https://mctl.ai/" aria-label="MCTL home"><span>M</span>CTL</a>
+    <nav class="mx-links" aria-label="MCTL">
+      <button type="button" popovertarget="mx-apps" class="mx-wide">Apps <svg width="16" height="16" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
+      <a class="mx-fallback" href="#mx-apps">Menu</a>
+      <div id="mx-apps" class="mx-picker" popover="auto">
+        <a class="mx-fallback" href="#mx-bar">Close menu</a>
+        <a href="https://tg.mctl.ai/" aria-current="true">Telegram</a>
+<a href="https://alice.mctl.ai/en/">Alice</a>
+<a href="https://jf.mctl.ai/">Job Feed</a>
+<a href="https://academy.mctl.ai/">Academy</a>
+      </div>
+    </nav>
+    <button type="button" popovertarget="mx-apps" class="mx-menu" aria-label="MCTL menu"><svg width="22" height="22" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M3 12h18M3 17h18"/></svg></button>
+  </div>
+</header>`
+
+const footerHTML = `<footer class="mx-foot">
   <nav aria-label="Telegram footer">
     <a href="https://github.com/mctlhq/mctl-telegram">GitHub</a>
     <a href="mailto:support@mctl.ai">Support</a>
@@ -210,86 +254,73 @@ var defs = `
   <div class="mx-legal">
     <p>Unofficial Telegram connector by MCTL. Not affiliated with Telegram, Anthropic or OpenAI.</p>
   </div>
-</footer>{{end}}
+</footer>`
 
-{{define "ui_script"}}<script defer src="{{asset "toggle.js"}}"></script>{{end}}
-
-{{define "ui_head_lite"}}<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.Title}}</title>
-` + FaviconLink + `
-<style>` + tokensCSS + siteCSS + componentsCSS + `</style>{{end}}
-
-{{define "ui_topbar_lite"}}` + topbarLiteHTML + `{{end}}
-
-{{define "ui_footer_lite"}}` + footerLiteHTML + `{{end}}
-`
-
-// topbarLiteHTML / footerLiteHTML are the static (no-JS) chrome markup for
-// strict-CSP pages. Exported via TopbarLite/FooterLite for callers that build
-// their HTML by string concatenation instead of the template defines.
-const topbarLiteHTML = `<header class="mctl-site-header">
-    <div class="mctl-site-container mctl-site-header__inner">
-    <a class="mctl-site-brand" href="/" aria-label="MCTL home">` + wordmark + `</a>
-    </div>
-  </header>`
-
-const footerLiteHTML = `<footer class="mctl-site-footer">
-    <div class="mctl-site-container mctl-site-footer__inner">
-    <nav class="mctl-site-footer__links" aria-label="Footer">
-      <a href="/">Home</a>
-      <a href="/security">Security</a>
-      <a href="/privacy">Privacy</a>
-      <a href="/limits">Usage limits</a>
-    </nav>
-    </div>
-  </footer>`
+// topbarLiteHTML is the header of the sign-in steps: the shared bar and the
+// service's name, without the section links that would lead out of the flow.
+const topbarLiteHTML = topbarHTML + `
+<div class="mx-sub">
+  <nav class="mx-sub-bar" aria-label="Telegram">
+    <a class="mx-sub-name" href="/">Telegram</a>
+  </nav>
+</div>`
 
 // Exported building blocks for strict-CSP pages (OAuth flow) that compose their
 // HTML as plain strings under a CSP that forbids external CSS/JS. TokensCSS +
-// ComponentsCSS go inside one <style>; ComponentsCSS carries the site.css
-// mirror first, so the .mctl-site-* layout classes work there too.
+// ComponentsCSS go inside one <style>; ComponentsCSS carries the site.css and
+// ecosystem.css mirrors first, so the .mctl-site-* and .mx-* classes work there
+// too. The page sets class="mx-site" on <html>.
 // TopbarLite/FooterLite are the markup; the page puts them directly in <body>
 // around <div class="mctl-site-container"><main class="auth-main">...</main></div>.
 // The theme follows the system through the tokens' media query (no script).
 var (
 	TokensCSS     = tokensCSS
-	ComponentsCSS = siteCSS + componentsCSS
+	ComponentsCSS = siteCSS + withFontURLs(onestCSS+ecosystemCSS) + componentsCSS
 	TopbarLite    = topbarLiteHTML
-	FooterLite    = footerLiteHTML
+	FooterLite    = footerHTML
 )
 
-// AuthCSS styles the OAuth-flow card / step indicator / form fields using the
-// shared design tokens. Append it inside the same <style> as TokensCSS +
-// ComponentsCSS. Buttons are the shared .btn / .btn-secondary from
-// components.css; only their in-card layout is set here. The step indicator is
-// .flow-steps (not the shared numbered ol.steps) to avoid clashing with the
-// component CSS inlined alongside it.
+// AuthCSS styles the sign-in card, step indicator and form fields on top of
+// TokensCSS + ComponentsCSS. The card, buttons and address row are the shared
+// .mx-card, .mx-button and .mx-endpoint; only what is particular to these pages
+// is set here. The step indicator is .flow-steps (not the shared numbered
+// ol.steps) to avoid clashing with the component CSS inlined alongside it.
 const AuthCSS = `
-  .auth-main { max-width: 520px; margin: 56px auto; }
-  .card {
-    background: var(--surface); border: 1px solid var(--border);
-    border-radius: var(--mctl-radius-lg); padding: 32px 28px;
-    box-shadow: var(--shadow-sm);
+  /* Doubled :root: tokens.css sets these on :root:not([data-theme]). */
+  :root:root.mx-site {
+    --surface-card: var(--mx-card);
+    --accent: var(--mx-mark);
+    --accent-fg: var(--mx-paper);
+    --accent-text: var(--mx-accent);
   }
-  .card h1 { font-family: var(--font-display), system-ui, sans-serif; font-size: 24px; font-weight: 700; line-height: 1.3; letter-spacing: -.01em; margin: 0 0 12px; color: var(--text); }
-  .card h2 { border-bottom: 0; padding-bottom: 0; }
-  .card h2:not([class]) { font-size: 17px; font-weight: 600; margin: 24px 0 8px; }
+  body { min-height: 100dvh; display: flex; flex-direction: column; }
+  body > .mctl-site-container { flex: 1 0 auto; }
+  .auth-main { max-width: 36rem; margin: clamp(1.5rem, 4vw, 3.5rem) 0; }
+  .card h1 { margin: 0 0 1rem; font: 400 clamp(1.5rem, 2.4vw, 2rem)/1.2 var(--mx-display); letter-spacing: -.045em; }
+  .card h2 { margin: 2rem 0 .5rem; padding: 0; border: 0; font: 400 1.25rem/1.3 var(--mx-display); letter-spacing: -.03em; }
+  .card h3 { margin: 1.5rem 0 .5rem; font: 500 1.0625rem/1.4 var(--mx-display); letter-spacing: -.025em; }
   .card p { margin: 8px 0; }
-  .card .btn { display: flex; width: 100%; margin-top: 20px; padding: 11px 16px; text-align: center; }
+  .card .mx-button { margin-top: 1rem; white-space: normal; }
+  .card .mx-endpoint .mx-button { margin-top: 0; }
+  .card .btn-danger { border-color: var(--danger); background: var(--danger); }
   input[type="text"], input[type="tel"], input[type="password"] {
-    width: 100%; box-sizing: border-box; margin-top: 6px; padding: 10px 12px;
-    font-family: var(--font-mono); font-size: 14px;
-    background: var(--surface-elevated); color: var(--text);
-    border: 1px solid var(--border-strong); border-radius: var(--mctl-radius-md);
+    width: 100%; min-height: 44px; box-sizing: border-box; margin-top: 6px; padding: 10px 12px;
+    font-family: var(--font-mono); font-size: 16px;
+    background: var(--surface-card); color: var(--text);
+    border: 1px solid var(--border-strong); border-radius: 6px;
   }
-  label { display: block; margin-top: 14px; font-size: 13px; color: var(--text-dim); }
+  .mx-endpoint input[type="text"] {
+    flex: 1; min-width: 0; min-height: 36px; margin: 0; padding: 0; border: 0; background: none;
+    font-size: .875rem; text-overflow: ellipsis;
+  }
+  .mx-endpoint:focus-within { border-color: var(--border-strong); }
+  label { display: block; margin-top: 14px; font-size: 14px; color: var(--text-dim); }
   .flow-steps { display: flex; list-style: none; padding: 0; margin: 0 0 26px; gap: 0; }
-  .flow-steps li { flex: 1; text-align: center; font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; padding: 10px 4px; border-bottom: 2px solid var(--border); color: var(--muted); transition: color .15s, border-color .15s; }
+  .flow-steps li { flex: 1; text-align: center; font: 500 .75rem/1.5 var(--mx-mono); text-transform: uppercase; letter-spacing: .06em; padding: 10px 4px; border-bottom: 2px solid var(--border); color: var(--text-dim); }
   .flow-steps li.active { border-bottom-color: var(--accent); color: var(--accent-text); font-weight: 600; }
-  .error { background: var(--status-bad-soft); border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent); border-radius: var(--mctl-radius-md); padding: 10px 12px; font-size: 13px; color: var(--status-bad-text); margin: 12px 0; }
-  .meta { font-size: 13px; color: var(--muted); margin-top: 18px; }
-  .url { font-family: var(--font-mono); font-size: 13px; word-break: break-all; color: var(--accent-highlight); }
+  .error { background: var(--status-bad-soft); border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent); border-radius: 6px; padding: 10px 12px; font-size: 14px; color: var(--status-bad-text); margin: 12px 0; }
+  .meta { font-size: 14px; color: var(--text-dim); margin-top: 18px; }
+  .url { font-family: var(--font-mono); font-size: 13px; word-break: break-all; color: var(--text); }
 `
 
 // assistantsMounted records whether the server mounted /assistants (it only
@@ -307,6 +338,7 @@ var base = template.Must(template.New("ui").Funcs(template.FuncMap{
 	"fmtCount":          FormatCount,
 	"fmtCompact":        FormatCompact,
 	"asset":             AssetURL,
+	"manageChrome":      func() Data { return Data{ShowManage: true, NavActive: "manage"} },
 }).Parse(defs))
 
 // FormatCount renders an integer with comma thousands separators ("57,339").

@@ -1,0 +1,1017 @@
+/* @mctlhq/css 0.26.0 — ecosystem.css. */
+/* Public sites. Independent of the admin and Mini App theme layers.
+   Three faces: Syne for the wordmark, Space Grotesk for headings, Onest for
+   the rest. The host provides Onest; keep this file beside the other two. */
+@font-face {
+  font-family: Syne;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url('./syne-latin-wght-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Space Grotesk';
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('./space-grotesk-latin-wght-normal.woff2') format('woff2');
+}
+.mx-site {
+  --mx-brand: Syne, Onest, system-ui, sans-serif;
+  --mx-display: 'Space Grotesk', Onest, system-ui, sans-serif;
+  --mx-type: Onest, system-ui, sans-serif;
+  --mx-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --mx-paper: #faf9f6;
+  --mx-card: #ffffff;
+  --mx-ink: #191a1c;
+  --mx-muted: #555962;
+  --mx-soft: #efeee9;
+  --mx-line: #dfdfda;
+  --mx-accent: #bc3d1d;
+  --mx-mark: #b83d28;
+  --mx-blue: #1178b4;
+  --mx-violet: #7641ca;
+  --mx-amber: #b55a10;
+  --mx-green: #087862;
+  --mx-width: min(1160px, 89%);
+  --mx-height: 4.875rem;
+  /* One offset for fragment navigation while the bar is sticky. Hosts with a
+     taller wrapping bar can raise --mx-scroll-pad to the measured height. */
+  --mx-scroll-pad: max(var(--mx-height), min(calc(var(--mx-height) * 5), 50vh));
+  color-scheme: light;
+  scrollbar-gutter: stable;
+}
+/* The document scrolls, so the offset goes on the root element even when
+   .mx-site is a wrapper. Such hosts set --mx-scroll-pad on the root. It is
+   zero up to 24rem. Its threshold is deliberately one pixel lower than the
+   bar's (see .mx-head): a pinned bar must always have the full offset.
+   The large factor lets one pixel of viewport switch an offset of any
+   height; 1000 capped it at 1000px. */
+:root:has(.mx-head) {
+  scroll-padding-top: clamp(
+    0px,
+    calc((100vh - 24rem) * 1000000),
+    var(--mx-scroll-pad, clamp(4.875rem, 50vh, 24.375rem))
+  );
+}
+.mx-site[data-theme='dark'],
+.mx-site.dark:not([data-theme]),
+[data-theme='dark'] .mx-site:not([data-theme]) {
+  color-scheme: dark;
+  --mx-paper: #111316;
+  --mx-card: #1a1d21;
+  --mx-ink: #f6f5f2;
+  --mx-muted: #b8bcc3;
+  --mx-soft: #25292e;
+  --mx-line: #35393e;
+  --mx-accent: #ff9171;
+  --mx-mark: #ed6547;
+  --mx-blue: #61bffc;
+  --mx-violet: #b596ff;
+  --mx-amber: #ffad5e;
+  --mx-green: #5cd3b4;
+}
+/* No script needed: with no data-theme on the element or around it, the
+   palette follows the system. An explicit data-theme wins either way, and so
+   does the .light class some hosts set. */
+@media (prefers-color-scheme: dark) {
+  .mx-site:not([data-theme], [data-theme] *, .light) {
+    color-scheme: dark;
+    --mx-paper: #111316;
+    --mx-card: #1a1d21;
+    --mx-ink: #f6f5f2;
+    --mx-muted: #b8bcc3;
+    --mx-soft: #25292e;
+    --mx-line: #35393e;
+    --mx-accent: #ff9171;
+    --mx-mark: #ed6547;
+    --mx-blue: #61bffc;
+    --mx-violet: #b596ff;
+    --mx-amber: #ffad5e;
+    --mx-green: #5cd3b4;
+  }
+}
+.mx-site body,
+.mx-site .mx-page {
+  font: 440 1rem/1.6 var(--mx-type);
+  background: var(--mx-paper);
+  color: var(--mx-ink);
+  overflow-wrap: anywhere;
+  -webkit-font-smoothing: antialiased;
+}
+/* The dashboard tokens mctl.css sets, on this sheet's palette and text font. A
+   site that loads both needs no mapping of its own. */
+:root.mx-site,
+.mx-site {
+  --font-display: var(--mx-type);
+  --font-body: var(--mx-type);
+  --surface-bg: var(--mx-paper);
+  --surface-fg: var(--mx-ink);
+  --surface-fg-muted: var(--mx-muted);
+  --surface-line: var(--mx-line);
+}
+.mx-site :is(h1, h2, h3) {
+  font-family: var(--mx-display);
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+.mx-site h1 {
+  font-weight: 300;
+  letter-spacing: -0.06em;
+}
+.mx-site h2 {
+  font-weight: 400;
+  letter-spacing: -0.045em;
+}
+.mx-head,
+.mx-foot {
+  font: 500 0.95rem/1.4 var(--mx-type);
+  letter-spacing: normal;
+  color: var(--mx-ink);
+  background: var(--mx-paper);
+  text-align: start;
+}
+.mx-head {
+  /* The one sticky bar. It can wrap at any text scale, so it only sticks in
+     a viewport taller than 24rem. At exactly 24rem the difference is zero,
+     which would pin the bar and clear the fragment offset together. The
+     extra pixel makes that boundary scroll away. Media queries cannot do
+     this: their em ignores the root font size. */
+  position: sticky;
+  top: min(0px, calc((100vh - 24rem - 1px) * 1000000));
+  anchor-scope: --mx-invoker;
+  z-index: 35;
+  border-bottom: 1px solid var(--mx-line);
+}
+.mx-head *,
+.mx-foot *,
+.mx-note,
+.mx-note * {
+  box-sizing: border-box;
+}
+.mx-bar,
+.mx-foot {
+  display: flex;
+  align-items: center;
+  width: var(--mx-width);
+  margin-inline: auto;
+  --mx-bar-gap: clamp(1.5rem, 2.8vw, 2.75rem);
+  gap: var(--mx-bar-gap);
+}
+.mx-bar {
+  min-height: var(--mx-height);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.mx-head :is(a, button),
+.mx-foot a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  text-decoration: none;
+  border: 0;
+  background: none;
+  padding: 0;
+  white-space: normal;
+  overflow-wrap: break-word;
+  cursor: pointer;
+}
+.mx-head :is(a, button):focus-visible,
+.mx-foot a:focus-visible {
+  outline: 2px solid var(--mx-accent);
+  outline-offset: 2px;
+}
+.mx-head .mx-logo {
+  font: 720 min(1.5rem, 18vw)/1 var(--mx-brand);
+  margin-inline-end: auto;
+  flex: none;
+  white-space: nowrap;
+  letter-spacing: 0.015em;
+}
+.mx-links,
+.mx-tools,
+.mx-switch,
+.mx-foot nav {
+  display: flex;
+  align-items: center;
+  gap: clamp(1.2rem, 2.3vw, 2.15rem);
+}
+.mx-links,
+.mx-tools,
+.mx-switch {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.mx-links {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.mx-links > :is(a, button) {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  min-width: 0;
+}
+.mx-links button {
+  gap: 0.4rem;
+}
+.mx-head svg {
+  display: block;
+  flex: none;
+}
+.mx-tools {
+  flex: none;
+  margin-inline-start: auto;
+  gap: 1.25rem;
+}
+/* One account control in the bar. The name stays on one line.
+   Product section links are not a second header; they sit in the page. */
+.mx-head .mx-account:not(:is(a, button, summary)) {
+  flex: 0 1 auto;
+  max-width: min(12rem, 100%);
+  min-width: 0;
+}
+/* Direct child of .mx-tools — the usual `<a class="mx-account">` slot. */
+.mx-head .mx-tools > .mx-account:is(a, button, summary) {
+  flex: 0 1 auto;
+  max-width: min(12rem, 100%);
+  min-width: 0;
+  display: inline-block;
+  /* Grows with the text, so large sizes do not clip accents or descenders. */
+  line-height: max(44px, 1.5em);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.mx-head .mx-account :is(a, button, summary) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.mx-switch {
+  gap: 0;
+  background: var(--mx-soft);
+  padding: 3px;
+  border-radius: 999px;
+}
+.mx-switch :is(a, button) {
+  width: 2.45rem;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  min-height: 2.375rem;
+  justify-content: center;
+  border-radius: 999px;
+  color: var(--mx-muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.mx-switch :is([aria-pressed='true'], [aria-current='page']) {
+  background: var(--mx-card);
+  color: var(--mx-ink);
+  box-shadow:
+    0 1px 4px #0002,
+    0 0 0 1px #8881;
+  position: relative;
+}
+.mx-switch :is([aria-pressed='true'], [aria-current='page'])::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--mx-muted);
+  border-radius: inherit;
+  pointer-events: none;
+}
+@media (forced-colors: active) {
+  .mx-switch :is([aria-pressed='true'], [aria-current='page'])::after {
+    border: 2px solid Highlight;
+  }
+}
+.mx-head :is(a, button):hover,
+.mx-foot a:hover,
+.mx-links > :is([aria-current='page'], [aria-current='true']),
+.mx-picker :is([aria-current='page'], [aria-current='true']) {
+  color: var(--mx-accent);
+}
+/* Only the visible trigger generates a box. Switching breakpoints
+   while the directory is open transfers the named anchor with it. */
+.mx-head :is(.mx-wide, .mx-menu) {
+  anchor-name: --mx-invoker;
+}
+.mx-head .mx-picker {
+  position: fixed;
+  inset: auto;
+  --mx-picker-top: min(var(--mx-height), 35vh);
+  inset-block-start: var(--mx-picker-top);
+  /* Keep the panel beside its native invoker, even with multiple lines
+     or a partially scrolled header. */
+  position-anchor: --mx-invoker;
+  inset-inline-start: calc(anchor(end, 0px) + 8px);
+  position-try-fallbacks: --mx-before-trigger, --mx-compact-after, --mx-compact-before;
+  width: min(16rem, 34vw);
+  margin: 0;
+  padding: 6px;
+  max-height: calc(100vh - min(var(--mx-height), 35vh) - 8px);
+  max-height: calc(100dvh - min(var(--mx-height), 35vh) - 8px);
+  overscroll-behavior: contain;
+  overflow: auto;
+  border-radius: 16px;
+  border: 1px solid var(--mx-line);
+  background: var(--mx-card);
+  color: var(--mx-ink);
+  box-shadow: 0 12px 42px #0001;
+}
+.mx-picker a {
+  display: flex;
+  align-items: center;
+  overflow-wrap: anywhere;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 11px;
+}
+.mx-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: min(2.15rem, 15vw);
+  height: min(2.15rem, 15vw);
+  max-width: 2.15rem;
+  max-height: 2.15rem;
+  border-radius: 10px;
+  flex: none;
+  color: var(--mx-hue);
+  background: color-mix(in srgb, var(--mx-hue) 11%, var(--mx-card));
+}
+.mx-glyph.tg {
+  --mx-hue: var(--mx-blue);
+}
+.mx-glyph.alice {
+  --mx-hue: var(--mx-violet);
+}
+.mx-glyph.gm {
+  --mx-hue: var(--mx-amber);
+}
+.mx-glyph.academy {
+  --mx-hue: var(--mx-green);
+}
+.mx-links > a:is([aria-current='page'], [aria-current='true']),
+.mx-picker a:is([aria-current='page'], [aria-current='true']) {
+  text-decoration: underline;
+  text-underline-offset: 0.28em;
+}
+.mx-head .mx-picker a:hover {
+  background: var(--mx-soft);
+}
+.mx-picker .mx-more,
+.mx-head .mx-menu {
+  display: none;
+}
+/* The service row, right under .mx-head: the service's name, its own sections
+   and one action. .mx-head carries what is shared by every MCTL site, this
+   row only what belongs to the service. It scrolls away with the page.
+     <div class="mx-sub"><nav class="mx-sub-bar" aria-label="Alice">
+       <a class="mx-sub-name" href="/">Alice</a>
+       <div class="mx-sub-links"><a href="/setup">Setup</a></div>
+       <a class="mx-button" href="/login">Sign in</a>
+     </nav></div>
+   Every part is optional except the name. */
+.mx-sub {
+  border-bottom: 1px solid var(--mx-line);
+  background: var(--mx-paper);
+  color: var(--mx-muted);
+  font: 500 0.95rem/1.4 var(--mx-type);
+  letter-spacing: normal;
+  text-align: start;
+}
+.mx-sub,
+.mx-sub * {
+  box-sizing: border-box;
+}
+.mx-sub-bar {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  width: var(--mx-width);
+  min-height: 3.75rem;
+  margin-inline: auto;
+}
+.mx-sub-name,
+.mx-sub-links a {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  min-height: 44px;
+  font: inherit;
+  color: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.mx-sub .mx-sub-name {
+  margin-inline-end: auto;
+  font-weight: 630;
+  color: var(--mx-ink);
+}
+.mx-sub-links {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  min-width: 0;
+}
+.mx-sub-links a:is([aria-current='page'], [aria-current='true']) {
+  color: var(--mx-ink);
+  text-decoration: underline 2px;
+  text-underline-offset: 0.5em;
+}
+.mx-sub-name:hover,
+.mx-sub-links a:hover {
+  color: var(--mx-accent);
+}
+.mx-sub a:focus-visible,
+.mx-button:focus-visible {
+  outline: 2px solid var(--mx-accent);
+  outline-offset: 2px;
+}
+/* One button for every site. Filled is the main action, one per group; --quiet
+   is everything else and --small fits a card or a table row. 40px in the row. */
+.mx-button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 0.5rem;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 1.1rem;
+  border: 1px solid var(--mx-mark);
+  border-radius: 6px;
+  background: var(--mx-mark);
+  color: var(--mx-paper);
+  font: 600 0.95rem/1.4 var(--mx-type);
+  letter-spacing: normal;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mx-button:hover {
+  filter: brightness(1.08);
+}
+.mx-button--quiet {
+  border-color: var(--mx-line);
+  background: none;
+  color: var(--mx-ink);
+}
+.mx-button--quiet:hover {
+  border-color: var(--mx-muted);
+  filter: none;
+}
+.mx-sub .mx-button {
+  min-height: 40px;
+}
+.mx-button--small {
+  min-height: 36px;
+  padding-inline: 0.8rem;
+  font-size: 0.85rem;
+}
+/* A link has no disabled state of its own; it takes aria-disabled. */
+.mx-button:is(:disabled, [aria-disabled='true']) {
+  filter: none;
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.mx-button[hidden] {
+  display: none;
+}
+/* MButton from @mctlhq/ui next to .mx-button. */
+.mx-site .m-button {
+  border-radius: 6px;
+  font-family: var(--mx-type);
+  font-weight: 600;
+  letter-spacing: normal;
+}
+.mx-site .m-button--sm {
+  font-size: 0.85rem;
+}
+.mx-button .mx-short {
+  display: none;
+}
+/* The first block of a landing page, the same on every product site:
+     <section class="mx-hero">
+       <p class="mx-hero-eyebrow">On the web</p>
+       <h1 class="mx-hero-title">IT jobs. <em>Matched to you.</em></h1>
+       <p class="mx-hero-lead">See why each role fits.</p>
+       <div class="mx-hero-actions"><a class="mx-button" href="/try">Try it</a></div>
+     </section>
+   The parts own their size and spacing; a site adds its extras after them. */
+.mx-site .mx-hero {
+  margin-block: 0;
+  border: 0;
+  padding-block: clamp(2.5rem, 5.6vw, 5rem) clamp(2rem, 4vw, 3.5rem);
+  text-align: start;
+}
+.mx-site .mx-hero-eyebrow {
+  margin: 0 0 1rem;
+  color: var(--mx-muted);
+  font: 500 0.75rem/1.5 var(--mx-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.mx-site .mx-hero-title {
+  max-width: 18ch;
+  margin: 0;
+  color: var(--mx-ink);
+  font: 300 clamp(2rem, 5vw, 4rem) / 1.1 var(--mx-display);
+  letter-spacing: -0.06em;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+.mx-site .mx-hero-title em {
+  color: var(--mx-mark);
+  font-style: normal;
+}
+.mx-site .mx-hero-lead {
+  max-width: 36rem;
+  margin: 1.25rem 0 0;
+  color: var(--mx-muted);
+  font: 440 clamp(1.0625rem, 1.4vw, 1.25rem) / 1.5 var(--mx-type);
+  letter-spacing: normal;
+  text-wrap: pretty;
+}
+.mx-site .mx-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 2rem 0 0;
+}
+@media (max-width: 540px) {
+  .mx-site .mx-hero-actions > * {
+    width: 100%;
+    white-space: normal;
+  }
+}
+/* A landing page below its first block: sections, their titles and cards. */
+.mx-site .mx-section {
+  margin-block: 0;
+  padding-block: clamp(2rem, 4vw, 3.5rem);
+  border: 0;
+}
+.mx-site .mx-title {
+  margin: 0 0 1.5rem;
+  padding: 0;
+  border: 0;
+  color: var(--mx-ink);
+  font: 400 clamp(1.5rem, 2.4vw, 2rem) / 1.2 var(--mx-display);
+  letter-spacing: -0.045em;
+  text-align: start;
+  text-transform: none;
+}
+.mx-site .mx-title:has(+ p) {
+  margin-bottom: 0.5rem;
+}
+.mx-site .mx-title + p {
+  max-width: 40rem;
+  margin: 0 0 1.5rem;
+  color: var(--mx-muted);
+}
+.mx-site .mx-label {
+  color: var(--mx-muted);
+  font: 500 0.75rem/1.5 var(--mx-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.mx-site .mx-card {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: clamp(1.125rem, 2vw, 1.5rem);
+  border: 1px solid var(--mx-line);
+  border-radius: 8px;
+  background: var(--mx-card);
+}
+/* An address to copy: the URL and one button on one line at every width. */
+.mx-site .mx-endpoint {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 3px 3px 3px clamp(0.7rem, 2vw, 0.9rem);
+  border: 1px solid var(--mx-line);
+  border-radius: 6px;
+  background: var(--mx-card);
+}
+.mx-site .mx-endpoint code {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mx-ink);
+  font: 440 clamp(0.75rem, 1.5vw, 0.875rem) / 1.4 var(--mx-mono);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.mx-site .mx-endpoint > :is(.mx-button, .m-button) {
+  flex: none;
+  width: auto;
+  min-width: 4.25rem;
+  padding-inline: 0.75rem;
+  min-height: 36px;
+  border-radius: 4px;
+}
+/* One or two figures a visitor cares about, as a line of text. */
+.mx-site .mx-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  margin: 1.5rem 0 0;
+  color: var(--mx-muted);
+  font: 440 0.95rem/1.5 var(--mx-type);
+}
+.mx-stats b {
+  color: var(--mx-ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+/* Running text: links, inline code and command blocks. Anything with a class
+   of its own is left to the site. */
+.mx-site main :is(p, li, td, dd, figcaption) :is(a:not([class]), a[class='']) {
+  color: var(--mx-ink);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--mx-mark) 55%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25em;
+}
+.mx-site main :is(p, li, td, dd, figcaption) :is(a:not([class]), a[class='']):hover {
+  color: var(--mx-accent);
+  text-decoration-color: currentColor;
+}
+.mx-site main :is(p, li, dd) > code {
+  padding: 0.1em 0.35em;
+  border: 1px solid var(--mx-line);
+  border-radius: 4px;
+  background: var(--mx-soft);
+  color: var(--mx-ink);
+  font-family: var(--mx-mono);
+  font-size: 0.875em;
+}
+.mx-site main pre {
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--mx-line);
+  border-radius: 8px;
+  background: var(--mx-soft);
+  color: var(--mx-ink);
+  font: 440 0.8125rem/1.6 var(--mx-mono);
+  overflow-x: auto;
+}
+.mx-site main pre code {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+.mx-foot {
+  border-top: 1px solid var(--mx-line);
+  padding: 1.25rem 0 2rem;
+  font-size: 0.9rem;
+  color: var(--mx-muted);
+  flex-wrap: wrap;
+  row-gap: 0.5rem;
+}
+.mx-foot > *,
+.mx-foot a {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+/* 48px targets. A short word gets its extra width from ::after, not from the
+   box: a wider box would leave uneven gaps between the words. */
+.mx-foot nav a {
+  position: relative;
+  min-height: 48px;
+}
+.mx-foot nav a::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline: min(0px, (100% - 48px) / 2);
+}
+/* The links are one group from the left edge at every width, never spread. */
+.mx-foot nav {
+  margin-inline: 0;
+  flex-wrap: wrap;
+  column-gap: 1.75rem;
+  row-gap: 0;
+}
+.mx-foot small {
+  font-size: inherit;
+}
+/* A service has one footer: its own links, then the small print on a line of
+   its own (a disclaimer, an optional <details>). */
+.mx-legal {
+  flex: 1 0 100%;
+  font: 440 0.8125rem/1.5 var(--mx-type);
+}
+.mx-legal p {
+  margin: 0;
+  text-wrap: pretty;
+}
+.mx-legal summary {
+  display: list-item;
+  width: fit-content;
+  padding-block: 0.7rem;
+  cursor: pointer;
+}
+.mx-legal summary:focus-visible {
+  outline: 2px solid var(--mx-accent);
+  outline-offset: 2px;
+}
+/* The small print above the footer: a disclaimer, then an optional row of
+   links, on the footer's width. Superseded by .mx-legal inside the footer;
+   kept for pages that already use it. */
+.mx-note {
+  width: var(--mx-width);
+  margin-inline: auto;
+  padding: 1.5rem 0 0.75rem;
+  font: 440 0.8125rem/1.5 var(--mx-type);
+  letter-spacing: normal;
+  color: var(--mx-muted);
+  background: var(--mx-paper);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.mx-note p {
+  max-width: 70ch;
+  margin: 0;
+}
+.mx-note nav {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1.25rem;
+}
+.mx-note a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.mx-note nav a {
+  display: inline-flex;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+}
+.mx-note a:hover {
+  color: var(--mx-accent);
+}
+.mx-note a:focus-visible {
+  outline: 2px solid var(--mx-accent);
+  outline-offset: 2px;
+}
+@media (max-width: 1080px) {
+  .mx-site {
+    --mx-width: 92%;
+  }
+}
+@media (960px < width <= 1140px) {
+  .mx-bar {
+    --mx-bar-gap: 1.5rem;
+  }
+  .mx-links {
+    gap: 1.03rem;
+  }
+}
+/* Even a centered trigger (up to 22vw) has room on one side for
+   the directory. Flip before shrinking the panel. */
+@position-try --mx-before-trigger {
+  inset-block-start: var(--mx-picker-top);
+  inset-inline-start: auto;
+  inset-inline-end: calc(anchor(start) + 8px);
+}
+/* A mobile bar nested in a narrow host can put Menu near the middle
+   of the viewport. Prefer the full directory on either side first. */
+@position-try --mx-compact-after {
+  inset-block-start: var(--mx-picker-top);
+  width: min(34vw, 16rem);
+  inset-inline-start: calc(anchor(end) + 8px);
+  inset-inline-end: auto;
+}
+@position-try --mx-compact-before {
+  inset-block-start: var(--mx-picker-top);
+  width: min(34vw, 16rem);
+  inset-inline-start: auto;
+  inset-inline-end: calc(anchor(start) + 8px);
+}
+@media (width > 960px) {
+  .mx-head .mx-logo {
+    font-size: min(1.5rem, 3.5vw, 44px);
+  }
+  .mx-head .mx-bar {
+    column-gap: min(4vw, 52px, var(--mx-bar-gap));
+  }
+  .mx-links .mx-wide {
+    max-width: min(100%, 22vw, 260px);
+  }
+}
+@media (max-width: 960px) {
+  .mx-site {
+    --mx-height: 4.25rem;
+  }
+  .mx-bar {
+    gap: 0.5rem;
+  }
+  .mx-links {
+    display: contents;
+  }
+  .mx-links > a,
+  .mx-head .mx-wide {
+    display: none;
+  }
+  .mx-picker .mx-more {
+    display: block;
+    border-top: 1px solid var(--mx-line);
+  }
+  .mx-head .mx-menu {
+    display: inline-flex;
+    flex: none;
+    margin-inline-end: -6px;
+    justify-content: center;
+    width: 44px;
+  }
+  /* Under the Menu button, on the page's right edge (the button hangs 6px
+     past it). With no room below, the fallbacks put it beside the button. */
+  .mx-head .mx-picker {
+    width: min(16rem, calc(90vw - 64px));
+    inset-block-start: calc(anchor(bottom, var(--mx-height)) + 8px);
+    inset-inline: auto calc(anchor(end, 0px) + 6px);
+  }
+  .mx-tools {
+    gap: 0.5rem;
+  }
+}
+@media (max-width: 760px) {
+  .mx-site {
+    --mx-width: 90%;
+  }
+  /* One line, in source order, so Tab follows what is seen. The sections
+     scroll sideways between the name and the action. */
+  .mx-sub {
+    font-size: 0.875rem;
+  }
+  .mx-sub-bar,
+  .mx-sub-links {
+    gap: 1rem;
+  }
+  .mx-sub .mx-sub-name {
+    margin-inline-end: 0;
+  }
+  .mx-sub-links {
+    flex: 1 1 auto;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-inline: 4px 1.5rem;
+    mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent);
+  }
+  .mx-sub-links a:focus-visible {
+    outline-offset: -2px;
+  }
+  /* The strip opens on the current section when that one is past its edge. */
+  .mx-sub-links a:is([aria-current='page'], [aria-current='true']) {
+    scroll-initial-target: nearest;
+  }
+  .mx-sub-name + .mx-button {
+    margin-inline-start: auto;
+  }
+  .mx-button:not(.mx-button--small) {
+    padding-inline: 0.9rem;
+    font-size: 0.875rem;
+  }
+  .mx-button .mx-long {
+    display: none;
+  }
+  .mx-button .mx-short {
+    display: inline;
+  }
+  .mx-bar {
+    gap: 0.6rem;
+  }
+  .mx-foot {
+    padding: 1rem 0 1.75rem;
+    row-gap: 0;
+  }
+  /* A row of its own, so a copyright line never pushes the links off the edge. */
+  .mx-foot nav {
+    width: 100%;
+  }
+  .mx-head .mx-logo {
+    font-size: min(1.3rem, 18vw);
+  }
+}
+@media (max-width: 560px) {
+  .mx-site {
+    --mx-height: 4.15rem;
+  }
+  .mx-switch :is(a, button) {
+    width: 2.3rem;
+    font-size: 0.8rem;
+  }
+}
+@media (max-width: 390px) {
+  .mx-head .mx-logo {
+    font-size: min(1.16rem, 18vw);
+  }
+  .mx-tools,
+  .mx-bar {
+    gap: 0.3rem;
+  }
+  .mx-switch :is(a, button) {
+    width: 2.1rem;
+  }
+}
+/* Low screens get a lower bar, the same one mctl.ai uses. svh, so the sticky bar
+   holds still while the browser's own bars slide away. */
+@supports (height: 1svh) {
+  @media (max-width: 960px) {
+    .mx-site {
+      --mx-height: clamp(52px, 8.7svh, 4.25rem);
+    }
+  }
+  @media (max-width: 560px) {
+    .mx-site {
+      --mx-height: clamp(52px, 8.7svh, 4.15rem);
+    }
+  }
+}
+@media (min-width: 601px) and (min-aspect-ratio: 10/9) and (max-height: 660px) {
+  .mx-site {
+    --mx-height: 54px;
+  }
+}
+
+/* Older hosts can still have the two fragment links in their markup.
+   Keep them out of the tab order. Without anchored popovers, show the directory
+   in normal document flow so no keyboard target is behind a layer. */
+.mx-head .mx-fallback {
+  display: none;
+}
+@supports not (
+  selector(:popover-open) and (position-try-fallbacks: --mx-before-trigger) and (left: anchor(end))
+    and (position-anchor: --mx-invoker) and (anchor-scope: --mx-invoker)
+) {
+  .mx-head {
+    position: relative;
+    top: auto;
+  }
+  :root:has(.mx-head) {
+    scroll-padding-top: 0;
+  }
+  .mx-bar,
+  .mx-head .mx-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 1rem;
+  }
+  .mx-head .mx-links {
+    flex: 1 1 35rem;
+  }
+  .mx-head [popovertarget],
+  .mx-head .mx-picker .mx-more {
+    display: none;
+  }
+  .mx-head .mx-picker {
+    display: contents;
+    position: static;
+  }
+  .mx-head .mx-links a:not(.mx-fallback) {
+    display: inline-flex;
+    padding: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+}
+/* Keep page targets reachable at high zoom and in landscape windows. */
+@media (max-height: 24em) {
+  .mx-head {
+    position: relative;
+    top: auto;
+  }
+  :root:has(.mx-head) {
+    scroll-padding-top: 0;
+  }
+  .mx-head .mx-picker {
+    --mx-picker-top: 4px;
+    inset-block-start: var(--mx-picker-top);
+    /* Too short for a panel under the button: beside it at every width. */
+    inset-inline: calc(anchor(end, 0px) + 8px) auto;
+    max-height: calc(100vh - 8px);
+    max-height: calc(100dvh - 8px);
+  }
+}

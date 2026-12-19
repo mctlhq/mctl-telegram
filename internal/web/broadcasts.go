@@ -584,11 +584,11 @@ var broadcastTemplate = newManageTemplate("broadcasts", strings.Replace(manageHe
         <input type="hidden" name="campaign_id" value="{{.ID}}">
         <input type="hidden" name="content_hash" value="{{.ContentHash}}">
         <input type="hidden" name="selector_hash" value="{{.SelectorHash}}">
-        <button type="submit" class="btn">Approve and send</button>
+        <button type="submit" class="mx-button">Approve and send</button>
       </form>
       <form method="POST" action="/telegram/connect/broadcasts/cancel" style="display:inline">
         <input type="hidden" name="campaign_id" value="{{.ID}}">
-        <button type="submit" class="btn-secondary">Cancel</button>
+        <button type="submit" class="mx-button mx-button--quiet">Cancel</button>
       </form>
     </div>
     {{else}}
@@ -618,7 +618,7 @@ var broadcastTemplate = newManageTemplate("broadcasts", strings.Replace(manageHe
       <label>Active within days (optional)
         <span class="hint">Only people seen in the last N days. Empty or 0 means no limit.</span>
         <input type="number" name="active_within_days" min="0"></label>
-      <button type="submit" class="btn">Prepare from digest</button>
+      <button type="submit" class="mx-button">Prepare from digest</button>
     </form>
     <h2>Recent</h2>
     {{range .Recent}}
@@ -627,8 +627,8 @@ var broadcastTemplate = newManageTemplate("broadcasts", strings.Replace(manageHe
       {{if .SourceRef}}<div class="meta">Source digest <code>{{.SourceRef}}</code></div>{{end}}
       {{if .ReportErr}}<div class="meta">Delivery report unavailable right now.</div>{{end}}
       {{with .Report}}<div class="meta">queued {{.Queued}} · delivered {{.Delivered}} · pending {{.Pending}} · transient failures {{.TransientFailure}} · outcome unknown {{.OutcomeUnknown}} · skipped {{range $k, $v := .Skipped}}{{$k}}={{$v}} {{end}} · permanent {{range $k, $v := .PermanentFailure}}{{$k}}={{$v}} {{end}}</div>{{end}}
-      {{if eq .State "approved"}}<form method="POST" action="/telegram/connect/broadcasts/cancel"><input type="hidden" name="campaign_id" value="{{.ID}}"><button type="submit" class="btn-secondary">Cancel</button></form>{{end}}
-      {{if eq .State "sending"}}<form method="POST" action="/telegram/connect/broadcasts/cancel"><input type="hidden" name="campaign_id" value="{{.ID}}"><button type="submit" class="btn-secondary">Stop sending</button></form>{{end}}
+      {{if eq .State "approved"}}<form method="POST" action="/telegram/connect/broadcasts/cancel"><input type="hidden" name="campaign_id" value="{{.ID}}"><button type="submit" class="mx-button mx-button--quiet">Cancel</button></form>{{end}}
+      {{if eq .State "sending"}}<form method="POST" action="/telegram/connect/broadcasts/cancel"><input type="hidden" name="campaign_id" value="{{.ID}}"><button type="submit" class="mx-button mx-button--quiet">Stop sending</button></form>{{end}}
     </div>
     {{else}}
     <p class="meta">No recent campaigns.</p>

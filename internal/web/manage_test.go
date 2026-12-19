@@ -15,6 +15,7 @@ import (
 	"github.com/mctlhq/mctl-telegram/internal/auth"
 	"github.com/mctlhq/mctl-telegram/internal/crypto"
 	"github.com/mctlhq/mctl-telegram/internal/db"
+	"github.com/mctlhq/mctl-telegram/internal/ui"
 	_ "modernc.org/sqlite"
 )
 
@@ -78,9 +79,9 @@ func TestManagePageUnauthenticatedHTML(t *testing.T) {
 	if !strings.Contains(body, "<h1>Manage your Telegram connection</h1>") {
 		t.Errorf("missing sign-in heading; body=%s", body)
 	}
-	// The page keeps the site navigation (CSS-only menu, no script) and,
+	// The page keeps the site navigation (no script) and,
 	// with no install service, does not mention assistants.
-	for _, want := range []string{`<nav class="site-nav"`, `href="/docs"`, `href="/platforms"`, `href="/demo"`, `class="nav-manage active"`} {
+	for _, want := range []string{`class="mx-head"`, `class="mx-sub"`, `href="/docs"`, `href="/platforms"`, `href="/demo"`, `<a href="/telegram/connect/manage" aria-current="page">`, `class="mx-foot"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("header nav lacks %q", want)
 		}
@@ -476,12 +477,12 @@ func TestManageNavAssistantsLinkFollowsMount(t *testing.T) {
 		renderManageNeedAuth(rec, http.StatusUnauthorized, manageNeedAuthData{ConnectURL: "https://tg.test/telegram/connect"})
 		return rec.Body.String()
 	}
-	t.Cleanup(func() { SetAssistantsMounted(false) })
-	SetAssistantsMounted(true)
+	t.Cleanup(func() { ui.SetAssistantsMounted(false) })
+	ui.SetAssistantsMounted(true)
 	if !strings.Contains(render(), `<a href="/assistants">Assistants</a>`) {
 		t.Error("mounted /assistants not linked")
 	}
-	SetAssistantsMounted(false)
+	ui.SetAssistantsMounted(false)
 	if strings.Contains(render(), `href="/assistants"`) {
 		t.Error("unmounted /assistants linked")
 	}

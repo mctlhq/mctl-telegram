@@ -10,7 +10,7 @@ import (
 	"github.com/mctlhq/mctl-telegram/internal/db"
 )
 
-var deniedReturnHref = regexp.MustCompile(`<a class="btnlink" href="([^"]+)">Return to ([^<]+)</a>`)
+var deniedReturnHref = regexp.MustCompile(`<a class="mx-button" href="([^"]+)">Return to ([^<]+)</a>`)
 
 // assertDeniedReturn checks that a refusal page offers the button back to the
 // client and that it carries the RFC 6749 section 4.1.2.1 error response:

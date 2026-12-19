@@ -142,33 +142,27 @@ type connectSuccessPage struct {
 const enableExtraCSS = `
   .field { display: block; margin: 20px 0 8px; }
   .field span { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; color: var(--text); }
-  .field input, .field select { width: 100%; box-sizing: border-box; font-size: 15px; padding: 9px 10px;
-                 border: 1px solid var(--border-strong); border-radius: var(--mctl-radius-md);
-                 background: var(--surface-elevated); color: var(--text); font-family: var(--font-mono); }
+  .field input, .field select { width: 100%; box-sizing: border-box; font-size: 16px; padding: 9px 10px;
+                 border: 1px solid var(--border-strong); border-radius: 6px;
+                 background: var(--surface-card); color: var(--text); }
+  .field input { font-family: var(--font-mono); }
+  .field select { min-height: 44px; font-family: var(--font-body); }
   .check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--text-dim); margin: 14px 0; }
   .check input { margin-top: 2px; }
-  button { margin-top: 16px; width: 100%; font-family: var(--font-display), system-ui, sans-serif;
-           font-size: 15px; font-weight: 600; padding: 11px 16px; border: 0; cursor: pointer;
-           border-radius: var(--mctl-radius-md); background: var(--accent); color: var(--accent-fg); }
-  button:hover { filter: brightness(.92); }
+  .card .mx-button { width: 100%; }
   .pwwrap { position: relative; }
   .pwwrap input { padding-right: 46px; }
   .pwtoggle { position: absolute; top: 1px; right: 1px; bottom: 1px; width: 42px;
               margin: 0; padding: 0; border: none; border-radius: 0 var(--mctl-radius-md) var(--mctl-radius-md) 0;
               background: none; color: var(--text-dim); cursor: pointer;
               display: flex; align-items: center; justify-content: center; }
+  .pwtoggle svg[hidden] { display: none; }
   .pwtoggle:hover { background: none; color: var(--text); }
-  .notice { background: color-mix(in srgb, var(--accent) 12%, transparent);
-            border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
-            border-radius: var(--mctl-radius-md); padding: 10px 12px; font-size: 13px; color: var(--text-dim); margin: 12px 0; }
+  .notice { background: var(--mx-soft); border: 1px solid var(--border);
+            border-radius: 6px; padding: 10px 12px; font-size: 14px; color: var(--text); margin: 12px 0; }
   .radio-group { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
   .radio-group label { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; cursor: pointer; color: var(--text-dim); margin-top: 0; }
   .radio-group input { margin-top: 3px; }
-  .btnlink { display: inline-block; margin-top: 16px; text-decoration: none; text-align: center;
-             font-family: var(--font-display), system-ui, sans-serif; font-size: 15px; font-weight: 600;
-             padding: 11px 16px; border-radius: var(--mctl-radius-md); background: var(--accent); color: var(--accent-fg); }
-  .btnlink:hover { filter: brightness(.92); }
-  button.secondary { background: none; color: var(--text); border: 1px solid var(--border-strong); }
   /* The phone step's first submit button in tree order is the one Enter in the
      phone field presses. With QR offered the visible first button is QR, so a
      visually hidden "Send code" goes ahead of it to keep Enter on the phone
@@ -194,7 +188,7 @@ const enableExtraCSS = `
 // the strict CSP can forbid every external stylesheet. The tab icon is the
 // one CDN fetch, allow-listed on img-src.
 var enableHead = `<!doctype html>
-<html lang="en">
+<html lang="en" class="mx-site">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -206,7 +200,7 @@ var enableHead = `<!doctype html>
 ` + ui.TopbarLite + `
   <div class="mctl-site-container">
   <main class="auth-main">
-    <div class="card">
+    <div class="card mx-card">
 `
 
 var enableFoot = `    </div>
@@ -263,7 +257,7 @@ var enablePhoneTemplate = template.Must(template.New("enablePhone").Parse(enable
          that sends spam-like traffic, whichever app sends it, so keep what your assistant sends
          personal and low-volume. <a href="/security#account-risk">More on this risk</a>.</p>
       {{if .QROffered}}<button type="submit" class="default-submit" tabindex="-1" aria-hidden="true">Send code</button>
-      <button type="submit" formaction="/oauth/telegram/enable_access/qr" formnovalidate>Sign in with a QR code</button>
+      <button type="submit" class="mx-button" formaction="/oauth/telegram/enable_access/qr" formnovalidate>Sign in with a QR code</button>
       <p class="hint">Recommended: scan it with Telegram on your phone. No phone number or login code needed.</p>
       <div class="or"><span>or use your phone number</span></div>{{end}}
       <label class="field">
@@ -271,7 +265,7 @@ var enablePhoneTemplate = template.Must(template.New("enablePhone").Parse(enable
         <input name="phone" type="tel" inputmode="tel" placeholder="+14155551234"
                value="{{.Phone}}" required{{if not .QROffered}} autofocus{{end}}>
       </label>
-      <button type="submit"{{if .QROffered}} class="secondary"{{end}}>Send code</button>
+      <button type="submit" class="mx-button{{if .QROffered}} mx-button--quiet{{end}}">Send code</button>
     </form>
     <p class="meta">The login code is delivered inside your Telegram app. The server stores an
        encrypted session blob — never your password.</p>
@@ -303,14 +297,14 @@ var enableCodeTemplate = template.Must(template.New("enableCode").Parse(enableHe
         <input name="code" type="text" inputmode="numeric" autocomplete="one-time-code"
                placeholder="12345" required autofocus>
       </label>
-      <button type="submit">Verify code</button>
+      <button type="submit" class="mx-button">Verify code</button>
     </form>
     <p class="meta">Mistyped it? You can try again on this screen. Spaces and other
        characters around the digits are ignored.</p>
     {{if .QROffered}}<form method="POST" action="/oauth/telegram/enable_access/qr">
       <input type="hidden" name="es" value="{{.EnableToken}}">
       <div class="or"><span>didn&#8217;t get the code?</span></div>
-      <button type="submit" class="secondary">Sign in with a QR code</button>
+      <button type="submit" class="mx-button mx-button--quiet">Sign in with a QR code</button>
       <p class="hint">Scan it with Telegram on your phone. No login code needed.</p>
     </form>{{end}}
 ` + enableFoot))
@@ -344,7 +338,7 @@ var enablePasswordTemplate = template.Must(template.New("enablePassword").Parse(
           </button>
         </div>
       </label>
-      <button type="submit">Finish</button>
+      <button type="submit" class="mx-button">Finish</button>
     </form>
     <script nonce="{{.Nonce}}">
 (function () {
@@ -355,8 +349,8 @@ var enablePasswordTemplate = template.Must(template.New("enablePassword").Parse(
   toggle.addEventListener('click', function () {
     var reveal = input.type === 'password';
     input.type = reveal ? 'text' : 'password';
-    show.hidden = reveal;
-    hide.hidden = !reveal;
+    show.toggleAttribute('hidden', reveal);
+    hide.toggleAttribute('hidden', !reveal);
     toggle.setAttribute('aria-label', reveal ? 'Hide password' : 'Show password');
   });
 })();
@@ -365,7 +359,7 @@ var enablePasswordTemplate = template.Must(template.New("enablePassword").Parse(
 
 var enableErrorTemplate = template.Must(template.New("enableError").Parse(enableHead + `    <h1>Sign-in interrupted</h1>
     <div class="error">{{.Message}}</div>
-    {{if .ReturnURL}}<a class="btnlink" href="{{.ReturnURL}}">Return to {{.AppName}}</a>
+    {{if .ReturnURL}}<a class="mx-button" href="{{.ReturnURL}}">Return to {{.AppName}}</a>
     <p class="meta">This tells {{.AppName}} the connection was not completed.</p>
     {{else}}<p class="meta">Return to your MCP client and start the connection again.</p>
     {{end}}` + enableFoot))
@@ -374,7 +368,7 @@ var connectSuccessTemplate = template.Must(template.New("connectSuccess").Parse(
     <p>Your Telegram account is now linked. Returning you to {{.AppName}}&#8230;</p>
     <p>If {{.AppName}} does not reopen automatically (it may be behind this window), use the
        button below.</p>
-    <a class="btnlink" href="{{.RedirectURL}}">Return to {{.AppName}}</a>
+    <a class="mx-button" href="{{.RedirectURL}}">Return to {{.AppName}}</a>
     <p class="meta">Back in {{.AppName}}, try a first request such as &#8220;list my recent
        Telegram chats&#8221;, or pick one from the <a href="/examples">examples</a>.
        If the Telegram tools do not show up, see the <a href="/docs#setup">setup help</a>.</p>
@@ -411,7 +405,7 @@ var enableNoSessionTemplate = template.Must(template.New("enableNoSession").Pars
       </ol>
     </div>
     {{end}}<p class="meta">Your account page: <a href="{{.ManageURL}}">{{.ManageURL}}</a></p>
-    <a class="btnlink" href="{{.RedirectURL}}">Continue to {{.AppName}}</a>
+    <a class="mx-button" href="{{.RedirectURL}}">Continue to {{.AppName}}</a>
     <p class="meta">Continuing completes the sign-in in {{.AppName}} with the self-service tools only (identity, send status, audit log, assistants).</p>
 ` + enableFoot))
 
@@ -448,7 +442,7 @@ var enableQRTemplate = template.Must(template.New("enableQR").Parse(enableRefres
     <p class="meta">The code refreshes automatically. It stops after {{.Stops}}.</p>
     <form method="POST" action="/oauth/telegram/enable_access/qr/cancel" autocomplete="off">
       <input type="hidden" name="es" value="{{.EnableToken}}">
-      <button type="submit" class="secondary">Use your phone number instead</button>
+      <button type="submit" class="mx-button mx-button--quiet">Use your phone number instead</button>
     </form>{{end}}
 ` + enableFoot))
 
@@ -586,10 +580,10 @@ func renderEnable(w http.ResponseWriter, status int, t *template.Template, data 
 	// server-validated, pre-registered redirect_uri — so 'self' https: does not
 	// widen the real trust boundary. (Tightening to the exact client origin per
 	// flow is a possible follow-up.)
-	csp := "default-src 'none'; style-src 'unsafe-inline'; img-src https://ui.mctl.ai; form-action 'self' https:; base-uri 'none'"
+	csp := "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src https://ui.mctl.ai; form-action 'self' https:; base-uri 'none'"
 	if nonce != "" {
 		csp = "default-src 'none'; script-src 'nonce-" + nonce +
-			"'; style-src 'unsafe-inline'; img-src https://ui.mctl.ai; form-action 'self' https:; base-uri 'none'"
+			"'; style-src 'unsafe-inline'; font-src 'self'; img-src https://ui.mctl.ai; form-action 'self' https:; base-uri 'none'"
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", csp)

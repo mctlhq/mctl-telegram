@@ -156,7 +156,7 @@ func stateFromAuthorizeFor(t *testing.T, mux *mockRouter, challenge, clientID, r
 	return st
 }
 
-var interstitialHrefRe = regexp.MustCompile(`class="btnlink" href="([^"]*)"`)
+var interstitialHrefRe = regexp.MustCompile(`class="mx-button" href="([^"]*)"`)
 
 // authCodeRedirect returns the client redirect target (carrying ?code=&state=)
 // from a successful authorization step, accepting either the bare 302 (used for
