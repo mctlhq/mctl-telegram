@@ -35,7 +35,6 @@
 
   <section class="hero" style="margin-top: 0;">
     <div class="eyebrow">
-      <span class="status-dot" aria-hidden="true"></span>
       <span>Examples</span>
     </div>
     <h1>What to <span class="accent">ask</span></h1>
@@ -55,13 +54,13 @@
         {{if .Send}}<span class="chip chip--send">Needs sending on</span>{{else}}<span class="chip">Read-only</span>{{end}}
         {{range .Tools}}<code>{{.}}</code>{{end}}
       </div>
-      <button class="btn-secondary copy-prompt" type="button" data-prompt="{{.Text}}" hidden>Copy</button>
+      <button class="mx-button mx-button--quiet copy-prompt" type="button" data-prompt="{{.Text}}" hidden>Copy</button>
     </li>
     {{end}}
   </ul>
   {{end}}
 
-  <p class="cta"><a class="btn" href="/#claude">Connect your account &#8594;</a> <a class="btn-secondary" href="/docs">Read the docs &#8594;</a></p>
+  <p class="cta"><a class="mx-button" href="/#claude">Connect your account &#8594;</a> <a class="mx-button mx-button--quiet" href="/docs">Read the docs &#8594;</a></p>
 
 </div>
 </main>

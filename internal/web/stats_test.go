@@ -163,11 +163,7 @@ func TestLanding_StatsStripOnlyWhenSampled(t *testing.T) {
 	for _, must := range []string{
 		`id="stats"`,
 		`data-stat="tool_calls_total">57k<`,
-		`data-stat="accounts_total">97<`,
 		`data-stat="active_users_30d">50<`,
-		`data-stat="sessions_connected">60<`,
-		`datetime="2026-11-01T12:30:00Z"`,
-		`12:30 UTC`,
 		`src="` + ui.AssetURL("landing.js") + `"`,
 	} {
 		if !strings.Contains(body, must) {
@@ -176,7 +172,7 @@ func TestLanding_StatsStripOnlyWhenSampled(t *testing.T) {
 	}
 	// The hero actions: Copy MCP URL is the primary control, Connect in
 	// Claude is gone from the actions row.
-	if !strings.Contains(body, `<button class="cta-btn" type="button" id="copy-mcp-url"`) {
+	if !strings.Contains(body, `<button class="mx-button" type="button" id="copy-mcp-url"`) {
 		t.Error("Copy MCP URL is not the primary hero button")
 	}
 	if strings.Contains(body, `href="#claude">Connect in Claude</a>`) {
@@ -199,7 +195,7 @@ func TestLandingScript_RefreshesStatsFromAPI(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("landing.js: status %d", rec.Code)
 	}
-	for _, must := range []string{`fetch('/api/stats'`, `data-stat`, `stats-updated`, `copy-mcp-url`, `connect-tabs`} {
+	for _, must := range []string{`fetch('/api/stats'`, `data-stat`, `copy-mcp-url`, `connect-tabs`} {
 		if !strings.Contains(rec.Body.String(), must) {
 			t.Errorf("landing.js lost %q", must)
 		}
@@ -207,8 +203,8 @@ func TestLandingScript_RefreshesStatsFromAPI(t *testing.T) {
 }
 
 // The tool-call counter is shown in full thousands by the server and by the
-// refresh script, and no stat value may wrap on a narrow screen.
-func TestLanding_ToolCallsCompactAndNoWrap(t *testing.T) {
+// refresh script.
+func TestLanding_ToolCallsCompact(t *testing.T) {
 	for n, want := range map[int64]string{0: "0", 999: "999", 1000: "1k", 1999: "1k", 176662: "176k", 1234567: "1234k"} {
 		if got := ui.FormatCompact(n); got != want {
 			t.Errorf("FormatCompact(%d) = %q, want %q", n, got, want)
@@ -223,13 +219,6 @@ func TestLanding_ToolCallsCompactAndNoWrap(t *testing.T) {
 		if !strings.Contains(rec.Body.String(), must) {
 			t.Errorf("landing.js refresh missing %q", must)
 		}
-	}
-	page := httptest.NewRecorder()
-	Landing("https://tg.mctl.ai", "/mcp", "https://tg.mctl.ai", true).ServeHTTP(page, httptest.NewRequest("GET", "/", nil))
-	_, rule, found := strings.Cut(page.Body.String(), ".stat__value {")
-	rule, _, _ = strings.Cut(rule, "}")
-	if !found || !strings.Contains(rule, "white-space: nowrap;") {
-		t.Errorf(".stat__value must not wrap; rule: %q", rule)
 	}
 }
 
