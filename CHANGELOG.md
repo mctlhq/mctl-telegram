@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.170.0](https://github.com/mctlhq/mctl-telegram/compare/0.169.0...0.170.0) (2026-12-19)
+
+
+### Features
+
+* **ui:** use the shared first block and page parts ([7e39adc](https://github.com/mctlhq/mctl-telegram/commit/7e39adc8cb00520fb602c345238d3b65c8a8cc51))
+* **ui:** use the shared first block and page parts ([5b846ed](https://github.com/mctlhq/mctl-telegram/commit/5b846ed4f54b2ebe2a15e6c92426739800ef9334))
+
 ## [0.169.0](https://github.com/mctlhq/mctl-telegram/compare/0.168.1...0.169.0) (2026-12-19)
 
 
