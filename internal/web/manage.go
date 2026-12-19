@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/mctlhq/mctl-telegram/internal/assistantinstall"
@@ -477,20 +476,13 @@ const (
 )
 
 const manageExtraCSS = `
-  body { min-height: 100dvh; display: flex; flex-direction: column; }
-  body > .mctl-site-container { flex: 1 0 auto; width: 100%; }
-  .field-row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+  .auth-main { max-width: 46rem; }
+  .field-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
   .field-row:last-of-type { border-bottom: none; }
   .field-label { color: var(--text-dim); }
-  .field-value { font-weight: 500; color: var(--text); }
-  .btn-danger {
-    display: inline-block; margin-top: 16px; font-family: var(--font-display), system-ui, sans-serif;
-    font-size: 14px; font-weight: 600; padding: 9px 16px; border: 0; cursor: pointer;
-    border-radius: var(--mctl-radius-md); background: var(--danger); color: var(--accent-fg); /* dark ink on dark, cream on light: AA either way */
-  }
-  .btn-danger:hover { filter: brightness(.92); }
-  .card .btn-secondary { margin-top: 16px; margin-left: 8px; }
-  .notif-heading { font-size: 16px; margin-top: 24px; margin-bottom: 4px; }
+  .field-value { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-weight: 500; color: var(--text); }
+  .card form .mx-button { margin-right: 8px; }
+  .card .field-row .mx-button { margin: 0; }
   .notif-row { padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
   .notif-row:last-of-type { border-bottom: none; }
   .notif-label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
@@ -503,53 +495,14 @@ const manageExtraCSS = `
   .assistant-install summary { cursor: pointer; font-weight: 500; }
 `
 
-// manageNav is the site navigation of the shared ui_topbar: these pages run under a CSP with no script, and the CSS-only
-// menu (a checkbox and its label) needs none. The Assistants link follows
-// the same rule as the shared chrome: it is shown only where /assistants is
-// mounted, which is exactly when an install service is wired in.
-const manageNav = `
-    <input type="checkbox" id="site-nav-toggle" class="nav-toggle" aria-label="Open menu" aria-controls="site-nav">
-    <label for="site-nav-toggle" class="nav-burger" title="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></label>
-    <nav class="site-nav" id="site-nav" aria-label="Main">
-      <a href="/docs">Docs</a>
-      <a href="/platforms">Platforms</a>
-      {{if manageAssistantsMounted}}<a href="/assistants">Assistants</a>{{end}}
-      <a href="/examples">Examples</a>
-      <a href="/demo">Demo</a>
-      <a href="/telegram/connect/manage" class="nav-manage active" aria-current="page">Manage</a>
-    </nav>`
-
-// manageTopbarClose is where the lite topbar's inner box ends; the nav goes
-// just before it so it sits beside the wordmark as on every other page.
-const manageTopbarClose = "\n    </div>\n  </header>"
-
-// manageTopbar is ui.TopbarLite with manageNav added. It panics at init if
-// the lite topbar no longer ends the way manageTopbarClose expects, so a
-// change there cannot silently drop the navigation.
-var manageTopbar = func() string {
-	if strings.Count(ui.TopbarLite, manageTopbarClose) != 1 || !strings.HasSuffix(ui.TopbarLite, manageTopbarClose) {
-		panic("web: ui.TopbarLite changed shape; update manageTopbar")
-	}
-	return strings.TrimSuffix(ui.TopbarLite, manageTopbarClose) + manageNav + manageTopbarClose
-}()
-
-// manageAssistantsMounted backs the nav's Assistants link, mirroring ui's
-// assistantsMounted: set once at startup, read at render time.
-var manageAssistantsMounted atomic.Bool
-
-// SetAssistantsMounted tells the manage pages' header whether /assistants
-// is served. main sets it beside ui.SetAssistantsMounted.
-func SetAssistantsMounted(on bool) { manageAssistantsMounted.Store(on) }
-
-// newManageTemplate parses one manage page with the nav's template func.
+// newManageTemplate parses one manage page. It builds on the ui templates, so
+// the header is the same ui_topbar every content page has.
 func newManageTemplate(name, body string) *template.Template {
-	return template.Must(template.New(name).Funcs(template.FuncMap{
-		"manageAssistantsMounted": manageAssistantsMounted.Load,
-	}).Parse(body))
+	return ui.New(name, body)
 }
 
 var manageHead = `<!doctype html>
-<html lang="en">
+<html lang="en" class="mx-site">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -558,10 +511,10 @@ var manageHead = `<!doctype html>
   <style>` + ui.TokensCSS + ui.ComponentsCSS + ui.AuthCSS + manageExtraCSS + `</style>
 </head>
 <body>
-` + manageTopbar + `
+{{template "ui_topbar_manage"}}
   <div class="mctl-site-container">
   <main class="auth-main">
-    <div class="card">
+    <div class="card mx-card">
 `
 
 var manageFoot = `    </div>
@@ -579,11 +532,11 @@ var manageTemplate = newManageTemplate("manage", manageHead+`    <h1>Manage your
     <div class="field-row"><span class="field-label">Connected at</span><span class="field-value">{{.ConnectedAt}}</span></div>
     <div class="field-row"><span class="field-label">Send messages</span><span class="field-value">{{if .SendEnabled}}Enabled{{else}}Disabled{{end}}</span></div>
     {{if .CanManage}}<form method="POST" action="/telegram/connect/manage/toggle-send" style="display:inline">
-      <button type="submit" class="btn-secondary">{{if .SendEnabled}}Disable send{{else}}Enable send{{end}}</button>
+      <button type="submit" class="mx-button mx-button--quiet">{{if .SendEnabled}}Disable send{{else}}Enable send{{end}}</button>
     </form>{{else}}<p class="meta" id="send-unavailable">`+msgManageCannotChangeSend+`</p>{{end}}
     {{if .IsCanary}}<p class="meta" id="canary-account"><strong>This is the monitoring canary account.</strong> Disconnecting it makes the canary fail until the account is re-linked.</p>{{end}}
     {{if .CanDisconnect}}<form method="POST" action="/telegram/connect/manage/disconnect" style="display:inline">
-      <button type="submit" class="btn-danger">Disconnect</button>
+      <button type="submit" class="mx-button btn-danger">Disconnect</button>
     </form>{{else}}<p class="meta" id="disconnect-unavailable">`+msgManageCannotDisconnect+`</p>{{end}}
     {{else}}
     <p>No active Telegram session found.</p>
@@ -592,7 +545,7 @@ var manageTemplate = newManageTemplate("manage", manageHead+`    <h1>Manage your
     {{if .RevokeNotice}}<p class="meta" id="revoke-notice">{{.RevokeNotice}}</p>{{end}}
     {{if .ClientsUnknown}}<p class="meta" id="clients-unknown">We could not load the list of AI clients right now. This does not mean none have access.</p>
     {{else if .Clients}}{{$canRevoke := .CanRevokeClient}}{{range .Clients}}<div class="field-row"><span class="field-label">{{.Name}}</span><span class="field-value">{{if gt .SignIns 1}}{{.SignIns}} sign-ins, {{end}}last used {{.LastUsed}}{{if $canRevoke}}
-      <form method="POST" action="/telegram/connect/manage/revoke-client" style="display:inline"><input type="hidden" name="client_id" value="{{.ClientID}}"><button type="submit" class="btn-secondary">Revoke</button></form>{{end}}</span></div>
+      <form method="POST" action="/telegram/connect/manage/revoke-client" style="display:inline"><input type="hidden" name="client_id" value="{{.ClientID}}"><button type="submit" class="mx-button mx-button--quiet mx-button--small">Revoke</button></form>{{end}}</span></div>
     {{end}}<p class="meta" id="revoke-effect">Revoke stops that client from renewing its access as this account. An access token it already holds keeps working until it expires, for up to {{.AccessTokenTTL}}. To use it again, connect it again.</p>
     {{if .IsCanary}}<p class="meta" id="revoke-canary"><strong>This is the monitoring canary account.</strong> Revoking its client makes the canary fail once its access token expires.</p>{{end}}
     {{else}}<p class="meta" id="clients-none">No AI client is signed in as this account.</p>{{end}}
@@ -624,7 +577,7 @@ var manageTemplate = newManageTemplate("manage", manageHead+`    <h1>Manage your
         </div>
       </div>
       {{end}}
-      <button type="submit" class="btn-secondary">Save notification preferences</button>
+      <button type="submit" class="mx-button mx-button--quiet">Save notification preferences</button>
     </form>{{else}}<p class="meta" id="notifications-unavailable">`+msgManageCannotChangeNotifications+`</p>{{end}}
     {{end}}
     {{with .Assistant}}`+manageAssistantSection+`{{end}}
@@ -638,7 +591,7 @@ var manageCanaryConfirmTemplate = newManageTemplate("manageCanaryConfirm", manag
     <div class="error" id="canary-confirm">This Telegram account is the monitoring canary. If you disconnect it, the canary fails and alerts until the account is re-linked.</div>
     <form method="POST" action="/telegram/connect/manage/disconnect" style="display:inline">
       <input type="hidden" name="confirm_canary" value="1">
-      <button type="submit" class="btn-danger">Disconnect the canary account</button>
+      <button type="submit" class="mx-button btn-danger">Disconnect the canary account</button>
     </form>
     <p class="meta"><a href="/telegram/connect/manage">Cancel</a></p>
 `+manageFoot)
@@ -650,7 +603,7 @@ var manageCanaryRevokeConfirmTemplate = newManageTemplate("manageCanaryRevokeCon
     <form method="POST" action="/telegram/connect/manage/revoke-client" style="display:inline">
       <input type="hidden" name="client_id" value="{{.ClientID}}">
       <input type="hidden" name="confirm_canary" value="1">
-      <button type="submit" class="btn-danger">Revoke the client on the canary account</button>
+      <button type="submit" class="mx-button btn-danger">Revoke the client on the canary account</button>
     </form>
     <p class="meta"><a href="/telegram/connect/manage">Cancel</a></p>
 `+manageFoot)
@@ -680,7 +633,7 @@ var manageNeedAuthTemplate = newManageTemplate("manageNeedAuth", manageHead+`   
     {{else}}
     <p>Sign in with Telegram to configure send permissions{{if .Assistants}}, manage assistants,{{end}} or revoke access.</p>
     {{end}}
-    <a class="btn" href="{{.ConnectURL}}">Connect with Telegram</a>
+    <a class="mx-button" href="{{.ConnectURL}}">Connect with Telegram</a>
     <p class="meta">Using Local Bridge? <a href="{{.LocalBridgeDocsURL}}">Setup guide</a>
        &#183; <a href="{{.LocalBridgeActivateURL}}">Activate a device</a></p>
 `+manageFoot)
@@ -699,7 +652,7 @@ func renderManage(w http.ResponseWriter, status int, t *template.Template, data 
 		http.Error(w, "template execute: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	const csp = "default-src 'none'; style-src 'unsafe-inline'; img-src https://ui.mctl.ai; form-action 'self'; base-uri 'none'"
+	const csp = "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src https://ui.mctl.ai; form-action 'self'; base-uri 'none'"
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", csp)
 	w.Header().Set("Cache-Control", "no-store")

@@ -3,6 +3,7 @@ package ui
 import (
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"regexp"
 	"strings"
 	"testing"
@@ -15,16 +16,16 @@ func get(t *testing.T, method, url string) *httptest.ResponseRecorder {
 	return rec
 }
 
-var assetURLRe = regexp.MustCompile(`^/assets/[a-z]+\.[0-9a-f]{12}\.js$`)
+var assetURLRe = regexp.MustCompile(`^/assets/[a-z-]+\.[0-9a-f]{12}\.(js|woff2)$`)
 
 func TestAssetURL_IsContentHashed(t *testing.T) {
 	for name, a := range scripts {
 		u := AssetURL(name)
 		if !assetURLRe.MatchString(u) {
-			t.Errorf("%s: URL %q is not /assets/<name>.<12 hex>.js", name, u)
+			t.Errorf("%s: URL %q is not /assets/<name>.<12 hex>.<ext>", name, u)
 		}
 		if a.body == "" {
-			t.Errorf("%s: embedded script is empty", name)
+			t.Errorf("%s: embedded file is empty", name)
 		}
 	}
 	// The hash must follow the content, or a changed script keeps its cached URL.
@@ -47,7 +48,7 @@ func TestAssetHandler_CurrentHashIsImmutable(t *testing.T) {
 		if got := rec.Header().Get("Cache-Control"); got != "public, max-age=31536000, immutable" {
 			t.Errorf("%s: Cache-Control = %q", name, got)
 		}
-		if got := rec.Header().Get("Content-Type"); got != "text/javascript; charset=utf-8" {
+		if got := rec.Header().Get("Content-Type"); got != assetTypes[path.Ext(name)] {
 			t.Errorf("%s: Content-Type = %q", name, got)
 		}
 	}

@@ -3,6 +3,7 @@ package ui
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
 	"regexp"
 	"strings"
 	"testing"
@@ -110,7 +111,7 @@ func TestTokensCSSMirrorNamesPinnedVersion(t *testing.T) {
 }
 
 func TestLiteChromeHasNoExternalDeps(t *testing.T) {
-	page := `<!doctype html><html lang="en"><head>{{template "ui_head_lite" .}}</head>` +
+	page := `<!doctype html><html lang="en" class="mx-site"><head>{{template "ui_head_lite" .}}</head>` +
 		`<body>{{template "ui_topbar_lite" .}}<div class="mctl-site-container"></div>{{template "ui_footer_lite" .}}</body></html>`
 	out := render(t, "lite", page, Data{Title: "L"})
 
@@ -122,15 +123,15 @@ func TestLiteChromeHasNoExternalDeps(t *testing.T) {
 	if !strings.Contains(out, "ui.mctl.ai/brand/favicon-telegram.svg") {
 		t.Error("lite page missing CDN favicon")
 	}
-	for _, s := range []string{`<header class="mctl-site-header">`, `<footer class="mctl-site-footer">`} {
+	for _, s := range []string{`<header class="mx-head">`, `class="mx-sub-name"`, `<footer class="mx-foot">`} {
 		if !strings.Contains(out, s) {
 			t.Errorf("lite page missing %q", s)
 		}
 	}
-	// No external CSS here, so the site.css layout classes must be inlined.
-	for _, s := range []string{".mctl-site-container {", ".mctl-site-header {", ".mctl-site-footer {"} {
+	// No external CSS here, so both sheets must be inlined.
+	for _, s := range []string{".mctl-site-container {", ".mx-head {", ".mx-button {", ".mx-card {"} {
 		if !strings.Contains(out, s) {
-			t.Errorf("lite page must inline the site.css mirror; missing %q", s)
+			t.Errorf("lite page must inline the shared sheets; missing %q", s)
 		}
 	}
 	if !strings.Contains(out, "'Onest'") {
@@ -260,16 +261,13 @@ func TestChromeBrandIsMCTL(t *testing.T) {
 	pages := map[string]string{
 		"full": `<!doctype html><html lang="en"><head>{{template "ui_head" .}}</head>` +
 			`<body>{{template "ui_topbar" .}}{{template "ui_footer" .}}</body></html>`,
-		"lite": `<!doctype html><html lang="en"><head>{{template "ui_head_lite" .}}</head>` +
+		"lite": `<!doctype html><html lang="en" class="mx-site"><head>{{template "ui_head_lite" .}}</head>` +
 			`<body>{{template "ui_topbar_lite" .}}{{template "ui_footer_lite" .}}</body></html>`,
 	}
 	for name, page := range pages {
 		out := render(t, name, page, Data{Title: "T", PublicBaseURL: "https://tg.mctl.ai"})
 		// The logo appears once. The footer keeps the plain copyright.
-		mark := `<span class="wordmark"><span class="wordmark-m">M</span><span class="wordmark-ctl">CTL</span></span>`
-		if name == "full" {
-			mark = `class="mx-logo"`
-		}
+		mark := `class="mx-logo"`
 		if n := strings.Count(out, mark); n != 1 {
 			t.Errorf("%s page: expected one MCTL wordmark, found %d", name, n)
 		}
@@ -476,5 +474,24 @@ func TestJSONLDWithoutCanonicalPathIsNotTheHomeBlock(t *testing.T) {
 	}
 	if _, has := blocks[0]["url"]; has {
 		t.Errorf("url = %v, want it omitted rather than the site root", blocks[0]["url"])
+	}
+}
+
+// The strict-CSP pages inline the shared sheet, so the mirror must be the
+// version the content pages link, with every font served by this origin.
+func TestEcosystemMirrorMatchesPinnedVersion(t *testing.T) {
+	if want := "/* @mctlhq/css " + PublicKitVersion + " — ecosystem.css. */"; !strings.HasPrefix(ecosystemCSS, want) {
+		t.Fatalf("assets/ecosystem.css must start with %q (refresh the mirror with the pin)", want)
+	}
+	urls := regexp.MustCompile(`url\(([^)]*)\)`).FindAllStringSubmatch(withFontURLs(onestCSS+ecosystemCSS), -1)
+	if len(urls) != 5 {
+		t.Errorf("found %d font URLs, want 5", len(urls))
+	}
+	for _, m := range urls {
+		u := strings.Trim(m[1], "'")
+		rec := get(t, http.MethodGet, u)
+		if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "font/woff2" || !strings.HasPrefix(rec.Body.String(), "wOF2") {
+			t.Errorf("font %s: code %d, type %q", u, rec.Code, rec.Header().Get("Content-Type"))
+		}
 	}
 }

@@ -59,9 +59,9 @@ func TestConnectSuccess_Layout(t *testing.T) {
 	renderConnectSuccess(rec, connectSuccessData{ClaudeURL: "https://claude.test", MCPURL: "https://tg.test/mcp"})
 	body := rec.Body.String()
 	for _, want := range []string{
-		`<div class="url-group">`,
+		`<div class="mx-endpoint">`,
 		`<input type="text" id="mcp-url" readonly value="https://tg.test/mcp">`,
-		`<a class="btn-secondary" href="/telegram/connect/manage?onboarding=1#notifications">Configure bot notifications</a>`,
+		`<a class="mx-button mx-button--quiet" href="/telegram/connect/manage?onboarding=1#notifications">Configure bot notifications</a>`,
 		"uses to\n       access your account under the permissions you selected.",
 		"<li>Sign in</li>",
 	} {

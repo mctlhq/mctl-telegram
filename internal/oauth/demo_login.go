@@ -258,16 +258,12 @@ type demoChooserPage struct {
 }
 
 const demoExtraCSS = `
-  a.tg-btn { display:block; text-align:center; text-decoration:none; margin-top:16px;
-             font-family: var(--font-display), system-ui, sans-serif; font-size:15px; font-weight:600;
-             padding:11px 16px; border-radius: var(--mctl-radius-md); background: var(--accent); color: var(--accent-fg); }
-  a.tg-btn:hover { filter: brightness(.92); }
   .divider { margin:22px 0 4px; font-size:12px; font-weight:600; text-transform:uppercase;
              letter-spacing:.05em; color: var(--text-dim); text-align:center; }
 `
 
 var demoHead = `<!doctype html>
-<html lang="en">
+<html lang="en" class="mx-site">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -279,13 +275,13 @@ var demoHead = `<!doctype html>
 ` + ui.TopbarLite + `
   <div class="mctl-site-container">
   <main class="auth-main">
-    <div class="card">
+    <div class="card mx-card">
 `
 
 var demoChooserTemplate = template.Must(template.New("demoChooser").Parse(demoHead + `    <h1>Connect your Telegram account</h1>
     <p>Sign in with Telegram to connect <span class="url">{{.Issuer}}</span> to your account.</p>
     {{if .Error}}<div class="error">{{.Error}}</div>{{end}}
-    {{if .TelegramURL}}<a class="tg-btn" href="{{.TelegramURL}}">Sign in with Telegram</a>
+    {{if .TelegramURL}}<a class="mx-button" href="{{.TelegramURL}}">Sign in with Telegram</a>
     <div class="divider">Reviewer access</div>{{end}}
     <form method="POST" action="/oauth/demo/login" autocomplete="off">
       <input type="hidden" name="state" value="{{.State}}">
@@ -297,7 +293,7 @@ var demoChooserTemplate = template.Must(template.New("demoChooser").Parse(demoHe
         <span>Password</span>
         <input name="password" type="password" autocomplete="off" required>
       </label>
-      <button type="submit">Continue as reviewer</button>
+      <button type="submit" class="mx-button">Continue as reviewer</button>
     </form>
     <p class="meta">Reviewer access signs in to a sandboxed demo account. Sending is preview-only &#8212;
        no real messages are delivered.</p>

@@ -458,13 +458,13 @@ const manageAssistantSection = `
       <input type="hidden" name="expected_revision" value="{{$.Assistant.Revision}}">
       <input type="hidden" name="setting" value="paused">
       <input type="hidden" name="value" value="{{if .Paused}}false{{else}}true{{end}}">
-      <button type="submit" class="btn-secondary">{{if .Paused}}Unpause{{else}}Pause{{end}}</button>
+      <button type="submit" class="mx-button mx-button--quiet">{{if .Paused}}Unpause{{else}}Pause{{end}}</button>
     </form>
     <form method="POST" action="/telegram/connect/manage/assistant/update" style="display:inline">
       <input type="hidden" name="expected_revision" value="{{$.Assistant.Revision}}">
       <input type="hidden" name="setting" value="listening">
       <input type="hidden" name="value" value="{{if .Listening}}false{{else}}true{{end}}">
-      <button type="submit" class="btn-secondary">{{if .Listening}}Stop listening{{else}}Start listening{{end}}</button>
+      <button type="submit" class="mx-button mx-button--quiet">{{if .Listening}}Stop listening{{else}}Start listening{{end}}</button>
     </form>
     <form method="POST" action="/telegram/connect/manage/assistant/update" class="assistant-form">
       <input type="hidden" name="expected_revision" value="{{$.Assistant.Revision}}">
@@ -472,7 +472,7 @@ const manageAssistantSection = `
       <label>Mode
         <select name="value">{{$mode := .Mode}}{{range $.Assistant.Modes}}<option value="{{.}}"{{if eq . $mode}} selected{{end}}>{{.}}</option>{{end}}</select>
       </label>
-      <button type="submit" class="btn-secondary">Change mode</button>
+      <button type="submit" class="mx-button mx-button--quiet">Change mode</button>
     </form>
     <form method="POST" action="/telegram/connect/manage/assistant/update" class="assistant-form" id="assistant-runtime-form">
       <input type="hidden" name="expected_revision" value="{{$.Assistant.Revision}}">
@@ -481,7 +481,7 @@ const manageAssistantSection = `
         <select name="value">{{$rt := .Runtime}}{{range $.Assistant.Runtimes}}<option value="{{.}}"{{if eq . $rt}} selected{{end}}>{{.}}</option>{{end}}</select>
       </label>
       <label><input type="checkbox" name="consent" value="{{$.Assistant.ConsentValue}}"> {{$.Assistant.ConsentText}}</label>
-      <button type="submit" class="btn-secondary">Change runtime</button>
+      <button type="submit" class="mx-button mx-button--quiet">Change runtime</button>
     </form>
     {{end}}{{end}}
     <h3 class="notif-heading">Install an assistant</h3>
@@ -507,7 +507,7 @@ const manageAssistantSection = `
           {{else}}<input type="text" name="{{.Field}}">{{end}}
         </label>
         {{end}}
-        <button type="submit" class="btn-secondary">Install {{.Name}}@{{.Version}}</button>
+        <button type="submit" class="mx-button mx-button--quiet">Install {{.Name}}@{{.Version}}</button>
       </form>
     </details>
     {{end}}

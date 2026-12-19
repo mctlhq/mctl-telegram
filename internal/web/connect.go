@@ -422,7 +422,7 @@ func connectRandomToken(n int) string {
 // loads from ui.mctl.ai (allow-listed on img-src).
 
 var connectHead = `<!doctype html>
-<html lang="en">
+<html lang="en" class="mx-site">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -434,27 +434,13 @@ var connectHead = `<!doctype html>
 ` + ui.TopbarLite + `
   <div class="mctl-site-container">
   <main class="auth-main">
-    <div class="card">
+    <div class="card mx-card">
 `
 
-// connectExtraCSS is the connect pages' own layout on top of AuthCSS: a
-// column body so the footer sits at the bottom of a short page, tighter
-// spacing around the card, and the success page's MCP URL bar (a read-only
-// field joined to its copy button).
+// connectExtraCSS is the connect pages' own layout on top of AuthCSS.
 const connectExtraCSS = `
-  body { min-height: 100dvh; display: flex; flex-direction: column; }
-  body > .mctl-site-container { flex: 1 0 auto; width: 100%; }
-  .auth-main { margin: 2.5rem auto; }
-  .url-group { display: flex; align-items: stretch; margin: 8px 0 12px; }
-  .url-group input[type="text"] {
-    flex: 1; min-width: 0; margin: 0;
-    border-radius: var(--mctl-radius-md) 0 0 var(--mctl-radius-md);
-    border-right: 0; text-overflow: ellipsis;
-  }
-  .url-group .btn-secondary {
-    flex: none; padding: 8px 16px;
-    border-radius: 0 var(--mctl-radius-md) var(--mctl-radius-md) 0;
-  }
+  .card > .mx-button { width: 100%; }
+  .card .mx-endpoint { margin: 8px 0 12px; }
 `
 
 var connectFoot = `    </div>
@@ -495,7 +481,7 @@ var connectLandingTemplate = template.Must(template.New("connectLanding").Parse(
     <p>No password is stored. An encrypted Telegram session is saved on this server so the
        connector can read your messages on behalf of your MCP client.</p>
     {{if .BotAccessRequested}}<p>On Telegram&#8217;s sign-in screen, turn on <strong>Allow messages</strong> so the MCTL login bot can send you setup help and the notifications you choose. Telegram leaves it off unless you switch it on, and you can sign in either way.</p>{{end}}
-    <a class="btn" href="{{.AuthorizeURL}}">Connect with Telegram</a>
+    <a class="mx-button" href="{{.AuthorizeURL}}">Connect with Telegram</a>
     <p class="meta">Already connected? You can reconnect at any time by returning to this page.</p>
 ` + connectFoot))
 
@@ -513,9 +499,9 @@ var connectSuccessTemplate = template.Must(template.New("connectSuccess").Parse(
     <p>Your Telegram account is now connected to this MCP connector.</p>
     <h2>Add the connector to your AI client</h2>
     <label for="mcp-url">MCP URL</label>
-    <div class="url-group">
+    <div class="mx-endpoint">
       <input type="text" id="mcp-url" readonly value="{{.MCPURL}}">
-      <button class="btn-secondary" type="button" id="copy-mcp-url" data-url="{{.MCPURL}}" aria-label="Copy MCP URL">Copy</button>
+      <button class="mx-button mx-button--quiet" type="button" id="copy-mcp-url" data-url="{{.MCPURL}}" aria-label="Copy MCP URL">Copy</button>
     </div>
     <ul>
       <li><strong>Claude:</strong> add a custom connector with the MCP URL above and sign in
@@ -532,7 +518,7 @@ var connectSuccessTemplate = template.Must(template.New("connectSuccess").Parse(
        &#8594; Active Sessions). This is normal &#8212; it is the session this connector uses to
        access your account under the permissions you selected.</p>
     <h2>Choose your notifications</h2>
-    <p><a class="btn-secondary" href="/telegram/connect/manage?onboarding=1#notifications">Configure bot notifications</a></p>
+    <p><a class="mx-button mx-button--quiet" href="/telegram/connect/manage?onboarding=1#notifications">Configure bot notifications</a></p>
     <p class="meta">Connecting your account does not subscribe you to anything. Product updates stay off until you save your choice.</p>
     {{if .LoginBotStartURL}}<p class="meta"><a href="{{.LoginBotStartURL}}">Start the login bot</a> so it can reach you.</p>{{else}}<p class="meta">To let the login bot reach you, open it in Telegram and press Start.</p>{{end}}
     <p class="meta"><a href="{{.ClaudeURL}}">Go to Claude.ai connector settings</a> &#183;
@@ -578,7 +564,7 @@ const connectCopyScript = `
 `
 
 // connectBaseCSP is the CSP for every connect page: no script at all.
-const connectBaseCSP = "default-src 'none'; style-src 'unsafe-inline'; img-src https://ui.mctl.ai; form-action 'self'; base-uri 'none'"
+const connectBaseCSP = "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src https://ui.mctl.ai; form-action 'self'; base-uri 'none'"
 
 // connectSuccessCSP adds the one inline script the success page carries,
 // pinned by hash so no other script can run there.
@@ -598,7 +584,7 @@ var connectErrorTemplate = template.Must(template.New("connectError").Parse(conn
 // an expired link, hence status 200 rather than 400 (see renderConnectReused).
 var connectReusedTemplate = template.Must(template.New("connectReused").Parse(connectHead + `    <h1>Link already used</h1>
     <p>{{.Message}}</p>
-    <p class="meta"><a class="btn" href="{{.RetryURL}}">Start again</a></p>
+    <p class="meta"><a class="mx-button" href="{{.RetryURL}}">Start again</a></p>
 ` + connectFoot))
 
 func renderConnectPage(w http.ResponseWriter, data connectLandingData) {

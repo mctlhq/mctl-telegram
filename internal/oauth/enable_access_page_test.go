@@ -153,7 +153,7 @@ func TestEnablePhonePage_WhyPhoneMentionsQROnlyWhenOffered(t *testing.T) {
 // with either; its first submit button, which Enter in the phone field
 // presses, must stay "Send code" to the phone route (#901).
 func TestEnablePhonePage_QRLeadsWhenOffered(t *testing.T) {
-	const qrBtn = `<button type="submit" formaction="/oauth/telegram/enable_access/qr" formnovalidate>Sign in with a QR code</button>`
+	const qrBtn = `<button type="submit" class="mx-button" formaction="/oauth/telegram/enable_access/qr" formnovalidate>Sign in with a QR code</button>`
 	for _, wizard := range []bool{false, true} {
 		for _, offered := range []bool{false, true} {
 			rec := httptest.NewRecorder()
@@ -169,7 +169,7 @@ func TestEnablePhonePage_QRLeadsWhenOffered(t *testing.T) {
 			if strings.Contains(first, "formaction") || !strings.HasSuffix(first, ">Send code") {
 				t.Errorf("wizard=%v QROffered=%v: Enter would press %q", wizard, offered, first)
 			}
-			if got := strings.Contains(form, `<button type="submit" class="secondary">Send code</button>`); got != offered {
+			if got := strings.Contains(form, `<button type="submit" class="mx-button mx-button--quiet">Send code</button>`); got != offered {
 				t.Errorf("wizard=%v QROffered=%v: visible Send code demoted = %v", wizard, offered, got)
 			}
 			if got := strings.Contains(form, "autofocus"); got == offered {

@@ -51,7 +51,7 @@ var activationFormTemplate = template.Must(template.New("activationForm").Parse(
         <input name="user_code" type="text" inputmode="text" autocapitalize="characters"
                placeholder="K7QP-3ZM4" required autofocus>
       </label>
-      <button type="submit">Continue</button>
+      <button type="submit" class="mx-button">Continue</button>
     </form>
     <p class="meta">This code came from a command you ran yourself. Never enter a code from a
        link someone else sent you.</p>
@@ -67,13 +67,13 @@ var activationConsentTemplate = template.Must(template.New("activationConsent").
       <input type="hidden" name="user_code" value="{{.UserCode}}">
       <input type="hidden" name="consent_token" value="{{.ConsentToken}}">
       <input type="hidden" name="action" value="approve">
-      <button type="submit">Approve device</button>
+      <button type="submit" class="mx-button">Approve device</button>
     </form>
     <form method="POST" action="/local-bridge/activate/consent" autocomplete="off">
       <input type="hidden" name="user_code" value="{{.UserCode}}">
       <input type="hidden" name="consent_token" value="{{.ConsentToken}}">
       <input type="hidden" name="action" value="deny">
-      <button type="submit">Deny</button>
+      <button type="submit" class="mx-button mx-button--quiet">Deny</button>
     </form>
     <p class="meta">Only approve this if you just ran the activation command on the device named
        above yourself. Signing in to Telegram does not by itself register anything.</p>
@@ -128,7 +128,7 @@ func renderActivationPage(w http.ResponseWriter, status int, t *template.Templat
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src https://ui.mctl.ai; form-action 'self' https:; base-uri 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src https://ui.mctl.ai; form-action 'self' https:; base-uri 'none'")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_, _ = w.Write(buf.Bytes())

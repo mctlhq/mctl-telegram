@@ -1418,7 +1418,9 @@ func TestActivation_ConsentCannotBeResumedFromAnotherBrowser(t *testing.T) {
 	if consentTokenRe.Match(body) {
 		t.Fatal("a browser that never completed the Telegram leg was handed a consent token")
 	}
-	if strings.Contains(string(body), "mctlhq") {
+	// The footer links github.com/mctlhq, so look for the username as the
+	// consent page prints it.
+	if strings.Contains(string(body), "@mctlhq") || strings.Contains(string(body), "You are signed in as") {
 		t.Errorf("the victim's verified Telegram username leaked to the attacker: %s", body)
 	}
 
