@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.171.1](https://github.com/mctlhq/mctl-telegram/compare/0.171.0...0.171.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **ui:** make the Support link work on the sign-in pages ([cf353cf](https://github.com/mctlhq/mctl-telegram/commit/cf353cfb5c4118fb82775c584b35ab4f72b73746))
+* **ui:** make the Support link work on the sign-in pages ([f1401b6](https://github.com/mctlhq/mctl-telegram/commit/f1401b692f2252e54161876e41f4632239fa750c))
+
 ## [0.171.0](https://github.com/mctlhq/mctl-telegram/compare/0.170.0...0.171.0) (2026-12-19)
 
 
