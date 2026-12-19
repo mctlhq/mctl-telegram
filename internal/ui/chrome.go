@@ -298,6 +298,7 @@ const AuthCSS = `
   .auth-main { max-width: 36rem; margin: clamp(1.5rem, 4vw, 3.5rem) 0; }
   .card h1 { margin: 0 0 1rem; font: 400 clamp(1.5rem, 2.4vw, 2rem)/1.2 var(--mx-display); letter-spacing: -.045em; }
   .card h2 { margin: 2rem 0 .5rem; padding: 0; border: 0; font: 400 1.25rem/1.3 var(--mx-display); letter-spacing: -.03em; }
+  .card h3 { margin: 1.5rem 0 .5rem; font: 500 1.0625rem/1.4 var(--mx-display); letter-spacing: -.025em; }
   .card p { margin: 8px 0; }
   .card .mx-button { margin-top: 1rem; white-space: normal; }
   .card .mx-endpoint .mx-button { margin-top: 0; }
