@@ -217,7 +217,7 @@ var defs = `
 
 {{define "ui_topbar_lite"}}` + topbarLiteHTML + `{{end}}
 
-{{define "ui_footer_lite"}}` + footerHTML + `{{end}}
+{{define "ui_footer_lite"}}` + footerLiteHTML + `{{end}}
 
 {{define "ui_topbar_manage"}}{{with manageChrome}}{{template "ui_topbar" .}}{{end}}{{end}}
 `
@@ -265,6 +265,11 @@ const topbarLiteHTML = topbarHTML + `
   </nav>
 </div>`
 
+// footerLiteHTML links the contact form instead of the support address.
+// Cloudflare rewrites mailto links and restores them with a script, which the
+// strict CSP blocks, leaving a link to a 404.
+var footerLiteHTML = strings.Replace(footerHTML, "mailto:support@mctl.ai", "https://mctl.ai/contact/", 1)
+
 // Exported building blocks for strict-CSP pages (OAuth flow) that compose their
 // HTML as plain strings under a CSP that forbids external CSS/JS. TokensCSS +
 // ComponentsCSS go inside one <style>; ComponentsCSS carries the site.css and
@@ -277,7 +282,7 @@ var (
 	TokensCSS     = tokensCSS
 	ComponentsCSS = siteCSS + withFontURLs(onestCSS+ecosystemCSS) + componentsCSS
 	TopbarLite    = topbarLiteHTML
-	FooterLite    = footerHTML
+	FooterLite    = footerLiteHTML
 )
 
 // AuthCSS styles the sign-in card, step indicator and form fields on top of

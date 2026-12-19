@@ -115,7 +115,7 @@ func TestLiteChromeHasNoExternalDeps(t *testing.T) {
 		`<body>{{template "ui_topbar_lite" .}}<div class="mctl-site-container"></div>{{template "ui_footer_lite" .}}</body></html>`
 	out := render(t, "lite", page, Data{Title: "L"})
 
-	for _, bad := range []string{"mctl.css", "fonts.googleapis.com", "<script", "stats.mctl.ai", `href="/favicon.svg"`, "accent-swatch", "accent-picker"} {
+	for _, bad := range []string{"mctl.css", "fonts.googleapis.com", "<script", "stats.mctl.ai", "mailto:", `href="/favicon.svg"`, "accent-swatch", "accent-picker"} {
 		if strings.Contains(out, bad) {
 			t.Errorf("lite (strict-CSP) page must not contain %q", bad)
 		}
@@ -123,7 +123,7 @@ func TestLiteChromeHasNoExternalDeps(t *testing.T) {
 	if !strings.Contains(out, "ui.mctl.ai/brand/favicon-telegram.svg") {
 		t.Error("lite page missing CDN favicon")
 	}
-	for _, s := range []string{`<header class="mx-head">`, `class="mx-sub-name"`, `<footer class="mx-foot">`} {
+	for _, s := range []string{`<header class="mx-head">`, `class="mx-sub-name"`, `<footer class="mx-foot">`, `<a href="https://mctl.ai/contact/">Support</a>`} {
 		if !strings.Contains(out, s) {
 			t.Errorf("lite page missing %q", s)
 		}
