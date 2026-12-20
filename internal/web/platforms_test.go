@@ -54,7 +54,7 @@ func TestPlatforms_ServesHTML(t *testing.T) {
 		"only if your client calls <code>/oauth/revoke</code>",
 		`<link rel="canonical" href="https://tg.example.test/platforms">`,
 		`<a href="/platforms" aria-current="page">Platforms</a>`,
-		`class="table-scroll"`,
+		`class="mx-table"`,
 		"Try it before approval",
 		"accepts a loopback redirect",
 		`"token_endpoint_auth_signing_alg": "ES256"`,

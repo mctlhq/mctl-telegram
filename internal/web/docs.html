@@ -3,15 +3,6 @@
 <head>
 {{template "ui_head" .}}
 <style>
-  /* Connect and sign-in cards: 16px between cards, 20px 24px inside. The
-     left padding clears the step number, which moves with the new inset. */
-  ol.steps > li { padding: 20px 24px 20px 64px; margin-bottom: 16px; }
-  ol.steps > li::before { left: 24px; top: 20px; }
-  ol.steps > li pre { margin: 12px 0; }
-  @media (max-width: 640px) {
-    ol.steps > li { padding: 14px 16px 14px 54px; }
-    ol.steps > li::before { left: 14px; top: 14px; }
-  }
   /* The "$ smoke-test" label is generated content, which browsers already
      leave out of a selection; user-select states it explicitly so a copy of
      the block is only the commands. */
@@ -22,20 +13,15 @@
 
 {{template "ui_topbar" .}}
 
-<main class="mctl-site-container page">
-<div class="mctl-site-prose">
+<main class="mctl-site-container mx-doc">
 
   <!-- ============ Hero ============ -->
-  <section class="hero" style="margin-top: 0;">
-    <div class="eyebrow">
-      <span>Developer reference</span>
-    </div>
-    <h1>Developer <span class="accent">reference</span></h1>
-    <p class="lead">
+  <header>
+    <h1>Developer <em>reference</em></h1>
+    <p class="mx-hero-lead">
       Connection details, tool catalog, scopes, and account controls for the MCTL MCP server.
     </p>
-    <nav class="page-nav" aria-label="On this page">
-      <span class="page-nav-label">On this page</span>
+    <nav class="mx-toc" aria-label="On this page">
       <a href="#setup">Connect</a>
       <a href="#client-status">Client status</a>
       <a href="#tools">Tools</a>
@@ -45,14 +31,12 @@
       <a href="#smoke">Smoke test</a>
       <a href="#local-bridge">Local Bridge</a>
     </nav>
-  </section>
+  </header>
 
   <!-- ============ 01 Connector setup ============ -->
   <section id="setup">
-    <div class="section-head">
-      <h2>Connect a client</h2>
-    </div>
-    <ol class="steps">
+    <h2>Connect a client</h2>
+    <ol class="mx-steps">
       <li id="claude-setup"><strong>Claude</strong> (claude.ai, desktop, mobile): open <a href="https://claude.ai/new#customize/connectors/yours" target="_blank" rel="noopener">Customize &#8594; Connectors</a> and click <em>Add custom connector</em>. Set the name to <code>MCTL Assistant</code>, the MCP server URL to <code class="url">{{.MCPURL}}</code>, and keep the default sign-in settings. Team and Enterprise Owners add it under <em>Organization settings &#8594; Connectors</em>. For a step-by-step guide, see <a href="/#claude">Connect in Claude</a>.</li>
       <li><strong>Claude Code:</strong> add the server, then run <code>/mcp</code> to sign in.
 <pre><code>claude mcp add --transport http --scope user mctl {{.MCPURL}}</code></pre></li>
@@ -62,7 +46,7 @@
     </ol>
     <h3 id="client-status">Client status</h3>
     <p>Status words follow the <a href="https://github.com/mctlhq/mctl-telegram/blob/main/docs/platforms/compatibility.md" target="_blank" rel="noopener">compatibility matrix</a>: <em>works</em> means a recorded run completed sign-in and a tool call against tg.mctl.ai; <em>works with caveats</em> means it completed with a stated limitation; <em>not tested</em> means anything else, including a host that is only admitted. A client is never listed as working without a recorded run.</p>
-    <div class="table-scroll">
+    <div class="mx-table" role="region" aria-label="Client status" tabindex="0">
     <table>
       <thead><tr><th>Client</th><th>Status</th><th>Notes</th></tr></thead>
       <tbody>
@@ -82,12 +66,12 @@
     </div>
     <p class="meta">Your client does not work? Write to <a href="mailto:support@mctl.ai">support@mctl.ai</a>.</p>
     <h3>OAuth</h3>
-    <ul class="ctrl">
+    <ul>
       <li><strong>Discovery:</strong> MCTL is its own authorization server. Clients find it through <a class="url" href="{{.WellKnownURL}}" target="_blank" rel="noopener">{{.WellKnownURL}}</a> and <code class="url">{{.AuthServer}}/.well-known/oauth-authorization-server</code>.</li>
       <li><strong>Client registration:</strong> tg.mctl.ai supports both Client ID Metadata Documents (CIMD — what Claude uses by default) and Dynamic Client Registration, so no client ID or secret has to be entered by hand. A self-hosted deployment advertises CIMD only when it is enabled; <a href="/platforms">/platforms</a> shows this deployment's live setting. Authorization code with PKCE <code>S256</code> only. Platforms that connect many users: see <a href="/platforms">/platforms</a>.</li>
     </ul>
     <h3 id="first-login">First sign-in</h3>
-    <ol class="steps">
+    <ol class="mx-steps">
       <li><strong>Sign in with Telegram</strong> in the browser window your client opens (Telegram's own OpenID Connect login).{{if .BotAccessRequested}} On Telegram&#8217;s sign-in screen, turn on <strong>Allow messages</strong> so the MCTL login bot can send you setup help and the notifications you choose. Telegram leaves it off unless you switch it on, and you can sign in either way.{{end}}</li>
       <li><strong>Permissions:</strong> if the server has no Telegram session for you yet, choose <em>Read only</em> (the default) or <em>Read + send</em>. You can change it later{{if .ShowManage}} on the <a href="/telegram/connect/manage">manage</a> page{{end}}; <code>set_send_consent</code> can only turn sending off.</li>
       <li><strong>Phone number:</strong> enter it, then the login code Telegram sends to your Telegram app, and your two-step verification password if you use one. The server stores an AES-256-GCM-encrypted MTProto session keyed to your Telegram identity, and the connector is ready.</li>
@@ -96,16 +80,14 @@
 
   <!-- ============ 02 Tools ============ -->
   <section id="tools">
-    <div class="section-head">
-      <h2>Available tools</h2>
-    </div>
+    <h2>Available tools</h2>
     <p>A connection sees only the tools its scopes allow: <code>tools/list</code> is filtered by the token, and a call to any other tool is refused as an unknown tool. The full surface, with input schemas and <code>readOnlyHint</code>/<code>destructiveHint</code> annotations, is committed as <a href="https://github.com/mctlhq/mctl-telegram/blob/main/docs/tool-descriptors.json" target="_blank" rel="noopener">docs/tool-descriptors.json</a>, and every change to it is announced in <a href="/docs/product-updates">product updates</a>.</p>
-    <div class="callout" id="send-gate">
-      <div class="tag">Send gate</div>
+    <div class="mx-callout mx-callout--warn" id="send-gate">
+      <p class="mx-label">Send gate</p>
       <p>Every <span class="pill pill-write">write</span> tool that acts in Telegram runs only when the send gate is open: the server has <code>ALLOW_SEND=true</code> (on for tg.mctl.ai), the connection holds the tool's scope, and your own account has <code>send_enabled=true</code>. A new read-only account starts with <code>send_enabled=false</code>. While the gate is closed, <code>send_message</code> and <code>send_media</code> return a preview (<code>sent=false</code> with a <code>dry_reason</code>) and the other write tools are refused with the reason, so nothing changes in Telegram.</p>
     </div>
-    <div class="table-scroll">
-    <table class="tbl">
+    <div class="mx-table" role="region" aria-label="Available tools" tabindex="0">
+    <table>
       <thead>
         <tr><th>Tool</th><th>Mode</th><th>Scope required</th><th>Notes</th></tr>
       </thead>
@@ -135,9 +117,7 @@
 
   <!-- ============ 03 Scopes ============ -->
   <section id="scopes">
-    <div class="section-head">
-      <h2>Scopes and permissions</h2>
-    </div>
+    <h2>Scopes and permissions</h2>
     <p>
       Scopes come from your Telegram identity. On tg.mctl.ai registration is open, so every
       signed-in user is in the <code>client</code> tier (a self-hosted deployment may instead
@@ -146,8 +126,8 @@
       scopes in the authorization request; omitting <code>scope</code> grants the full
       entitled set. Administrative scopes cannot be requested.
     </p>
-    <div class="table-scroll">
-    <table class="tbl">
+    <div class="mx-table" role="region" aria-label="Scopes and permissions" tabindex="0">
+    <table>
       <thead>
         <tr><th>Scope</th><th>Grants</th></tr>
       </thead>
@@ -178,10 +158,8 @@
 
   <!-- ============ 04 Storage ============ -->
   <section id="storage">
-    <div class="section-head">
-      <h2>What we store</h2>
-    </div>
-    <ul class="ctrl">
+    <h2>What we store</h2>
+    <ul>
       <li><strong>Telegram session:</strong> an AES-256-GCM-sealed MTProto session blob with a per-user HKDF-derived key, kept until you disconnect (erased, row marked revoked) or delete (row removed). Either one also asks Telegram to end the session.</li>
       <li><strong>Audit log:</strong> tool name, redacted peer reference, status, and error — <strong style="color: var(--text)">never the message body, phone number, or session bytes</strong>. Kept for 90 days by default.</li>
       <li><strong>Account row:</strong> your Telegram ID and access tier. Deleting your account clears your username, names, and last-seen time; the ID stays so a later sign-in is matched and an authorization code issued before the delete cannot be used after it.</li>
@@ -191,10 +169,8 @@
 
   <!-- ============ 05 Controls ============ -->
   <section id="controls">
-    <div class="section-head">
-      <h2>Your controls</h2>
-    </div>
-    <ul class="ctrl">
+    <h2>Your controls</h2>
+    <ul>
       <li><strong>Disconnect (soft):</strong> call MCP tool <code>disconnect_telegram_account</code>, or <code>POST /api/account/disconnect</code>, from a connection granted <code>account:manage</code>; or, on deployments with the Telegram manage page enabled, sign in at <code>/telegram/connect/manage</code> in a browser and press Disconnect, which works whatever a connector was narrowed to. Marks the session revoked, erases the sealed session, immediately tears down the in-memory MTProto client, and asks Telegram to end the session.</li>
       <li><strong>Delete (hard):</strong> call MCP tool <code>delete_telegram_account</code>, or <code>DELETE /api/account</code>, from a connection granted <code>account:manage</code>. Removes the encrypted session blob and per-account data, asks Telegram to end the session, and revokes every credential issued for the account: every OAuth client's refresh tokens, every worker token, and every Local Bridge device with its credential. Audit rows stay until their retention window ends, and the account row keeps your Telegram ID; the <a href="/privacy">privacy policy</a> has the details.</li>
       <li><strong>Status:</strong> <code>GET /api/account</code> returns connection state, display name, and the per-account <code>send_enabled</code> flag.</li>
@@ -207,9 +183,7 @@
 
   <!-- ============ 06 Smoke test ============ -->
   <section id="smoke">
-    <div class="section-head">
-      <h2>Smoke test from your terminal</h2>
-    </div>
+    <h2>Smoke test from your terminal</h2>
     <p>Confirm the well-known and the OAuth challenge before adding the connector. Without a token, the second call returns <code>401</code> with a <code>WWW-Authenticate</code> header that points at the well-known:</p>
 <pre><code>curl -s {{.WellKnownURL}}
 
@@ -222,9 +196,7 @@ curl -si -X POST {{.MCPURL}} \
   </section>
 
   <section id="local-bridge">
-    <div class="section-head">
-      <h2>Local Bridge (beta)</h2>
-    </div>
+    <h2>Local Bridge (beta)</h2>
     <p>
       Local Bridge is an optional mode in which the Telegram session lives on a machine you
       control and this server forwards each tool call to a daemon running there, instead of
@@ -235,7 +207,7 @@ curl -si -X POST {{.MCPURL}} \
       hosted account into this mode still uses <code>set_account_mode</code> (support, not
       onboarding).
     </p>
-    <ul class="ctrl">
+    <ul>
       <li><strong>Overview:</strong> <a href="/docs/local-bridge">/docs/local-bridge</a> — when to use it and what it changes.</li>
       <li><strong>Quick start:</strong> <a href="/docs/local-bridge/quickstart">/docs/local-bridge/quickstart</a> — install and the four commands.</li>
       <li><strong>Owner:</strong> <a href="/docs/local-bridge/owner">/docs/local-bridge/owner</a> — <code>set_send_consent</code>, manage page, revoke a device.</li>
@@ -245,7 +217,6 @@ curl -si -X POST {{.MCPURL}} \
     </ul>
   </section>
 
-</div>
 </main>
 
 {{template "ui_footer" .}}

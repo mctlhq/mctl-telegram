@@ -23,7 +23,7 @@ func TestSecurity_ServesHTML(t *testing.T) {
 		"Not zero-knowledge",
 		// contact cards, in-page nav, and the callout's anchor to Local Bridge
 		`<a href="mailto:security@mctl.ai">security@mctl.ai</a>`,
-		`<nav class="page-nav" aria-label="On this page">`,
+		`<nav class="mx-toc" aria-label="On this page">`,
 		`id="local-bridge-mode"`,
 		`<a href="#local-bridge-mode">Local Bridge mode</a>`,
 		"under one App ID",
@@ -49,7 +49,7 @@ func TestSecurity_ServesHTML(t *testing.T) {
 		`class="mx-head"`,
 		`class="mx-foot"`,
 		// mobile: wide table must sit in a horizontal-scroll wrapper
-		`class="table-scroll"`,
+		`class="mx-table"`,
 	} {
 		if !strings.Contains(body, must) {
 			t.Fatalf("/security missing %q", must)
@@ -69,7 +69,7 @@ func TestPrivacy_ServesHTML(t *testing.T) {
 		"Data inventory",
 		`<table class="inventory">`,
 		`<col class="col-where">`,
-		`<div class="callout">`,
+		`<div class="mx-callout mx-callout--warn">`,
 		"Communication Agent controls",
 		"incoming_events",
 		"conversation_messages",
@@ -90,7 +90,7 @@ func TestPrivacy_ServesHTML(t *testing.T) {
 		`class="mx-head"`,
 		`class="mx-foot"`,
 		// mobile: wide table must sit in a horizontal-scroll wrapper
-		`class="table-scroll"`,
+		`class="mx-table"`,
 	} {
 		if !strings.Contains(body, must) {
 			t.Fatalf("/privacy missing %q", must)
@@ -247,7 +247,7 @@ func TestDocs_ServesHTML(t *testing.T) {
 		"support@mctl.ai",
 		"send_enabled=false",
 		// mobile: wide tables must sit in horizontal-scroll wrappers
-		`class="table-scroll"`,
+		`class="mx-table"`,
 	} {
 		if !strings.Contains(body, must) {
 			t.Fatalf("/docs missing %q", must)

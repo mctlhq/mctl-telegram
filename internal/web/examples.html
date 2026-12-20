@@ -3,17 +3,11 @@
 <head>
 {{template "ui_head" .}}
 <style>
-  p { color: var(--text-dim); line-height: 1.6; }
-  .cat-lead { margin: 0 0 12px; }
-  ul.prompts {
-    list-style: none; padding: 0; margin: 0 0 8px;
+  .mx-site .mx-doc ul.prompts {
+    list-style: none; padding: 0; margin: 0; max-width: none;
     display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px;
   }
-  ul.prompts > li {
-    border: 1px solid var(--border); border-radius: var(--mctl-radius-lg);
-    background: var(--surface); padding: 14px 16px; margin: 0;
-    display: flex; flex-direction: column; gap: 10px;
-  }
+  .mx-site .mx-doc .prompts > li { margin: 0; display: flex; flex-direction: column; gap: 10px; }
   .prompt-text { margin: 0; color: var(--text); line-height: 1.55; user-select: all; }
   .prompt-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
   .prompt-meta code { font-size: 12px; }
@@ -30,31 +24,27 @@
 
 {{template "ui_topbar" .}}
 
-<main class="mctl-site-container page">
-<div class="mctl-site-prose">
+<main class="mctl-site-container mx-doc">
 
-  <section class="hero" style="margin-top: 0;">
-    <div class="eyebrow">
-      <span>Examples</span>
-    </div>
-    <h1>What to <span class="accent">ask</span></h1>
-    <p class="lead">Prompts to try once your Telegram account is connected. Paste one into Claude, ChatGPT or another MCP client and replace the words in square brackets.</p>
-  </section>
+  <header>
+    <h1>What to <em>ask</em></h1>
+    <p class="mx-hero-lead">Prompts to try once your Telegram account is connected. Paste one into Claude, ChatGPT or another MCP client and replace the words in square brackets.</p>
+  </header>
 
   <p>Each prompt lists the tools it is likely to call. Prompts marked <span class="chip">Read-only</span> only read your account. Prompts marked <span class="chip chip--send">Needs sending on</span> change something in Telegram: until you turn sending on for your account they return a preview and nothing is sent.</p>
 
   {{range .Categories}}
   <h2 id="{{.ID}}">{{.Title}}</h2>
-  <p class="cat-lead">{{.Lead}}</p>
+  <p>{{.Lead}}</p>
   <ul class="prompts">
     {{range .Prompts}}
-    <li>
+    <li class="mx-card">
       <p class="prompt-text">{{.Text}}</p>
       <div class="prompt-meta">
         {{if .Send}}<span class="chip chip--send">Needs sending on</span>{{else}}<span class="chip">Read-only</span>{{end}}
         {{range .Tools}}<code>{{.}}</code>{{end}}
       </div>
-      <button class="mx-button mx-button--quiet copy-prompt" type="button" data-prompt="{{.Text}}" hidden>Copy</button>
+      <button class="mx-button mx-button--quiet mx-button--small copy-prompt" type="button" data-prompt="{{.Text}}" hidden>Copy</button>
     </li>
     {{end}}
   </ul>
@@ -62,7 +52,6 @@
 
   <p class="cta"><a class="mx-button" href="/#claude">Connect your account &#8594;</a> <a class="mx-button mx-button--quiet" href="/docs">Read the docs &#8594;</a></p>
 
-</div>
 </main>
 
 {{template "ui_footer" .}}

@@ -78,7 +78,7 @@ func TestLocalBridgeRenders(t *testing.T) {
 			body := rec.Body.String()
 			for _, want := range []string{
 				"<h1", page.Marker, "<code>",
-				`class="doc-nav"`, `href="/docs/local-bridge/quickstart"`,
+				`class="mx-toc guide-nav"`, `href="/docs/local-bridge/quickstart"`,
 				page.Source,
 			} {
 				if !strings.Contains(body, want) {
@@ -107,7 +107,7 @@ func TestLocalBridgeOverviewHasTOCNotOperatorWall(t *testing.T) {
 		t.Fatalf("status = %d", rec.Code)
 	}
 	body := rec.Body.String()
-	if !strings.Contains(body, `class="doc-toc"`) {
+	if !strings.Contains(body, `class="guide-pages"`) {
 		t.Error("overview is missing the page cards")
 	}
 	for _, buried := range []string{

@@ -75,55 +75,13 @@
   }
   .flow-link::after { content: ""; width: 100%; height: 1px; background: var(--surface-line-strong); }
 
-  /* Connect: segmented tabs over numbered step rows. Without JS every panel
-     is shown, each under its own heading; the script turns the headings into
-     a tablist. */
-  .connect-col { max-width: 760px; display: flex; flex-direction: column; gap: 20px; }
-  .tabs {
-    align-self: flex-start; display: flex; gap: 4px; padding: 4px;
-    max-width: 100%; overflow-x: auto;
-    border: 1px solid var(--surface-line);
-    border-radius: var(--mctl-radius-lg);
-    background: var(--surface-elevated);
-  }
-  .tabs[hidden] { display: none; }
-  .tabs button {
-    padding: 8px 18px; font: inherit; font-size: 14px; font-weight: 500;
-    white-space: nowrap; cursor: pointer;
-    border: 0; border-radius: var(--mctl-radius-md);
-    background: transparent; color: var(--surface-fg-muted);
-  }
-  .tabs button[aria-selected="true"] { background: var(--surface-card); color: var(--surface-fg); }
-  .tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .tabpanel { display: flex; flex-direction: column; gap: 10px; }
+  /* Connect: shared tabs over numbered steps. Without JS every panel is
+     shown, each under its own heading; the script turns the headings into a
+     tablist. */
+  .connect-col { max-width: 760px; }
   .tabpanel[hidden] { display: none; }
   .tabpanel > h3 { margin: 12px 0 0; font-size: 16px; font-weight: 600; color: var(--surface-fg); }
   .js-tabs .tabpanel > h3 { display: none; }
-  .step-row {
-    display: flex; gap: 16px; align-items: center;
-    padding: 16px 18px;
-    border: 1px solid var(--surface-line);
-    border-radius: var(--mctl-radius-lg);
-    background: var(--surface-card);
-    color: var(--surface-fg-muted);
-  }
-  .step-row > .num {
-    width: 28px; height: 28px; flex-shrink: 0;
-    display: grid; place-items: center;
-    font-family: var(--font-mono); font-size: 12px;
-    color: var(--surface-fg-subtle);
-    border: 1px solid var(--surface-line); border-radius: var(--mctl-radius-md);
-  }
-  .step-row > span:last-child { min-width: 0; overflow-wrap: anywhere; }
-  .step-row strong { color: var(--surface-fg); font-weight: 600; }
-  .tabpanel pre {
-    margin: 0; padding: 16px 18px;
-    font-family: var(--font-mono); font-size: 13px; line-height: 1.55;
-    background: var(--surface-elevated);
-    border: 1px solid var(--surface-line);
-    border-radius: var(--mctl-radius-lg);
-    color: var(--surface-fg); overflow-x: auto;
-  }
   .tabpanel pre .c { color: var(--surface-fg-subtle); }
   .tabpanel .foot { margin: 6px 0 0; font-size: 13px; color: var(--surface-fg-subtle); }
   .tabpanel .after { margin: 0; color: var(--surface-fg-muted); }
@@ -171,20 +129,6 @@
     border: 1px solid var(--surface-line); border-radius: var(--mctl-radius-md);
     color: var(--surface-fg-muted);
   }
-
-  /* FAQ: native <details>, no cards. */
-  .faq-col { max-width: 760px; border-top: 1px solid var(--surface-line); }
-  .faq-col details { border-bottom: 1px solid var(--surface-line); }
-  .faq-col summary {
-    display: flex; justify-content: space-between; align-items: center; gap: 16px;
-    padding: 18px 4px; cursor: pointer; list-style: none;
-    font-size: 16px; font-weight: 600; color: var(--surface-fg);
-  }
-  .faq-col summary::-webkit-details-marker { display: none; }
-  .faq-col summary::after { content: "+"; font-family: var(--font-mono); font-size: 18px; color: var(--surface-fg-subtle); }
-  .faq-col details[open] summary::after { content: "\2212"; }
-  .faq-col summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .faq-col .answer { margin: 0; padding: 0 4px 18px; max-width: 64ch; font-size: 15px; line-height: 1.6; color: var(--surface-fg-muted); }
 
   /* Responsive — landing-specific only; shared breakpoints live in components.css */
   @media (max-width: 760px) {
@@ -268,7 +212,7 @@
     <span id="connect"></span>
     <h2 class="mx-title">Connect in a minute</h2>
     <div class="connect-col" id="connect-tabs">
-      <div class="tabs" role="tablist" aria-label="Client" hidden>
+      <div class="mx-tabs" role="tablist" aria-label="Client" hidden>
         <button type="button" role="tab" id="tab-claude" aria-controls="panel-claude" aria-selected="true" data-tab="claude">Claude</button>
         <button type="button" role="tab" id="tab-code" aria-controls="panel-code" aria-selected="false" tabindex="-1" data-tab="code">Claude Code</button>
         <button type="button" role="tab" id="tab-chatgpt" aria-controls="chatgpt" aria-selected="false" tabindex="-1" data-tab="chatgpt">ChatGPT</button>
@@ -277,9 +221,11 @@
 
       <div class="tabpanel" id="panel-claude" role="tabpanel" aria-labelledby="tab-claude">
         <h3>Claude</h3>
-        <div class="step-row"><span class="num">01</span><span>Open <a href="https://claude.ai/new#customize/connectors/yours" target="_blank" rel="noopener"><strong>Customize &#8594; Connectors &#8594; Add custom connector</strong></a></span></div>
-        <div class="step-row"><span class="num">02</span><span>Name <code>MCTL Assistant</code> URL <code class="url">{{.MCPURL}}</code></span></div>
-        <div class="step-row"><span class="num">03</span><span><strong>Connect</strong>, sign in with Telegram, pick <strong>Read only</strong> or <strong>Read + send</strong></span></div>
+        <ol class="mx-steps">
+          <li>Open <a href="https://claude.ai/new#customize/connectors/yours" target="_blank" rel="noopener"><strong>Customize &#8594; Connectors &#8594; Add custom connector</strong></a></li>
+          <li>Name <code>MCTL Assistant</code> URL <code class="url">{{.MCPURL}}</code></li>
+          <li><strong>Connect</strong>, sign in with Telegram, pick <strong>Read only</strong> or <strong>Read + send</strong></li>
+        </ol>
         <p class="foot">Works on mobile once added. Team &amp; Enterprise: an Owner adds it once in Organization settings.</p>
       </div>
 
@@ -291,9 +237,11 @@
 
       <div class="tabpanel" id="chatgpt" role="tabpanel" aria-labelledby="tab-chatgpt">
         <h3>ChatGPT</h3>
-        <div class="step-row"><span class="num">01</span><span>Open <a href="https://chatgpt.com/plugins?directoryTab=personal" target="_blank" rel="noopener"><strong>Plugins &#8594; Personal &#8594; Add custom MCP server</strong></a></span></div>
-        <div class="step-row"><span class="num">02</span><span>Server URL <code class="url">{{.MCPURL}}</code>, authentication <strong>OAuth</strong></span></div>
-        <div class="step-row"><span class="num">03</span><span><strong>Create as a plugin</strong> and sign in with Telegram</span></div>
+        <ol class="mx-steps">
+          <li>Open <a href="https://chatgpt.com/plugins?directoryTab=personal" target="_blank" rel="noopener"><strong>Plugins &#8594; Personal &#8594; Add custom MCP server</strong></a></li>
+          <li>Server URL <code class="url">{{.MCPURL}}</code>, authentication <strong>OAuth</strong></li>
+          <li><strong>Create as a plugin</strong> and sign in with Telegram</li>
+        </ol>
       </div>
 
       <div class="tabpanel" id="panel-other" role="tabpanel" aria-labelledby="tab-other">
@@ -369,30 +317,30 @@
   <!-- ============ FAQ ============ -->
   <section id="faq" class="mctl-site-container mctl-site-section mx-section">
     <h2 class="mx-title">Questions</h2>
-    <div class="faq-col">
+    <div class="mx-faq">
       <details open>
         <summary>Is this an official Telegram app?</summary>
-        <p class="answer">No. It is an independent, unofficial connector using the Telegram API, not affiliated with or endorsed by Telegram, Anthropic or OpenAI. It works only on the account you connect, and you remain responsible for following Telegram's terms.</p>
+        <p>No. It is an independent, unofficial connector using the Telegram API, not affiliated with or endorsed by Telegram, Anthropic or OpenAI. It works only on the account you connect, and you remain responsible for following Telegram's terms.</p>
       </details>
       <details>
         <summary>Can it send messages on my behalf?</summary>
-        <p class="answer">Only if you choose Read + send. In read-only mode <code>send_message</code> and <code>send_media</code> return a preview and nothing is delivered, and the other write tools refuse with an error. You can change this any time{{if .ShowManage}} on the <a href="/telegram/connect/manage">manage</a> page{{end}}.</p>
+        <p>Only if you choose Read + send. In read-only mode <code>send_message</code> and <code>send_media</code> return a preview and nothing is delivered, and the other write tools refuse with an error. You can change this any time{{if .ShowManage}} on the <a href="/telegram/connect/manage">manage</a> page{{end}}.</p>
       </details>
       <details>
         <summary>What does my AI assistant see?</summary>
-        <p class="answer">Your prompts, tool arguments and the results this server returns. The assistant's provider handles that traffic under its own policies. Listener-enabled Communication Agent accounts additionally store encrypted message and action content as described in <a href="/privacy">/privacy</a>.</p>
+        <p>Your prompts, tool arguments and the results this server returns. The assistant's provider handles that traffic under its own policies. Listener-enabled Communication Agent accounts additionally store encrypted message and action content as described in <a href="/privacy">/privacy</a>.</p>
       </details>
       <details>
         <summary>How do I revoke access?</summary>
-        <p class="answer">Remove the connector in Claude, disconnect{{if .ShowManage}} on the <a href="/telegram/connect/manage">manage</a> page{{else}} with the MCP tools{{end}}, or end the session in Telegram: Settings &#8594; Devices.</p>
+        <p>Remove the connector in Claude, disconnect{{if .ShowManage}} on the <a href="/telegram/connect/manage">manage</a> page{{else}} with the MCP tools{{end}}, or end the session in Telegram: Settings &#8594; Devices.</p>
       </details>
       <details>
         <summary>Which assistants does it work with?</summary>
-        <p class="answer">Claude on web, desktop and mobile, ChatGPT by URL, Claude Code, Cursor Desktop, Grok and Town work (see the <a href="/docs#client-status">client status table</a>). Gemini, VS Code, Notion, Rayrun, Hermes Agent and other MCP clients are not yet tested, and some are not admitted yet. Your client does not work? Write to <a href="mailto:support@mctl.ai">support@mctl.ai</a>.</p>
+        <p>Claude on web, desktop and mobile, ChatGPT by URL, Claude Code, Cursor Desktop, Grok and Town work (see the <a href="/docs#client-status">client status table</a>). Gemini, VS Code, Notion, Rayrun, Hermes Agent and other MCP clients are not yet tested, and some are not admitted yet. Your client does not work? Write to <a href="mailto:support@mctl.ai">support@mctl.ai</a>.</p>
       </details>
       <details>
         <summary>Is it open source?</summary>
-        <p class="answer">Yes &mdash; <a href="https://github.com/mctlhq/mctl-telegram" target="_blank" rel="noopener">github.com/mctlhq/mctl-telegram</a>. Audit the code, self-host or contribute.</p>
+        <p>Yes &mdash; <a href="https://github.com/mctlhq/mctl-telegram" target="_blank" rel="noopener">github.com/mctlhq/mctl-telegram</a>. Audit the code, self-host or contribute.</p>
       </details>
     </div>
     <p class="section-note"><a href="/docs">More in the docs</a></p>

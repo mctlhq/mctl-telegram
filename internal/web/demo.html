@@ -3,15 +3,10 @@
 <head>
 {{template "ui_head" .}}
 <style>
-  /* Page-specific prose styling, built on the shared design tokens. Headings
-     (h2) and tables come from the shared components.css. */
-  p { color: var(--text-dim); line-height: 1.6; }
-  p strong { color: var(--text); }
-
   /* Responsive 16:9 video frame for iframe embeds. display:block
      plus absolutely positioned media leaves no empty band under the video. */
   .video-frame {
-    display: block; position: relative; width: 100%; margin: 0 0 8px;
+    display: block; position: relative; width: 100%; max-width: 60rem; margin: 40px 0 0;
     aspect-ratio: 16 / 9; background: var(--surface-elevated);
     border: 1px solid var(--border-interactive); border-radius: 12px;
     box-shadow: var(--shadow-md);
@@ -39,28 +34,7 @@
 
   .video-link { margin: 8px 0; }
 
-  /* Capability list for the app: a responsive card grid. The browser's own
-     list marker is switched off so each item shows exactly one number, the
-     neutral counter chip. */
-  ol.covers {
-    list-style: none; counter-reset: cov; padding: 0; margin: 14px 0;
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px;
-  }
-  ol.covers > li {
-    counter-increment: cov; position: relative; padding: 14px 16px 14px 52px;
-    border: 1px solid var(--border); border-radius: var(--mctl-radius-lg);
-    margin: 0; background: var(--surface);
-  }
-  ol.covers > li::marker { content: none; }
-  ol.covers > li::before {
-    content: counter(cov); position: absolute; left: 14px; top: 14px;
-    width: 26px; height: 26px; border-radius: var(--mctl-radius-md);
-    display: flex; align-items: center; justify-content: center;
-    font-family: var(--font-mono); font-size: 12px; font-weight: 600;
-    background: var(--surface-2); color: var(--marker-fg); border: 1px solid var(--border);
-  }
-  ol.covers li .t { font-weight: 600; color: var(--text); }
-  ol.covers li .d { display: block; margin-top: 3px; font-size: 14px; color: var(--text-dim); line-height: 1.55; }
+  .covers .t { display: block; font-weight: 600; color: var(--mx-ink); }
 
   .cta { display: flex; flex-wrap: wrap; gap: 12px; margin: 28px 0 4px; }
 
@@ -70,16 +44,12 @@
 
 {{template "ui_topbar" .}}
 
-<main class="mctl-site-container page">
-<div class="mctl-site-prose">
+<main class="mctl-site-container mx-doc">
 
-  <section class="hero" style="margin-top: 0;">
-    <div class="eyebrow">
-      <span>Demo</span>
-    </div>
-    <h1>MCTL <span class="accent">demo</span></h1>
-    <p class="lead">A short walkthrough showing how MCTL connects your Telegram account to AI assistants to search chats, summarize messages, draft replies, and preview sends before delivery.</p>
-  </section>
+  <header>
+    <h1>MCTL <em>demo</em></h1>
+    <p class="mx-hero-lead">A short walkthrough showing how MCTL connects your Telegram account to AI assistants to search chats, summarize messages, draft replies, and preview sends before delivery.</p>
+  </header>
 
   {{if eq .VideoKind "youtube"}}
   <div class="video-frame">
@@ -105,7 +75,7 @@
   {{end}}
 
   <h2>What MCTL can do</h2>
-  <ol class="covers">
+  <ol class="mx-steps covers">
     <li><span class="t">Authorize a Telegram account</span><span class="d">Connect only the Telegram account you own and control.</span></li>
     <li><span class="t">Search chats and messages</span><span class="d">Find relevant chats or messages from the connected account.</span></li>
     <li><span class="t">Summarize unread or recent messages</span><span class="d">Generate a concise summary of recent Telegram activity.</span></li>
@@ -121,7 +91,6 @@
 
   <p class="cta"><a class="mx-button" href="/#claude">Connect your account &#8594;</a> <a class="mx-button mx-button--quiet" href="/docs">Read the docs &#8594;</a></p>
 
-</div>
 </main>
 
 {{template "ui_footer" .}}

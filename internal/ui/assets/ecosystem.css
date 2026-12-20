@@ -1,4 +1,4 @@
-/* @mctlhq/css 0.26.0 — ecosystem.css. */
+/* @mctlhq/css 0.27.0 — ecosystem.css. */
 /* Public sites. Independent of the admin and Mini App theme layers.
    Three faces: Syne for the wordmark, Space Grotesk for headings, Onest for
    the rest. The host provides Onest; keep this file beside the other two. */
@@ -678,6 +678,326 @@
   background: none;
   color: inherit;
   font: inherit;
+}
+/* A content page (docs, setup, privacy, terms), the same on every site:
+     <article class="mx-doc">
+       <h1>Privacy and <em>data handling</em></h1>
+       <p class="mx-hero-lead">What we store and for how long.</p>
+       <nav class="mx-toc" aria-label="On this page"><a href="#a">Data</a></nav>
+       <h2 id="a">Data</h2> ...
+     </article>
+   Plain headings, text and lists need no class, so generated HTML fits. Text
+   keeps a reading width; tables, cards and grids may use the whole page. */
+.mx-site .mx-doc {
+  --mx-measure: 45rem;
+  box-sizing: border-box;
+  min-width: 0;
+  padding-block: clamp(2rem, 4vw, 3.5rem);
+  color: var(--mx-muted);
+  font: 440 1rem/1.65 var(--mx-type);
+  letter-spacing: normal;
+  text-align: start;
+}
+.mx-site .mx-doc :is(header, section) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.mx-site .mx-doc :is(h1, h2, h3, p, ul, ol, dl, pre, blockquote) {
+  max-width: var(--mx-measure);
+}
+.mx-site .mx-doc h1 {
+  margin: 0;
+  color: var(--mx-ink);
+  font: 300 clamp(2rem, 4vw, 3rem) / 1.12 var(--mx-display);
+  letter-spacing: -0.055em;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+.mx-site .mx-doc h1 em {
+  color: var(--mx-mark);
+  font-style: normal;
+}
+.mx-site .mx-doc .mx-hero-lead {
+  max-width: 40rem;
+  margin-top: 1rem;
+}
+.mx-site .mx-doc h2 {
+  margin: 3rem 0 1rem;
+  padding: 0;
+  border: 0;
+  color: var(--mx-ink);
+  font: 400 clamp(1.375rem, 2vw, 1.625rem) / 1.25 var(--mx-display);
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+}
+.mx-site .mx-doc h3 {
+  margin: 2rem 0 0.5rem;
+  color: var(--mx-ink);
+  font: 600 1.0625rem/1.4 var(--mx-type);
+  letter-spacing: normal;
+}
+.mx-site .mx-doc :is(p, ul, ol, dl, pre, blockquote) {
+  margin-block: 0 1rem;
+}
+.mx-site .mx-doc h1 + p {
+  margin-top: 1rem;
+}
+.mx-site .mx-doc > .mx-endpoint {
+  max-width: var(--mx-measure);
+}
+.mx-site .mx-doc :is(p:not([class]), li, dd, td, blockquote) {
+  color: var(--mx-muted);
+  font-size: inherit;
+  line-height: inherit;
+}
+.mx-site .mx-doc :is(strong, b, dt) {
+  color: var(--mx-ink);
+  font-weight: 600;
+}
+.mx-site .mx-doc :is(ul, ol):not([class]) {
+  padding-inline-start: 1.35rem;
+}
+.mx-site .mx-doc ul:not([class]) {
+  list-style: disc;
+}
+.mx-site .mx-doc ol:not([class]) {
+  list-style: decimal;
+}
+.mx-site .mx-doc li {
+  margin-block: 0 0.5rem;
+  overflow-wrap: anywhere;
+}
+.mx-site .mx-doc li > :is(ul, ol, pre) {
+  margin-block: 0.5rem;
+}
+.mx-site .mx-doc li::marker {
+  color: var(--mx-muted);
+}
+.mx-site .mx-doc .mx-updated {
+  margin-top: 1rem;
+  font-size: 0.875rem;
+}
+.mx-site .mx-doc :is(.mx-card, .mx-callout) > :first-child {
+  margin-top: 0;
+}
+.mx-site .mx-doc :is(.mx-card, .mx-callout) > :last-child {
+  margin-bottom: 0;
+}
+/* Links to the sections of the page, and between the pages of one guide. */
+.mx-site .mx-toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1.75rem 0 0;
+}
+.mx-site .mx-toc a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 0.8rem;
+  border: 1px solid var(--mx-line);
+  border-radius: 6px;
+  color: var(--mx-ink);
+  font: 500 0.875rem/1.3 var(--mx-type);
+  text-decoration: none;
+}
+.mx-site .mx-toc a:is(:hover, [aria-current]) {
+  border-color: var(--mx-muted);
+  background: var(--mx-soft);
+}
+/* A table in its own scrolling box: <div class="mx-table" tabindex="0"
+   role="region" aria-label="...">. A bare table scrolls by itself. */
+.mx-site .mx-table,
+.mx-site .mx-doc > table {
+  max-width: 60rem;
+  margin-block: 0 1.5rem;
+  border: 1px solid var(--mx-line);
+  border-radius: 8px;
+  overflow-x: auto;
+}
+.mx-site .mx-doc > table {
+  display: block;
+  width: fit-content;
+}
+.mx-site .mx-table table {
+  width: 100%;
+  margin: 0;
+  border: 0;
+}
+.mx-site :is(.mx-table, .mx-doc) table {
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.mx-site :is(.mx-table, .mx-doc) table :is(th, td) {
+  min-width: 7rem;
+  padding: 0.65rem 0.9rem;
+  border: 0;
+  border-bottom: 1px solid var(--mx-line);
+  background: none;
+  color: var(--mx-muted);
+  font-size: inherit;
+  overflow-wrap: break-word;
+  text-align: start;
+  vertical-align: top;
+}
+/* Four columns need room: on a phone the box scrolls instead of squeezing. */
+.mx-site .mx-table table:has(th:nth-child(4)) {
+  min-width: 44rem;
+}
+.mx-site :is(.mx-table, .mx-doc) table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.mx-site :is(.mx-table, .mx-doc) table th {
+  color: var(--mx-ink);
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.mx-site :is(.mx-table, .mx-doc) table thead th {
+  background: var(--mx-soft);
+}
+.mx-site :is(.mx-table, .mx-doc) table tbody tr {
+  background: none;
+}
+/* Numbered steps: <ol class="mx-steps"><li>...</li></ol>. */
+.mx-site .mx-steps {
+  max-width: 45rem;
+  margin-block: 0 1.5rem;
+  padding: 0;
+  list-style: none;
+  counter-reset: mx-step;
+}
+.mx-site .mx-steps > li {
+  position: relative;
+  margin: 0;
+  padding: 1rem 0 1rem 2.75rem;
+  border: 0;
+  border-bottom: 1px solid var(--mx-line);
+  border-radius: 0;
+  background: none;
+  counter-increment: mx-step;
+}
+.mx-site .mx-steps > li:last-child {
+  border-bottom: 0;
+}
+.mx-site .mx-steps > li::before {
+  content: counter(mx-step);
+  box-sizing: border-box;
+  position: absolute;
+  inset-block-start: 1rem;
+  inset-inline-start: 0;
+  width: 1.75rem;
+  border: 1px solid var(--mx-line);
+  border-radius: 6px;
+  color: var(--mx-ink);
+  font: 500 0.8125rem/1.625rem var(--mx-mono);
+  text-align: center;
+}
+/* Tabs: role="tablist" with role="tab" buttons; the site switches panels. The
+   active tab has the underline the service row uses. */
+.mx-site .mx-tabs {
+  display: flex;
+  gap: 1.5rem;
+  margin: 0 0 1.5rem;
+  border-bottom: 1px solid var(--mx-line);
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+.mx-site .mx-tabs[hidden] {
+  display: none;
+}
+.mx-site .mx-tabs [role='tab'] {
+  box-sizing: border-box;
+  flex: none;
+  width: auto;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--mx-muted);
+  font: 500 0.95rem/1.4 var(--mx-type);
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mx-site .mx-tabs [role='tab']:is(:hover, [aria-selected='true']) {
+  color: var(--mx-ink);
+}
+.mx-site .mx-tabs [role='tab'][aria-selected='true'] {
+  border-bottom-color: var(--mx-mark);
+}
+.mx-site .mx-tabs [role='tab']:focus-visible {
+  outline: 2px solid var(--mx-accent);
+  outline-offset: -2px;
+}
+/* Questions that open in place: <div class="mx-faq"><details>...</details>. */
+.mx-site .mx-faq {
+  max-width: 45rem;
+  border-top: 1px solid var(--mx-line);
+}
+.mx-site .mx-faq > details {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--mx-line);
+  color: var(--mx-muted);
+}
+.mx-site .mx-faq > details > summary {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 48px;
+  padding: 0.5rem 0;
+  color: var(--mx-ink);
+  font: 600 1rem/1.4 var(--mx-type);
+  list-style: none;
+  cursor: pointer;
+}
+.mx-site .mx-faq > details > summary::-webkit-details-marker {
+  display: none;
+}
+.mx-site .mx-faq > details > summary::before {
+  content: none;
+}
+.mx-site .mx-faq > details > summary::after {
+  content: '+';
+  color: var(--mx-muted);
+  font: 400 1.25rem/1 var(--mx-mono);
+}
+.mx-site .mx-faq > details[open] > summary::after {
+  content: '\2212';
+}
+.mx-site .mx-faq > details > summary:focus-visible {
+  outline: 2px solid var(--mx-accent);
+  outline-offset: 2px;
+}
+.mx-site .mx-faq > details > p {
+  margin: 0;
+  padding-bottom: 1rem;
+}
+/* Something to know before reading on; --warn when ignoring it costs. */
+.mx-site .mx-callout {
+  box-sizing: border-box;
+  max-width: 45rem;
+  margin-block: 1.5rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--mx-line);
+  border-radius: 8px;
+  background: var(--mx-soft);
+  color: var(--mx-muted);
+}
+.mx-site .mx-callout--warn {
+  border-color: var(--mx-mark);
+}
+.mx-site .mx-callout > :last-child {
+  margin-bottom: 0;
 }
 .mx-foot {
   border-top: 1px solid var(--mx-line);
