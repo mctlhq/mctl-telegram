@@ -737,7 +737,7 @@
   font: 600 1.0625rem/1.4 var(--mx-type);
   letter-spacing: normal;
 }
-.mx-site .mx-doc :is(p, ul, ol, dl, pre, blockquote) {
+.mx-site .mx-doc :is(p, ul, ol, dl, pre, blockquote):not(:where(.mx-steps)) {
   margin-block: 0 1rem;
 }
 .mx-site .mx-doc h1 + p {
@@ -809,14 +809,14 @@
 /* A table in its own scrolling box: <div class="mx-table" tabindex="0"
    role="region" aria-label="...">. A bare table scrolls by itself. */
 .mx-site .mx-table,
-.mx-site .mx-doc > table {
-  max-width: 60rem;
+.mx-site .mx-doc table:not(.mx-table *) {
+  max-width: min(100%, 60rem);
   margin-block: 0 1.5rem;
   border: 1px solid var(--mx-line);
   border-radius: 8px;
   overflow-x: auto;
 }
-.mx-site .mx-doc > table {
+.mx-site .mx-doc table:not(.mx-table *) {
   display: block;
   width: fit-content;
 }
@@ -861,15 +861,16 @@
 .mx-site :is(.mx-table, .mx-doc) table tbody tr {
   background: none;
 }
-/* Numbered steps: <ol class="mx-steps"><li>...</li></ol>. */
+/* Numbered steps: <ol class="mx-steps"><li>...</li></ol>. The number is the
+   list's own, so start, reversed and value work. */
 .mx-site .mx-steps {
   max-width: 45rem;
   margin-block: 0 1.5rem;
   padding: 0;
   list-style: none;
-  counter-reset: mx-step;
 }
 .mx-site .mx-steps > li {
+  display: list-item;
   position: relative;
   margin: 0;
   padding: 1rem 0 1rem 2.75rem;
@@ -877,13 +878,12 @@
   border-bottom: 1px solid var(--mx-line);
   border-radius: 0;
   background: none;
-  counter-increment: mx-step;
 }
 .mx-site .mx-steps > li:last-child {
   border-bottom: 0;
 }
 .mx-site .mx-steps > li::before {
-  content: counter(mx-step);
+  content: counter(list-item);
   box-sizing: border-box;
   position: absolute;
   inset-block-start: 1rem;
@@ -967,12 +967,12 @@
   content: none;
 }
 .mx-site .mx-faq > details > summary::after {
-  content: '+';
+  content: '+' / '';
   color: var(--mx-muted);
   font: 400 1.25rem/1 var(--mx-mono);
 }
 .mx-site .mx-faq > details[open] > summary::after {
-  content: '\2212';
+  content: '\2212' / '';
 }
 .mx-site .mx-faq > details > summary:focus-visible {
   outline: 2px solid var(--mx-accent);
