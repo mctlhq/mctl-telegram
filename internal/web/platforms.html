@@ -2,33 +2,17 @@
 <html lang="en" class="mx-site">
 <head>
 {{template "ui_head" .}}
-<style>
-  /* Page-specific prose styling, built on the shared design tokens. Headings
-     (h2) and tables come from the shared components.css. */
-  h3 { font-size: 16px; font-weight: 600; color: var(--text); margin: 22px 0 8px; }
-  /* Runtime status and "to be published" items use the shared neutral .note. */
-  .note strong { color: var(--text); }
-  ul, ol { color: var(--text-dim); padding-left: 22px; margin: 12px 0; }
-  /* 1.75, not the prose leading: inline code chips on adjacent lines of one
-     item would otherwise touch. */
-  .page li { margin-bottom: 8px; line-height: 1.75; }
-  li strong { color: var(--text); }
-</style>
 </head>
 <body>
 
 {{template "ui_topbar" .}}
 
-<main class="mctl-site-container page">
-<div class="mctl-site-prose">
+<main class="mctl-site-container mx-doc">
 
-  <section class="hero" style="margin-top: 0;">
-    <div class="eyebrow">
-      <span>For agent platforms</span>
-    </div>
-    <h1>Connect your users to <span class="accent">Telegram</span></h1>
-    <p class="lead">This page is for agent platforms and MCP gateways that connect many users to <code class="url">{{.MCPURL}}</code>. It covers how a client is admitted, what it may do, the limits it runs under, and how access ends. The limits and the CIMD status below are read from this deployment's running configuration.</p>
-  </section>
+  <header>
+    <h1>Connect your users to <em>Telegram</em></h1>
+    <p class="mx-hero-lead">This page is for agent platforms and MCP gateways that connect many users to <code class="url">{{.MCPURL}}</code>. It covers how a client is admitted, what it may do, the limits it runs under, and how access ends. The limits and the CIMD status below are read from this deployment's running configuration.</p>
+  </header>
 
   <h2>Who this is for</h2>
   <p>A platform that lets its own users bring a Telegram account into an AI agent: one OAuth client on your side, one Telegram sign-in per user, each user's access confined to their own account. Individual users connecting Claude or ChatGPT need none of this page; <a href="/#claude">the landing page</a> and <a href="/docs">/docs</a> cover them.</p>
@@ -55,7 +39,7 @@
   "jwks_uri": "https://platform.example/oauth/jwks.json"
 }</code></pre>
   <p>For a public client, set <code>token_endpoint_auth_method</code> to <code>none</code> and leave out the last two fields.</p>
-  <div class="note"><strong>On this deployment:</strong>
+  <div class="mx-callout"><strong>On this deployment:</strong>
     {{if .CIMDAccept}}CIMD is accepted for approved hosts.{{else}}CIMD is not enabled.{{end}}
     {{if .CIMDAdvertise}}Discovery advertises it (<code>client_id_metadata_document_supported</code>).{{else}}Discovery does not advertise it yet, so a client that checks <code>client_id_metadata_document_supported</code> before using a URL <code>client_id</code> will register with DCR instead.{{end}}</div>
 
@@ -87,7 +71,7 @@
   </ul>
   <p>Not on the list? Send the details below to <a href="mailto:support@mctl.ai">support@mctl.ai</a>.</p>
   <h2>Endpoints and discovery</h2>
-  <div class="table-scroll">
+  <div class="mx-table" role="region" aria-label="Endpoints and discovery" tabindex="0">
   <table>
     <thead><tr><th>Purpose</th><th>Endpoint</th></tr></thead>
     <tbody>
@@ -101,7 +85,7 @@
   <p>Authorization code with PKCE <code>S256</code> only. Users sign in with Telegram's own OpenID Connect provider; your platform never sees a phone number or a login code.</p>
 
   <h2>Scopes and consent</h2>
-  <div class="table-scroll">
+  <div class="mx-table" role="region" aria-label="Scopes and consent" tabindex="0">
   <table>
     <thead><tr><th>Scope</th><th>Grants</th></tr></thead>
     <tbody>
@@ -129,7 +113,7 @@
   <p>A binding matches your CIMD <code>client_id</code> or a redirect URI; ask at <a href="mailto:support@mctl.ai">support@mctl.ai</a>. Details: <a href="https://github.com/mctlhq/mctl-telegram/blob/main/docs/design/core-profiles.md" target="_blank" rel="noopener">docs/design/core-profiles.md</a>.</p>
 
   <h2>Limits on this deployment</h2>
-  <div class="table-scroll">
+  <div class="mx-table" role="region" aria-label="Limits on this deployment" tabindex="0">
   <table>
     <thead><tr><th>Limit</th><th>Value</th></tr></thead>
     <tbody>
@@ -154,7 +138,7 @@
   </ul>
 
   <h2>Reliability</h2>
-  <div class="table-scroll">
+  <div class="mx-table" role="region" aria-label="Reliability" tabindex="0">
   <table>
     <thead><tr><th>Objective (28-day window)</th><th>Target</th></tr></thead>
     <tbody>
@@ -166,7 +150,7 @@
   </table>
   </div>
   <p>These are internal objectives with burn-rate alerting, not a contractual SLA. A canary checks OAuth discovery and a read-only tool call every 10 minutes. The service runs as a single replica, so a deploy is a short interruption. Retry token requests and read tools with backoff when the connection drops or the server is briefly unavailable; Telegram flood limits arrive as tool errors with their own retry delay (see below). Do not blindly retry a send whose outcome you did not see: <code>send_message</code>, <code>send_media</code> and <code>forward_messages</code> are not idempotent, so re-read the chat first. <code>send_reply</code> is the exception: its confirmation token sends at most once, so repeating it with the same token cannot send twice.</p>
-  <div class="note"><strong>To be published:</strong> a public status page and the terms of a service-level agreement for platforms.</div>
+  <div class="mx-callout"><strong>To be published:</strong> a public status page and the terms of a service-level agreement for platforms.</div>
 
   <h2>Errors your client will see</h2>
   <p><a href="https://github.com/mctlhq/mctl-telegram/blob/main/docs/troubleshooting.md" target="_blank" rel="noopener">docs/troubleshooting.md</a> lists the error families clients actually hit, with the fix for each: expired access tokens, a revoked Telegram session (<code>AUTH_KEY_UNREGISTERED</code>), Telegram flood limits, redirect URI refusals and transient Telegram failures.</p>
@@ -185,7 +169,7 @@
 
   <h2>Who runs this service</h2>
   <p>MCTL Assistant is an unofficial third-party connector using the Telegram API, and an independent open-source project, not affiliated with Telegram, Anthropic or OpenAI. The source is at <a href="https://github.com/mctlhq/mctl-telegram" target="_blank" rel="noopener">github.com/mctlhq/mctl-telegram</a>.</p>
-  <div class="note"><strong>To be published:</strong> the operating legal entity, its jurisdiction and governing law, data location, and the list of subprocessors.</div>
+  <div class="mx-callout"><strong>To be published:</strong> the operating legal entity, its jurisdiction and governing law, data location, and the list of subprocessors.</div>
 
   <h2>Contact</h2>
   <ul>
@@ -193,7 +177,6 @@
     <li>Security reports: see <a href="/security">/security</a></li>
   </ul>
 
-</div>
 </main>
 
 {{template "ui_footer" .}}

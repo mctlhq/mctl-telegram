@@ -513,7 +513,7 @@ var connectSuccessTemplate = template.Must(template.New("connectSuccess").Parse(
     </ul>
     <p class="meta">Then ask: &#8220;list my recent Telegram chats&#8221;, or pick a prompt from
        the <a href="/examples">examples</a>.</p>
-    <p class="note">A new session called &#8220;MCTL Assistant&#8221; will appear in
+    <p class="mx-callout">A new session called &#8220;MCTL Assistant&#8221; will appear in
        your Telegram&#8217;s <strong>Active Sessions</strong> (Settings &#8594; Privacy and Security
        &#8594; Active Sessions). This is normal &#8212; it is the session this connector uses to
        access your account under the permissions you selected.</p>

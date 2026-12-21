@@ -7,19 +7,15 @@
 
 {{template "ui_topbar" .}}
 
-<main class="mctl-site-container page">
-<div class="mctl-site-prose">
+<main class="mctl-site-container mx-doc">
 
-  <section class="hero" style="margin-top: 0;">
-    <div class="eyebrow">
-      <span>Product updates</span>
-    </div>
-    <h1>Product <span class="accent">updates</span></h1>
-    <p class="lead">
+  <header>
+    <h1>Product <em>updates</em></h1>
+    <p class="mx-hero-lead">
       What changed in MCTL, reviewed and grouped by release. The same text is used for the client
       broadcast digest sent through Telegram.
     </p>
-  </section>
+  </header>
 
   {{if .LoadErr}}
   <section id="notice">
@@ -33,16 +29,14 @@
   {{else}}
   {{range .Groups}}
   <section>
-    <div class="section-head">
-      <h2>{{if .Release}}{{.Release}}{{else}}Other{{end}}</h2>
-    </div>
+    <h2>{{if .Release}}{{.Release}}{{else}}Other{{end}}</h2>
     {{range .Entries}}
     <div class="update-entry">
       <h3>{{.Title}}{{if .DocsOnly}} <span class="muted">(not sent as a message)</span>{{end}}</h3>
       <p class="muted">{{.Kind}}{{if .Tools}} · {{range $i, $t := .Tools}}{{if $i}}, {{end}}{{$t}}{{end}}{{end}}</p>
       <p>{{.Summary}}</p>
       {{if .Links}}
-      <ul class="ctrl">
+      <ul>
         {{range .Links}}<li><a href="{{.}}" target="_blank" rel="noopener">{{.}}</a></li>{{end}}
       </ul>
       {{end}}
@@ -52,7 +46,6 @@
   {{end}}
   {{end}}
 
-</div>
 </main>
 
 {{template "ui_footer" .}}
