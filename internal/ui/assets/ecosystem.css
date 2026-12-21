@@ -698,7 +698,10 @@
   letter-spacing: normal;
   text-align: start;
 }
-.mx-site .mx-doc :is(header, section) {
+/* A section that is itself a card, hero or other shared part keeps its box. */
+.mx-site
+  .mx-doc
+  :is(header, section):not(:where(.mx-card, .mx-callout, .mx-hero, .mx-section, .mx-faq)) {
   margin: 0;
   padding: 0;
   border: 0;
@@ -708,6 +711,8 @@
 }
 .mx-site .mx-doc h1 {
   margin: 0;
+  padding: 0;
+  border: 0;
   color: var(--mx-ink);
   font: 300 clamp(2rem, 4vw, 3rem) / 1.12 var(--mx-display);
   letter-spacing: -0.055em;
@@ -802,23 +807,24 @@
   font: 500 0.875rem/1.3 var(--mx-type);
   text-decoration: none;
 }
-.mx-site .mx-toc a:is(:hover, [aria-current]) {
+.mx-site .mx-toc a:is(:hover, [aria-current]:not([aria-current='false'], [aria-current=''])) {
   border-color: var(--mx-muted);
   background: var(--mx-soft);
 }
 /* A table in its own scrolling box: <div class="mx-table" tabindex="0"
-   role="region" aria-label="...">. A bare table scrolls by itself. */
+   role="region" aria-label="...">. A bare table
+   wraps to fit instead, as it has no focus target to scroll from. A table wider
+   than a phone belongs in .mx-table. */
 .mx-site .mx-table,
 .mx-site .mx-doc table:not(.mx-table *) {
+  box-sizing: border-box;
   max-width: min(100%, 60rem);
   margin-block: 0 1.5rem;
   border: 1px solid var(--mx-line);
+}
+.mx-site .mx-table {
   border-radius: 8px;
   overflow-x: auto;
-}
-.mx-site .mx-doc table:not(.mx-table *) {
-  display: block;
-  width: fit-content;
 }
 .mx-site .mx-table table {
   width: 100%;
@@ -841,6 +847,11 @@
   overflow-wrap: break-word;
   text-align: start;
   vertical-align: top;
+}
+.mx-site .mx-doc table:not(.mx-table *) :is(th, td) {
+  min-width: 0;
+  padding-inline: 0.6rem;
+  overflow-wrap: anywhere;
 }
 /* Four columns need room: on a phone the box scrolls instead of squeezing. */
 .mx-site .mx-table table:has(th:nth-child(4)) {
@@ -873,7 +884,8 @@
   display: list-item;
   position: relative;
   margin: 0;
-  padding: 1rem 0 1rem 2.75rem;
+  padding-block: 1rem;
+  padding-inline: 2.75rem 0;
   border: 0;
   border-bottom: 1px solid var(--mx-line);
   border-radius: 0;
@@ -904,9 +916,6 @@
   border-bottom: 1px solid var(--mx-line);
   overflow: auto hidden;
   scrollbar-width: none;
-}
-.mx-site .mx-tabs[hidden] {
-  display: none;
 }
 .mx-site .mx-tabs [role='tab'] {
   box-sizing: border-box;
@@ -967,11 +976,13 @@
   content: none;
 }
 .mx-site .mx-faq > details > summary::after {
+  content: '+';
   content: '+' / '';
   color: var(--mx-muted);
   font: 400 1.25rem/1 var(--mx-mono);
 }
 .mx-site .mx-faq > details[open] > summary::after {
+  content: '\2212';
   content: '\2212' / '';
 }
 .mx-site .mx-faq > details > summary:focus-visible {
@@ -998,6 +1009,17 @@
 }
 .mx-site .mx-callout > :last-child {
   margin-bottom: 0;
+}
+/* The parts above set display, which would show what a page has hidden. This
+   covers the parts and anything in them, so a new part needs no own rule. */
+.mx-site
+  :is(.mx-doc, .mx-toc, .mx-table, .mx-steps, .mx-tabs, .mx-faq, .mx-callout)[hidden]:not(
+    [hidden='until-found']
+  ),
+.mx-site
+  :is(.mx-doc, .mx-toc, .mx-table, .mx-steps, .mx-tabs, .mx-faq, .mx-callout)
+  [hidden]:not([hidden='until-found']) {
+  display: none !important;
 }
 .mx-foot {
   border-top: 1px solid var(--mx-line);
