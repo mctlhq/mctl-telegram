@@ -75,12 +75,16 @@ func llmsTxtHandler(publicBaseURL, mcpPath string, pages []publicPage) http.Hand
 			if !p.Index || p.Page == nil {
 				continue
 			}
-			title := p.Path
-			var description string
-			if src, err := renderPage(r, p.Page, p.Path); err == nil {
-				if t, d := pageMeta(src); t != "" {
-					title, description = t, d
-				}
+			// A page that fails to render fails the index: a partial
+			// llms.txt served as 200 would read as complete.
+			src, err := renderPage(r, p.Page, p.Path)
+			if err != nil {
+				http.Error(w, "render llms.txt", http.StatusInternalServerError)
+				return
+			}
+			title, description := pageMeta(src)
+			if title == "" {
+				title = p.Path
 			}
 			if p.Path == PathLanding {
 				summary = description

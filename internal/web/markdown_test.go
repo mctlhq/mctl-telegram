@@ -276,6 +276,13 @@ func TestWantsMarkdown(t *testing.T) {
 		"application/json, text/event-stream":    false,
 		"text/plain, text/markdown; level=1":     true,
 		"text/markdownx; q=1, text/markdown;q=0": false,
+		// Commas and semicolons inside quoted values are not separators.
+		`text/html; foo="x,text/markdown,y"`:  false,
+		`text/html; foo="x,y", text/markdown`: true,
+		`text/html; foo="a\",text/markdown"`:  false,
+		`text/markdown; p="a,b"; q=0`:         false,
+		`text/markdown; p="a;q=0"`:            true,
+		"TEXT/MARKDOWN":                       true,
 	} {
 		if got := wantsMarkdown(accept); got != want {
 			t.Errorf("wantsMarkdown(%q) = %v, want %v", accept, got, want)
@@ -394,7 +401,7 @@ y</code></pre>
 	<table><thead><tr><th>A</th><th>B|C</th></tr></thead><tbody><tr><td>1</td><td><code>x</code></td></tr></tbody></table>
 	<dl><dt>Term</dt><dd>Def.</dd></dl>
 	</main><footer>Foot</footer></body></html>`
-	got, err := htmlToMarkdown([]byte(src), "https://tg.example.test")
+	got, err := htmlToMarkdown([]byte(src), "https://tg.example.test", "/docs")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -404,7 +411,7 @@ y</code></pre>
 		`a\*b\_c \[d\] \<script>x\</script> ` + "\\`tick\\`",
 		"```a `` b```",
 		"````\nx\n```\ny\n````",
-		"1. **Add it** Paste.\n2. Nested\n  - inner",
+		"1. **Add it** Paste.\n2. Nested\n   - inner",
 		"| A | B\\|C |\n| --- | --- |\n| 1 | `x` |",
 		"**Term**",
 		"Def.",
@@ -465,5 +472,111 @@ func TestLLMSTxt_AccessQuotesPages(t *testing.T) {
 		if !strings.Contains(all.String(), line) {
 			t.Errorf("no page says %q any more; update llmsAccess from the page", line)
 		}
+	}
+}
+
+// Several Accept fields are one list (RFC 9110 5.3).
+func TestNegotiation_SplitAcceptFields(t *testing.T) {
+	mux := newPublicMux(t, false)
+	req := httptest.NewRequest(http.MethodGet, "/docs", nil)
+	req.Header.Add("Accept", "text/html;q=0.5")
+	req.Header.Add("Accept", "text/markdown")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if ct := rec.Header().Get("Content-Type"); ct != markdownContentType {
+		t.Errorf("two Accept fields, the second text/markdown: Content-Type %q", ct)
+	}
+}
+
+func mdOf(t *testing.T, mainHTML, pagePath string) string {
+	t.Helper()
+	got, err := htmlToMarkdown([]byte("<html><body><main>"+mainHTML+"</main></body></html>"), "https://tg.example.test", pagePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// Page text never turns into block syntax at the start of a line.
+func TestHTMLToMarkdown_EscapesBlockSyntax(t *testing.T) {
+	for in, want := range map[string]string{
+		"<p>---</p>":                `\---`,
+		"<p># not a title</p>":      `\# not a title`,
+		"<p>1. not a list</p>":      `1\. not a list`,
+		"<p>2) not a list</p>":      `2\) not a list`,
+		"<p>> not a quote</p>":      `\> not a quote`,
+		"<p>- not a list</p>":       `\- not a list`,
+		"<p>+ not a list</p>":       `\+ not a list`,
+		"<p>| a | b |</p>":          `\| a \| b \|`,
+		"<p>===</p>":                `\===`,
+		"<p>~~~</p>":                `\~~~`,
+		"<ul><li>1. item</li></ul>": `- 1\. item`,
+	} {
+		got := strings.TrimSuffix(mdOf(t, in, "/"), "\n")
+		if got != want && !(strings.HasPrefix(in, "<p>|") && got == `\| a | b |`) {
+			t.Errorf("%s -> %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestHTMLToMarkdown_ListNesting(t *testing.T) {
+	for in, want := range map[string]string{
+		"<ul><li>Top<div><ul><li>inner</li></ul></div></li></ul>":                    "- Top\n  - inner",
+		"<ol><li>Top<div><ol><li>a</li><li>b</li></ol></div></li><li>Next</li></ol>": "1. Top\n   1. a\n   2. b\n2. Next",
+		"<ul><li><p>Para</p><p>Second</p></li></ul>":                                 "- Para\n\n  Second",
+		"<ol><li>One<ul><li>x<ol><li>deep</li></ol></li></ul></li></ol>":             "1. One\n   - x\n     1. deep",
+	} {
+		if got := strings.TrimSuffix(mdOf(t, in, "/"), "\n"); got != want {
+			t.Errorf("%s ->\n%s\nwant\n%s", in, got, want)
+		}
+	}
+}
+
+func TestHTMLToMarkdown_NoInputs(t *testing.T) {
+	got := mdOf(t, `<p>Before <input type="hidden" name="csrf" value="SECRET1"><input hidden value="SECRET2"><input readonly value="SECRET3"><input type="text" value="SECRET4"> after</p>`, "/")
+	if strings.Contains(got, "SECRET") {
+		t.Errorf("an input value leaked into the copy: %q", got)
+	}
+}
+
+func TestHTMLToMarkdown_Links(t *testing.T) {
+	for href, want := range map[string]string{
+		"owner":                      "https://tg.example.test/docs/local-bridge/owner",
+		"../limits":                  "https://tg.example.test/docs/limits",
+		"?tab=x":                     "https://tg.example.test/docs/local-bridge/quickstart?tab=x",
+		"/security":                  "https://tg.example.test/security",
+		"https://ex.example/a(b)<c>": "https://ex.example/a%28b%29%3Cc%3E",
+		"https://ex.example/a b":     "https://ex.example/a%20b",
+		`https://ex.example/a\b`:     "https://ex.example/a%5Cb",
+		"mailto:support@mctl.ai":     "mailto:support@mctl.ai",
+		"//evil.example/x":           "",
+		`/\evil.example/x`:           "",
+		"java\tscript:alert(1)":      "",
+		"javascript:alert(1)":        "",
+		"data:text/html,x":           "",
+		"#section":                   "",
+		"ftp://ex.example/f":         "",
+	} {
+		got := mdOf(t, `<p><a href="`+html.EscapeString(href)+`">text</a></p>`, "/docs/local-bridge/quickstart")
+		wantMD := "text\n"
+		if want != "" {
+			wantMD = "[text](" + want + ")\n"
+		}
+		if got != wantMD {
+			t.Errorf("href %q -> %q, want %q", href, got, wantMD)
+		}
+	}
+}
+
+// A page that fails to render fails llms.txt instead of a partial 200.
+func TestLLMSTxt_RenderFailureIs500(t *testing.T) {
+	broken := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	})
+	h := llmsTxtHandler(publicTestBase, "/mcp", []publicPage{{Path: PathLanding, Index: true, Page: broken}})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/llms.txt", nil))
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("status %d, want 500", rec.Code)
 	}
 }

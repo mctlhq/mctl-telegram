@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -83,13 +84,37 @@ func markdownPath(pagePath string) string {
 	return strings.TrimRight(pagePath, "/") + ".md"
 }
 
+// splitUnquoted splits s on sep wherever sep is outside a quoted string
+// (RFC 9110 5.6.4: a quoted-string may hold commas and semicolons, and a
+// backslash quotes the next character).
+func splitUnquoted(s string, sep byte) []string {
+	var out []string
+	inQuote, escaped, last := false, false, 0
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		switch {
+		case escaped:
+			escaped = false
+		case inQuote && ch == '\\':
+			escaped = true
+		case ch == '"':
+			inQuote = !inQuote
+		case !inQuote && ch == sep:
+			out = append(out, s[last:i])
+			last = i + 1
+		}
+	}
+	return append(out, s[last:])
+}
+
 // wantsMarkdown reports whether an Accept header lists exactly the range
 // text/markdown with a q above zero. A q=0 among its parameters refuses it
 // (RFC 9110 12.4.2), wherever it stands; wildcards and look-alike types
 // (text/markdown-extra) do not count, so a browser's */* keeps getting HTML.
+// Commas and semicolons inside quoted parameter values are not separators.
 func wantsMarkdown(accept string) bool {
-	for _, part := range strings.Split(accept, ",") {
-		params := strings.Split(part, ";")
+	for _, part := range splitUnquoted(accept, ',') {
+		params := splitUnquoted(part, ';')
 		if !strings.EqualFold(strings.TrimSpace(params[0]), "text/markdown") {
 			continue
 		}
@@ -117,7 +142,7 @@ func wantsMarkdown(accept string) bool {
 func negotiateMarkdown(page, mdCopy http.Handler, mdPath string) http.Handler {
 	link := `<` + mdPath + `>; rel="alternate"; type="text/markdown"`
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && wantsMarkdown(r.Header.Get("Accept")) {
+		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && wantsMarkdown(strings.Join(r.Header.Values("Accept"), ",")) {
 			mdCopy.ServeHTTP(w, r)
 			return
 		}
@@ -175,7 +200,7 @@ func pageMarkdown(r *http.Request, page http.Handler, pagePath, base string) (st
 	if err != nil {
 		return "", err
 	}
-	return htmlToMarkdown(src, base)
+	return htmlToMarkdown(src, base, pagePath)
 }
 
 // markdownCopy serves the Markdown copy of the page at pagePath.
@@ -317,23 +342,41 @@ func codeBlock(code string) string {
 
 // converter turns the <main> of a rendered page into Markdown blocks.
 type converter struct {
-	base string // origin that site-relative links resolve against
+	page *url.URL // the page's own URL; relative links resolve against it
 }
 
-// linkTarget keeps only http(s), mailto and site-relative links ("/x", not
-// "//x"); anything else (javascript:, data:, in-page anchors) keeps its
-// words and drops the link.
+// linkDestEscaper percent-encodes what would end or break a Markdown link
+// destination.
+var linkDestEscaper = strings.NewReplacer(
+	"(", "%28", ")", "%29", "<", "%3C", ">", "%3E", `\`, "%5C",
+	" ", "%20", "\t", "%09", "\n", "%0A", "\r", "%0D", "\f", "%0C", "\v", "%0B",
+)
+
+// linkTarget resolves href against the page URL and keeps only http(s),
+// mailto and same-site links; anything else (javascript:, data:, a
+// scheme-relative //host, in-page anchors) keeps its words and drops the
+// link.
 func (c *converter) linkTarget(href string) string {
-	href = strings.TrimSpace(href)
-	lower := strings.ToLower(href)
-	switch {
-	case strings.HasPrefix(href, "/") && !strings.HasPrefix(href, "//") && !strings.HasPrefix(href, `/\`):
-		href = c.base + href
-	case strings.HasPrefix(lower, "https://"), strings.HasPrefix(lower, "http://"), strings.HasPrefix(lower, "mailto:"):
+	// Browsers drop tabs and newlines inside URLs and read \ as /.
+	href = strings.TrimSpace(strings.NewReplacer("\t", "", "\n", "", "\r", "").Replace(href))
+	if href == "" || strings.HasPrefix(href, "#") {
+		return ""
+	}
+	if norm := strings.ReplaceAll(href, `\`, "/"); strings.HasPrefix(norm, "//") {
+		return ""
+	}
+	u, err := url.Parse(href)
+	if err != nil {
+		return ""
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http", "https", "mailto":
+	case "":
+		u = c.page.ResolveReference(u)
 	default:
 		return ""
 	}
-	return strings.NewReplacer(" ", "%20", "(", "%28", ")", "%29", "<", "%3C", ">", "%3E").Replace(href)
+	return linkDestEscaper.Replace(u.String())
 }
 
 // inline renders a node as inline Markdown.
@@ -402,17 +445,23 @@ func (c *converter) inlineNodes(nodes []*html.Node) string {
 	return b.String()
 }
 
-func hasBlockChild(n *html.Node) bool {
-	for ch := n.FirstChild; ch != nil; ch = ch.NextSibling {
-		if isBlock(ch) && !skipped(ch) {
-			return true
-		}
+var orderedMarker = regexp.MustCompile(`^(\d{1,9})([.)])`)
+
+// escapeLineStart keeps paragraph text from reading as block syntax: a
+// heading, quote, list marker, thematic break, setext underline, table or
+// fence at the start of the line. (*, _ and ` are escaped everywhere.)
+func escapeLineStart(t string) string {
+	if t == "" {
+		return t
 	}
-	return false
+	if strings.ContainsRune("#>+-=|~", rune(t[0])) {
+		return `\` + t
+	}
+	return orderedMarker.ReplaceAllString(t, `$1\$2`)
 }
 
 // blocks renders a node as a list of Markdown blocks.
-func (c *converter) blocks(n *html.Node, depth int) []string {
+func (c *converter) blocks(n *html.Node) []string {
 	if n.Type != html.ElementNode || skipped(n) {
 		return nil
 	}
@@ -432,12 +481,12 @@ func (c *converter) blocks(n *html.Node, depth int) []string {
 		}
 		return []string{codeBlock(code)}
 	case atom.Ul, atom.Ol:
-		return c.list(n, depth)
+		return c.list(n)
 	case atom.Table:
 		return c.table(n)
 	case atom.Blockquote:
 		var out []string
-		for _, b := range c.container(n, depth) {
+		for _, b := range c.container(n) {
 			lines := strings.Split(b, "\n")
 			for i, l := range lines {
 				lines[i] = strings.TrimRight("> "+l, " ")
@@ -451,22 +500,21 @@ func (c *converter) blocks(n *html.Node, depth int) []string {
 		}
 		return nil
 	}
-	return c.container(n, depth)
+	return c.container(n)
+}
+
+// paragraph is one run of inline content as a Markdown paragraph.
+func (c *converter) paragraph(nodes []*html.Node) string {
+	return escapeLineStart(collapse(c.inlineNodes(nodes)))
 }
 
 // container renders mixed content: runs of inline children become one
 // paragraph, block children render on their own.
-func (c *converter) container(n *html.Node, depth int) []string {
-	if !hasBlockChild(n) {
-		if t := collapse(c.inlineChildren(n)); t != "" {
-			return []string{t}
-		}
-		return nil
-	}
+func (c *converter) container(n *html.Node) []string {
 	var out []string
 	var run []*html.Node
 	flush := func() {
-		if t := collapse(c.inlineNodes(run)); t != "" {
+		if t := c.paragraph(run); t != "" {
 			out = append(out, t)
 		}
 		run = run[:0]
@@ -474,7 +522,7 @@ func (c *converter) container(n *html.Node, depth int) []string {
 	for ch := n.FirstChild; ch != nil; ch = ch.NextSibling {
 		if isBlock(ch) {
 			flush()
-			out = append(out, c.blocks(ch, depth)...)
+			out = append(out, c.blocks(ch)...)
 			continue
 		}
 		run = append(run, ch)
@@ -483,10 +531,13 @@ func (c *converter) container(n *html.Node, depth int) []string {
 	return out
 }
 
-func (c *converter) list(n *html.Node, depth int) []string {
-	indent := strings.Repeat("  ", depth)
+// list renders a list. An item's first paragraph follows its marker; the
+// rest of the item (nested lists, code, a list wrapped in a <div>) renders
+// as blocks indented to the item's content column, so it stays inside the
+// item at any depth (CommonMark: the width of the marker plus one space).
+func (c *converter) list(n *html.Node) []string {
 	ordered := n.DataAtom == atom.Ol
-	var lines []string
+	var items []string
 	i := 0
 	for li := n.FirstChild; li != nil; li = li.NextSibling {
 		if li.Type != html.ElementNode || li.DataAtom != atom.Li || skipped(li) {
@@ -497,34 +548,53 @@ func (c *converter) list(n *html.Node, depth int) []string {
 		if ordered {
 			marker = strconv.Itoa(i) + "."
 		}
-		pad := indent + strings.Repeat(" ", len(marker)+1)
-		var own []*html.Node
-		var nested []string
-		for ch := li.FirstChild; ch != nil; ch = ch.NextSibling {
-			if ch.Type == html.ElementNode && (ch.DataAtom == atom.Ul || ch.DataAtom == atom.Ol) {
-				nested = append(nested, c.list(ch, depth+1)...)
-				continue
-			}
-			if ch.Type == html.ElementNode && ch.DataAtom == atom.Pre {
-				// A code sample inside an item stays under the item.
-				for _, b := range c.blocks(ch, depth) {
-					nested = append(nested, pad+strings.ReplaceAll(b, "\n", "\n"+pad))
-				}
-				continue
-			}
-			own = append(own, ch)
-		}
-		text := collapse(c.inlineNodes(own))
-		if text == "" && len(nested) == 0 {
+		parts := c.container(li)
+		if len(parts) == 0 {
 			continue
 		}
-		lines = append(lines, indent+marker+" "+text)
-		lines = append(lines, nested...)
+		pad := strings.Repeat(" ", len(marker)+1)
+		head, rest := parts[0], parts[1:]
+		if !isParagraph(head) {
+			// The item opens with a block: keep the marker line empty.
+			head, rest = "", parts
+		}
+		lines := []string{marker + " " + indentLines(head, pad)}
+		if head == "" {
+			lines[0] = marker
+		}
+		for _, b := range rest {
+			if isParagraph(b) {
+				// A blank line, so it is a paragraph of its own rather
+				// than a lazy continuation of the one above.
+				lines = append(lines, "")
+			}
+			lines = append(lines, pad+indentLines(b, pad))
+		}
+		items = append(items, strings.Join(lines, "\n"))
 	}
-	if len(lines) == 0 {
+	if len(items) == 0 {
 		return nil
 	}
-	return []string{strings.Join(lines, "\n")}
+	return []string{strings.Join(items, "\n")}
+}
+
+// isParagraph reports whether a rendered block is plain paragraph text
+// rather than a list, code block, table, heading or quote.
+func isParagraph(b string) bool {
+	return !(strings.HasPrefix(b, "```") || strings.HasPrefix(b, "|") || strings.HasPrefix(b, "#") ||
+		strings.HasPrefix(b, "- ") || b == "-" || orderedMarker.MatchString(b) || strings.HasPrefix(b, ">") ||
+		b == "---")
+}
+
+// indentLines indents every line of b after the first.
+func indentLines(b, pad string) string {
+	lines := strings.Split(b, "\n")
+	for j := 1; j < len(lines); j++ {
+		if lines[j] != "" {
+			lines[j] = pad + lines[j]
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (c *converter) table(n *html.Node) []string {
@@ -600,8 +670,8 @@ func findMain(n *html.Node) *html.Node {
 }
 
 // htmlToMarkdown converts the <main> element of a rendered page to Markdown.
-// base is the origin site-relative links are resolved against.
-func htmlToMarkdown(src []byte, base string) (string, error) {
+// Links resolve against base+pagePath, the page's own URL.
+func htmlToMarkdown(src []byte, base, pagePath string) (string, error) {
 	doc, err := html.Parse(bytes.NewReader(src))
 	if err != nil {
 		return "", err
@@ -610,8 +680,12 @@ func htmlToMarkdown(src []byte, base string) (string, error) {
 	if main == nil {
 		return "", fmt.Errorf("page has no <main>")
 	}
-	c := &converter{base: base}
-	blocks := c.container(main, 0)
+	page, err := url.Parse(base + pagePath)
+	if err != nil {
+		return "", err
+	}
+	c := &converter{page: page}
+	blocks := c.container(main)
 	// The copy opens with the page title: an eyebrow above the <h1> is
 	// decoration, not content.
 	for i, b := range blocks {
