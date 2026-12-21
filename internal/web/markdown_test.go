@@ -580,3 +580,12 @@ func TestLLMSTxt_RenderFailureIs500(t *testing.T) {
 		t.Errorf("status %d, want 500", rec.Code)
 	}
 }
+
+// Hidden parts of code samples stay out too.
+func TestHTMLToMarkdown_HiddenInsideCode(t *testing.T) {
+	got := mdOf(t, `<p><code>shown<span hidden>SECRET1</span></code></p><pre><code>a<span aria-hidden="true">SECRET2</span>
+b<script>SECRET3</script></code></pre>`, "/")
+	if strings.Contains(got, "SECRET") {
+		t.Errorf("hidden text inside code leaked: %q", got)
+	}
+}

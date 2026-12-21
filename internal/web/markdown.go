@@ -111,6 +111,8 @@ func splitUnquoted(s string, sep byte) []string {
 // text/markdown with a q above zero. A q=0 among its parameters refuses it
 // (RFC 9110 12.4.2), wherever it stands; wildcards and look-alike types
 // (text/markdown-extra) do not count, so a browser's */* keeps getting HTML.
+// A charset other than UTF-8, the only one copies are served in, also
+// refuses it.
 // Commas and semicolons inside quoted parameter values are not separators.
 func wantsMarkdown(accept string) bool {
 	for _, part := range splitUnquoted(accept, ',') {
@@ -121,14 +123,28 @@ func wantsMarkdown(accept string) bool {
 		q := 1.0
 		for _, p := range params[1:] {
 			k, v, ok := strings.Cut(strings.TrimSpace(p), "=")
-			if !ok || !strings.EqualFold(strings.TrimSpace(k), "q") {
+			if !ok {
 				continue
 			}
-			f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
-			if err != nil {
-				f = 0
+			k, v = strings.TrimSpace(k), strings.TrimSpace(v)
+			switch {
+			case strings.EqualFold(k, "q"):
+				f, err := strconv.ParseFloat(v, 64)
+				if err != nil {
+					f = 0
+				}
+				q = f
+			case strings.EqualFold(k, "charset"):
+				// Copies are UTF-8 only; a range that asks for another
+				// charset is not one they satisfy.
+				cs := strings.Trim(v, `"`)
+				if !strings.EqualFold(cs, "utf-8") && !strings.EqualFold(cs, "utf8") {
+					q = 0
+				}
 			}
-			q = f
+			if q == 0 {
+				break
+			}
 		}
 		if q > 0 {
 			return true
@@ -294,6 +310,9 @@ var mdSpecial = strings.NewReplacer(`\`, `\\`, "`", "\\`", `*`, `\*`, `_`, `\_`,
 func textOf(n *html.Node) string {
 	if n.Type == html.TextNode {
 		return n.Data
+	}
+	if skipped(n) {
+		return ""
 	}
 	var b strings.Builder
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
