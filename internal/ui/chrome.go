@@ -125,7 +125,7 @@ const PublicKitVersion = "0.26.0"
 var defs = `
 {{define "ui_head"}}<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-{{if .NoIndex}}<meta name="robots" content="noindex, follow">
+{{if or .NoIndex siteNoIndex}}<meta name="robots" content="noindex, follow">
 {{else}}<meta name="robots" content="max-image-preview:large, max-snippet:-1, max-video-preview:-1">
 {{end}}<title>{{.Title}}</title>
 <meta name="description" content="{{if .Description}}{{.Description}}{{else}}Connect Telegram to Claude, ChatGPT, and AI agents via MCP. Search chat history, summarize unread channels, and draft replies safely.{{end}}">
@@ -337,9 +337,18 @@ var assistantsMounted atomic.Bool
 // SetAssistantsMounted tells the shared chrome whether /assistants is served.
 func SetAssistantsMounted(on bool) { assistantsMounted.Store(on) }
 
+// siteNoIndex marks every shared-chrome page non-indexable when the whole
+// deployment (e.g. a preview tier) must stay out of search engines.
+var siteNoIndex atomic.Bool
+
+// SetSiteNoIndex tells the shared chrome to emit <meta name="robots" content="noindex, follow">
+// on all content pages regardless of per-page Data.NoIndex.
+func SetSiteNoIndex(on bool) { siteNoIndex.Store(on) }
+
 // base carries the shared defines; pages clone it and add their own body.
 var base = template.Must(template.New("ui").Funcs(template.FuncMap{
 	"assistantsMounted": assistantsMounted.Load,
+	"siteNoIndex":       siteNoIndex.Load,
 	"fmtCount":          FormatCount,
 	"fmtCompact":        FormatCompact,
 	"asset":             AssetURL,

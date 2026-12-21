@@ -21,20 +21,33 @@ type urlSet struct {
 
 // RobotsTxt serves robots.txt guiding search engine crawlers and referencing the sitemap.
 func RobotsTxt(publicBaseURL string) http.HandlerFunc {
+	return RobotsTxtWithNoIndex(publicBaseURL, false)
+}
+
+// RobotsTxtWithNoIndex serves robots.txt. When noIndex is true, crawlers remain
+// allowed to fetch every path (including auth/ops endpoints) without Disallow
+// or Sitemap directives so they can observe X-Robots-Tag / meta noindex and
+// drop any discovered preview URL from the index.
+func RobotsTxtWithNoIndex(publicBaseURL string, noIndex bool) http.HandlerFunc {
 	base := strings.TrimRight(publicBaseURL, "/")
 	if base == "" {
 		base = "https://tg.mctl.ai"
 	}
-	content := "User-agent: *\n" +
-		"Allow: /\n" +
-		"Disallow: /api/\n" +
-		"Disallow: /oauth/\n" +
-		"Disallow: /telegram/connect\n" +
-		"Disallow: /auth/\n" +
-		"Disallow: /metrics\n" +
-		"Disallow: /healthz\n" +
-		"Disallow: /readyz\n\n" +
-		"Sitemap: " + base + "/sitemap.xml\n"
+	var content string
+	if noIndex {
+		content = "User-agent: *\nAllow: /\n"
+	} else {
+		content = "User-agent: *\n" +
+			"Allow: /\n" +
+			"Disallow: /api/\n" +
+			"Disallow: /oauth/\n" +
+			"Disallow: /telegram/connect\n" +
+			"Disallow: /auth/\n" +
+			"Disallow: /metrics\n" +
+			"Disallow: /healthz\n" +
+			"Disallow: /readyz\n\n" +
+			"Sitemap: " + base + "/sitemap.xml\n"
+	}
 
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")

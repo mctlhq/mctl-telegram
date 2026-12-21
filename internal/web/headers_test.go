@@ -183,3 +183,16 @@ func TestLandingDescriptionLength(t *testing.T) {
 		}
 	}
 }
+
+func TestSecurityHeadersWithNoIndex_CoversAllRoutes(t *testing.T) {
+	h := SecurityHeadersWithNoIndex("https://tg-preview.mctl.ai", true)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	for _, p := range []string{"/", "/docs", "/platforms", "/mcp", "/sitemap.xml", "/robots.txt"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", p, nil))
+		if got := rec.Header().Get("X-Robots-Tag"); got != NoIndexValue {
+			t.Errorf("%s: X-Robots-Tag = %q, want %q", p, got, NoIndexValue)
+		}
+	}
+}

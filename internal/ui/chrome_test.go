@@ -372,6 +372,13 @@ func TestNoIndexRobotsTag(t *testing.T) {
 	if !strings.Contains(withoutNoIndex, `<meta name="robots" content="max-image-preview:large, max-snippet:-1, max-video-preview:-1">`) {
 		t.Error("page with NoIndex: false must emit discover robots tag")
 	}
+
+	SetSiteNoIndex(true)
+	t.Cleanup(func() { SetSiteNoIndex(false) })
+	siteWide := render(t, "site-noindex", page, Data{Title: "T", NoIndex: false})
+	if !strings.Contains(siteWide, `<meta name="robots" content="noindex, follow">`) {
+		t.Error("SetSiteNoIndex(true) must emit noindex robots tag even when Data.NoIndex is false")
+	}
 }
 
 // og:url names the page itself, the same URL as its canonical; a page with
