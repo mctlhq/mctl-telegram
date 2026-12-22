@@ -228,9 +228,11 @@ func specificity(o mediaOffer, r mediaRange) int {
 	if len(r.params) > 0 {
 		for k, v := range r.params {
 			// A parameter the offer does not carry never matches, even
-			// when the range gives it no value (RFC 9110 8.3.2).
+			// when the range gives it no value (RFC 9110 8.3.2). RFC 9110
+			// has no wildcard parameter values, so unlike negotiator a
+			// "*" value is compared as written.
 			ov, has := o.params[k]
-			if !has || (v != "*" && !strings.EqualFold(v, ov)) {
+			if !has || !strings.EqualFold(v, ov) {
 				return -1
 			}
 		}

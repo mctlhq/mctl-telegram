@@ -315,6 +315,8 @@ func TestNegotiateOffer(t *testing.T) {
 		// A parameter without a value is still a parameter the offer lacks.
 		{"text/markdown;variant, text/html;q=0.5", htm},
 		{"text/markdown;variant=, text/html;q=0.5", htm},
+		{"text/markdown;charset=*, text/html;q=0.5", htm},
+		{"text/markdown;charset, text/html;q=0.5", htm},
 		// HTML is served as UTF-8 too, so a qualified HTML range matches it.
 		{"text/html;charset=utf-8, text/markdown;q=0.9", htm},
 		{"text/html;charset=utf-8;q=0.5, text/markdown", md},
