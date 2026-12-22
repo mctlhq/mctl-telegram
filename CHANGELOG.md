@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.173.0](https://github.com/mctlhq/mctl-telegram/compare/0.172.0...0.173.0) (2026-12-22)
+
+
+### Features
+
+* **web:** serve llms.txt and Markdown copies of the public pages for agents ([ad0d33f](https://github.com/mctlhq/mctl-telegram/commit/ad0d33fb5adf9c458f5f9b30a6490c1dc46961d1))
+
+
+### Bug Fixes
+
+* **web:** accept only RFC 9110 qvalues as Accept weights ([25963d3](https://github.com/mctlhq/mctl-telegram/commit/25963d318d93ad7e0f38e99bea84c981cb785255))
+* **web:** advertise the origin when MCP is mounted at "/" ([579b16e](https://github.com/mctlhq/mctl-telegram/commit/579b16ebc52d304eac30b7e166445da8b40ccbdd))
+* **web:** compare a "*" parameter value literally in negotiation ([b78aea4](https://github.com/mctlhq/mctl-telegram/commit/b78aea4dc8b444c9392c436623df2daad23135d2))
+* **web:** do not unquote the Accept weight ([172d2f4](https://github.com/mctlhq/mctl-telegram/commit/172d2f403905f513e83b1bf78a342f847c326799))
+* **web:** parse Accept parameters to the RFC 9110 grammar ([622785b](https://github.com/mctlhq/mctl-telegram/commit/622785b76d5132f9aa3dd8fd7b8ae5eb722c0397))
+* **web:** parse media ranges as RFC 9110 tokens ([8a11069](https://github.com/mctlhq/mctl-telegram/commit/8a11069715ebbc53b19c817a2cc8abbf8ab8393c))
+* **web:** reject */subtype media ranges ([7287550](https://github.com/mctlhq/mctl-telegram/commit/72875502d55d2498a019aa8067952ecde22ee793))
+* **web:** treat a repeated Accept parameter as a malformed range ([916f5f7](https://github.com/mctlhq/mctl-telegram/commit/916f5f7266864522efb8bbcbd6010e36b92e5f16))
+* **web:** trim only SP and HTAB as Accept whitespace ([a972a09](https://github.com/mctlhq/mctl-telegram/commit/a972a09b49c1d14ce0883b57b65677ca86fa3fef))
+
 ## [0.172.0](https://github.com/mctlhq/mctl-telegram/compare/0.171.1...0.172.0) (2026-12-21)
 
 
