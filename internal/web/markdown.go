@@ -123,53 +123,161 @@ func unquoteParam(v string) string {
 	return b.String()
 }
 
-// markdownRangeOK reports whether the parameters of a text/markdown range
-// are ones a copy satisfies. Before the weight, every media-type parameter
-// must hold: charset UTF-8 (the only one copies are served in) and variant
-// GFM (what the converter writes, tables included); an unknown parameter is
-// a constraint the copy cannot promise, so it refuses. A weight of zero, or
-// one that does not parse, refuses too; extension parameters after the
-// weight are ignored.
-func markdownRangeOK(params []string) bool {
-	afterQ := false
-	for _, p := range params {
-		k, v, hasValue := strings.Cut(strings.TrimSpace(p), "=")
-		k = strings.ToLower(strings.TrimSpace(k))
-		v = unquoteParam(strings.TrimSpace(v))
-		if k == "q" {
-			f, err := strconv.ParseFloat(v, 64)
-			if err != nil || !(f > 0) {
-				return false
-			}
-			afterQ = true
-			continue
-		}
-		if afterQ || (k == "" && !hasValue) {
-			continue
-		}
-		switch {
-		case k == "charset" && (strings.EqualFold(v, "utf-8") || strings.EqualFold(v, "utf8")):
-		case k == "variant" && strings.EqualFold(v, "GFM"):
-		default:
-			return false
-		}
-	}
-	return true
+// Content negotiation between a page's HTML and its Markdown copy is
+// standard RFC 9110 proactive negotiation (12.5.1) over two offers, HTML
+// first. The algorithm is a port of the npm negotiator package's
+// mediaType(), which Express uses: for each offer, the most specific
+// matching range decides its q (12.4.2: type/subtype with parameters that
+// all match the offer, then type/subtype, then type/*, then */*); q=0 makes
+// the offer unacceptable; the acceptable offers sort by q, then
+// specificity, then the range's position in the header, then the offer's
+// own order. A range whose parameters the offer lacks (variant=GFM,
+// charset=iso-8859-1) does not match it at all. No Accept is */*, so it
+// and every tie get HTML.
+
+// mediaRange is one parsed range of an Accept header.
+type mediaRange struct {
+	typ, sub string
+	params   map[string]string // media-type parameters, before the weight
+	q        float64
+	order    int // position in the header
 }
 
-// wantsMarkdown reports whether an Accept header lists exactly the range
-// text/markdown, with parameters a copy satisfies (markdownRangeOK) and a
-// q above zero (RFC 9110 12.4.2). Wildcards and look-alike types
-// (text/markdown-extra) do not count, so a browser's */* keeps getting HTML.
-// Commas and semicolons inside quoted parameter values are not separators.
-func wantsMarkdown(accept string) bool {
-	for _, part := range splitUnquoted(accept, ',') {
-		params := splitUnquoted(part, ';')
-		if strings.EqualFold(strings.TrimSpace(params[0]), "text/markdown") && markdownRangeOK(params[1:]) {
-			return true
+// mediaOffer is a representation this server can send.
+type mediaOffer struct {
+	typ, sub string
+	params   map[string]string
+}
+
+// negotiationOffers are the two representations of a page, HTML first.
+var negotiationOffers = []mediaOffer{
+	{typ: "text", sub: "html"},
+	{typ: "text", sub: "markdown", params: map[string]string{"charset": "utf-8"}},
+}
+
+const offerMarkdown = 1 // index of the Markdown copy in negotiationOffers
+
+// parseMediaRange parses "type/subtype;k=v;q=0.5;ext". Parameters after the
+// weight are accept-ext and ignored, as in negotiator. ok is false for an
+// entry that is not a media range.
+func parseMediaRange(s string, order int) (mediaRange, bool) {
+	parts := splitUnquoted(s, ';')
+	typ, sub, found := strings.Cut(strings.TrimSpace(parts[0]), "/")
+	typ, sub = strings.TrimSpace(typ), strings.TrimSpace(sub)
+	if !found || typ == "" || sub == "" || strings.ContainsAny(typ+sub, " \t/") {
+		return mediaRange{}, false
+	}
+	r := mediaRange{typ: strings.ToLower(typ), sub: strings.ToLower(sub), params: map[string]string{}, q: 1, order: order}
+	for _, p := range parts[1:] {
+		k, v, _ := strings.Cut(strings.TrimSpace(p), "=")
+		k = strings.ToLower(strings.TrimSpace(k))
+		v = unquoteParam(strings.TrimSpace(v))
+		if k == "" {
+			continue
+		}
+		if k == "q" {
+			f, err := strconv.ParseFloat(v, 64)
+			if err != nil || f != f || f < 0 {
+				f = 0
+			}
+			r.q = min(f, 1)
+			break
+		}
+		r.params[k] = v
+	}
+	return r, true
+}
+
+func parseAccept(accept string) []mediaRange {
+	var out []mediaRange
+	for i, part := range splitUnquoted(accept, ',') {
+		if r, ok := parseMediaRange(part, i); ok {
+			out = append(out, r)
 		}
 	}
-	return false
+	return out
+}
+
+// offerPriority is how an offer stands against the Accept ranges: the q and
+// specificity of the most specific matching range, and that range's
+// position. matched is false when no range matches.
+type offerPriority struct {
+	q       float64
+	spec    int
+	order   int
+	matched bool
+}
+
+// specificity is how specifically r matches o (4 type, 2 subtype, 1
+// parameters), or -1 when it does not match.
+func specificity(o mediaOffer, r mediaRange) int {
+	s := 0
+	switch {
+	case r.typ == o.typ:
+		s |= 4
+	case r.typ != "*":
+		return -1
+	}
+	switch {
+	case r.sub == o.sub:
+		s |= 2
+	case r.sub != "*":
+		return -1
+	}
+	if len(r.params) > 0 {
+		for k, v := range r.params {
+			if v != "*" && !strings.EqualFold(v, o.params[k]) {
+				return -1
+			}
+		}
+		s |= 1
+	}
+	return s
+}
+
+func priorityOf(o mediaOffer, ranges []mediaRange) offerPriority {
+	best := offerPriority{order: -1}
+	for _, r := range ranges {
+		s := specificity(o, r)
+		if s < 0 {
+			continue
+		}
+		// negotiator: higher specificity, then higher q, then the later
+		// range wins.
+		if !best.matched || s > best.spec || (s == best.spec && (r.q > best.q || (r.q == best.q && r.order > best.order))) {
+			best = offerPriority{q: r.q, spec: s, order: r.order, matched: true}
+		}
+	}
+	return best
+}
+
+// negotiateOffer returns the index in negotiationOffers of the preferred
+// acceptable offer, or -1 when neither is acceptable.
+func negotiateOffer(accept string) int {
+	if strings.TrimSpace(accept) == "" {
+		accept = "*/*"
+	}
+	ranges := parseAccept(accept)
+	winner := -1
+	var wp offerPriority
+	for i, o := range negotiationOffers {
+		p := priorityOf(o, ranges)
+		if !p.matched || !(p.q > 0) {
+			continue
+		}
+		better := winner < 0 || p.q > wp.q ||
+			(p.q == wp.q && (p.spec > wp.spec || (p.spec == wp.spec && p.order < wp.order)))
+		if better {
+			winner, wp = i, p
+		}
+	}
+	return winner
+}
+
+// wantsMarkdown reports whether negotiation picks the Markdown copy. Every
+// other outcome, a tie or nothing acceptable included, serves the HTML page.
+func wantsMarkdown(accept string) bool {
+	return negotiateOffer(accept) == offerMarkdown
 }
 
 // negotiateMarkdown serves a page's HTML, or its Markdown copy to a GET or

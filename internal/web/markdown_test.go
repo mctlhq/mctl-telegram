@@ -257,35 +257,88 @@ func TestMarkdownCopy_DocsKeyText(t *testing.T) {
 	}
 }
 
-func TestWantsMarkdown(t *testing.T) {
-	for accept, want := range map[string]bool{
-		"text/markdown":                             true,
-		"TEXT/Markdown":                             true,
-		"text/markdown, text/html;q=0.9":            true,
-		"text/html, text/markdown;q=0.5":            true,
-		"text/markdown;q=0.001":                     true,
-		"text/html, text/markdown;q=0":              false,
-		"text/markdown; q=0.000, */*":               false,
-		"text/markdown; charset=utf-8; q=0":         false,
-		"text/markdown;q=bogus":                     false,
-		"text/markdown-extra":                       false,
-		"text/x-markdown":                           false,
-		"text/html,application/xhtml+xml,*/*;q=0.8": false,
-		"*/*":                                    false,
-		"":                                       false,
-		"application/json, text/event-stream":    false,
-		"text/plain, text/markdown; level=1":     false,
-		"text/markdownx; q=1, text/markdown;q=0": false,
-		// Commas and semicolons inside quoted values are not separators.
-		`text/html; foo="x,text/markdown,y"`:  false,
-		`text/html; foo="x,y", text/markdown`: true,
-		`text/html; foo="a\",text/markdown"`:  false,
-		`text/markdown; p="a,b"; q=0`:         false,
-		`text/markdown; p="a;q=0"`:            false,
-		"TEXT/MARKDOWN":                       true,
+// TestNegotiateOffer runs RFC 9110 proactive negotiation over the two
+// offers, text/html and text/markdown; charset=utf-8. The cases are ported
+// from the npm negotiator package's test/mediaType.js (the algorithm
+// negotiateOffer ports), restated for these two offers, plus the cases
+// raised in review.
+func TestNegotiateOffer(t *testing.T) {
+	const (
+		none = -1
+		htm  = 0
+		md   = offerMarkdown
+	)
+	for _, c := range []struct {
+		accept string
+		want   int
+	}{
+		// negotiator: no header and */* accept everything; first offer wins.
+		{"", htm},
+		{"*/*", htm},
+		{"*/*;q=0.8", htm},
+		// negotiator: a single specific type.
+		{"text/markdown", md},
+		{"text/html", htm},
+		{"application/json", none},
+		{"application/json;q=0", none},
+		// negotiator: q=0 excludes; a more specific q=0 beats a wildcard.
+		{"text/markdown;q=0", none},
+		{"*/*, text/markdown;q=0", htm},
+		{"text/*, text/html;q=0", md},
+		{"text/html;q=0, */*", md},
+		// negotiator: type wildcard matches both; offer order breaks the tie.
+		{"text/*", htm},
+		{"text/*, application/json", htm},
+		// negotiator: higher q wins regardless of position.
+		{"text/html;q=0.5, text/markdown", md},
+		{"text/markdown;q=0.5, text/html", htm},
+		{"text/markdown, text/html;q=0.9", md},
+		{"text/html, application/json;q=0.5, */*;q=0.1", htm},
+		{"text/markdown;q=0.001", md},
+		// negotiator: equal q, equal specificity: the range listed first wins.
+		{"text/markdown, text/html", md},
+		{"text/html, text/markdown", htm},
+		{"text/markdown, text/html, */*", md},
+		// negotiator: case-insensitive types.
+		{"TEXT/MARKDOWN", md},
+		{"Text/Html;Q=0.5, text/markdown", md},
+		// negotiator: parameters must match the offer's.
+		{"text/markdown;charset=utf-8", md},
+		{"text/markdown;charset=UTF-8", md},
+		{`text/markdown; charset="utf-8"`, md},
+		{`text/markdown; charset="utf\-8"`, md},
+		{"text/markdown;charset=iso-8859-1, text/html", htm},
+		{"text/markdown;charset=iso-8859-1", none},
+		{"text/markdown;variant=GFM, text/html", htm},
+		{"text/markdown;variant=CommonMark, text/html", htm},
+		{"text/markdown; level=1", none},
+		// The most specific range decides, even with q=0: one of two
+		// Markdown ranges refusing UTF-8 refuses the offer.
+		{"text/markdown;charset=utf-8;q=0, text/markdown;q=1, text/html", htm},
+		{"text/markdown;q=0, text/markdown;charset=utf-8", md},
+		{"text/html, text/markdown;q=0", htm},
+		{"text/markdown; charset=utf-8; q=0", none},
+		{"text/markdown; q=0.000, */*", htm},
+		// negotiator: quoted parameter values may hold commas and semicolons. A
+		// text/html range with a parameter the offer lacks matches nothing.
+		{`text/html; foo="x,text/markdown,y"`, none},
+		{`text/html; foo="x,y", text/markdown`, md},
+		{`text/html; foo="a\",text/markdown"`, none},
+		{`text/markdown; p="a,b"; q=0`, none},
+		{`text/markdown; q=1; ext="a;q=0"`, md},
+		// Malformed weights and look-alike types do not select the copy.
+		{"text/markdown;q=bogus", none},
+		{"text/markdown;q=NaN", none},
+		{"text/markdown-extra", none},
+		{"text/x-markdown, text/html", htm},
+		{"text/html,application/xhtml+xml,*/*;q=0.8", htm},
+		{"application/json, text/event-stream", none},
 	} {
-		if got := wantsMarkdown(accept); got != want {
-			t.Errorf("wantsMarkdown(%q) = %v, want %v", accept, got, want)
+		if got := negotiateOffer(c.accept); got != c.want {
+			t.Errorf("negotiateOffer(%q) = %d, want %d", c.accept, got, c.want)
+		}
+		if got := wantsMarkdown(c.accept); got != (c.want == md) {
+			t.Errorf("wantsMarkdown(%q) = %v", c.accept, got)
 		}
 	}
 }
