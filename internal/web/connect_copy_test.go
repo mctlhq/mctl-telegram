@@ -70,7 +70,7 @@ func TestConnectSuccess_Layout(t *testing.T) {
 		}
 	}
 	hint := strings.Index(body, "list my recent Telegram chats")
-	note := strings.Index(body, `<p class="note">A new session called`)
+	note := strings.Index(body, `<p class="mx-callout">A new session called`)
 	if hint < 0 || note < 0 || note < hint {
 		t.Errorf("Active Sessions note must follow the first-prompt hint (hint %d, note %d)", hint, note)
 	}

@@ -12,7 +12,7 @@
 //
 // Page markup: the header and footer sit directly in <body>, and the page
 // content sits in <main class="mctl-site-container ...">. Long-form pages
-// put their content in .mctl-site-prose (the 720px reading width).
+// add .mx-doc to it: the shared look of headings, text, tables and steps.
 //
 // Two tiers are provided:
 //   - "full"  — content pages (landing, docs, security, privacy). Loads
@@ -118,7 +118,7 @@ const DesignVersion = "0.23.0"
 
 // PublicKitVersion is the shared public-site sheet (ecosystem.css), independent
 // of the dashboard sheets above. Refresh assets/ecosystem.css with it.
-const PublicKitVersion = "0.26.0"
+const PublicKitVersion = "0.27.0"
 
 // Shared template defines. CSS/JS are concatenated in as literal template text
 // (they contain no {{ }} actions), so there is no escaping concern.
@@ -288,8 +288,7 @@ var (
 // AuthCSS styles the sign-in card, step indicator and form fields on top of
 // TokensCSS + ComponentsCSS. The card, buttons and address row are the shared
 // .mx-card, .mx-button and .mx-endpoint; only what is particular to these pages
-// is set here. The step indicator is .flow-steps (not the shared numbered
-// ol.steps) to avoid clashing with the component CSS inlined alongside it.
+// is set here. The step indicator is .flow-steps, not the shared numbered .mx-steps.
 const AuthCSS = `
   /* Doubled :root: tokens.css sets these on :root:not([data-theme]). */
   :root:root.mx-site {

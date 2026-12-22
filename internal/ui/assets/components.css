@@ -104,11 +104,6 @@
     mask-image: linear-gradient(180deg, #000 0%, #000 55%, transparent 100%);
   }
 
-  /* Pages other than the landing: an article hero and h2 sections, below
-     the header and above the footer. The landing's hero and sections carry
-     their own block padding (.mctl-site-hero, .mctl-site-section). */
-  .page { padding-block: 56px 96px; }
-
   /* ===== Site header (site.css .mctl-site-header) ===== */
   /* The inner box anchors the absolutely positioned mobile menu panel. */
   .mctl-site-header__inner { position: relative; }
@@ -174,21 +169,6 @@
   .nav-burger { display: none; }
 
   /* ===== Hero ===== */
-  .hero {
-    margin-bottom: 56px;
-    position: relative;
-  }
-  .eyebrow {
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    font-family: var(--font-mono);
-    font-size: 12px;
-    text-transform: uppercase;
-    letter-spacing: .12em;
-    color: var(--marker-fg);
-    margin-bottom: var(--mctl-layout-hero-eyebrow-gap);
-  }
   /* Entrance motion only when the user has not asked for less. It moves the
      text but never fades it, so a paused or skipped animation (background tab,
      thumbnail capture) can never leave the content invisible. */
@@ -197,10 +177,7 @@
     to   { transform: translateY(0); }
   }
   @media (prefers-reduced-motion: no-preference) {
-    .eyebrow                { animation: riseIn .45s cubic-bezier(.22,.68,0,1.2) .05s backwards; }
-    .hero h1,
     .mctl-site-hero__title  { animation: riseIn .5s  cubic-bezier(.22,.68,0,1.2) .13s backwards; }
-    .hero .lead,
     .mctl-site-hero__lede   { animation: riseIn .5s  cubic-bezier(.22,.68,0,1.2) .22s backwards; }
   }
   .status-dot {
@@ -228,50 +205,7 @@
     color: var(--text);
     overflow-wrap: break-word;
   }
-  h1 .accent { color: var(--accent); }
-  h1 .slash { color: var(--muted); margin: 0 .15em; }
-  .lead {
-    font-size: 17px;
-    line-height: 1.65;
-    color: var(--text-dim);
-    margin: 0 0 var(--mctl-layout-hero-actions-gap);
-    max-width: var(--mctl-layout-measure-lede);
-    text-wrap: pretty;
-  }
-
-  /* ===== Warning callout ===== */
-  .callout {
-    margin: 32px 0;
-    border: 1px solid var(--border-strong);
-    border-left: 3px solid var(--warn);
-    border-radius: var(--mctl-radius-lg);
-    background:
-      linear-gradient(180deg, color-mix(in srgb, var(--warn) 6%, transparent), transparent),
-      var(--surface);
-    padding: 18px 20px;
-    position: relative;
-  }
-  .callout .tag {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    font-family: var(--font-mono);
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: .14em;
-    color: var(--status-warn-text);
-    margin-bottom: 8px;
-  }
-  .callout .tag::before {
-    content: "▲";
-    font-size: 10px;
-  }
-  .callout strong { color: var(--text); font-weight: 600; }
-  .callout p { margin: .5rem 0 0; color: var(--text-dim); font-size: 14px; line-height: 1.6; }
-  .callout p:first-of-type { margin-top: 0; }
-
   /* ===== Section headers ===== */
-  .page section { margin-top: 64px; }
   /* Article headings (privacy, security, platforms, terms, demo, docs). The
      landing scales its .section-head h2 up to the --text-section role. */
   h2 {
@@ -285,20 +219,11 @@
     padding-bottom: 10px;
     border-bottom: 1px solid var(--border);
   }
-  .section-head {
-    display: flex;
-    align-items: baseline;
-    gap: 16px;
-    margin-bottom: 22px;
-  }
-  .section-head h2 { margin: 0; padding-bottom: 10px; flex: 1; }
   /* Landing section titles (site.css) are not article headings: no rule. */
   .mctl-site-section__title { padding-bottom: 0; border-bottom: 0; }
 
   /* ===== Body content ===== */
   p { color: var(--text-dim); margin: 0 0 14px; text-wrap: pretty; }
-  /* Long-form pages read at the prose leading. */
-  .page p, .page li { line-height: var(--text-prose-leading); }
   /* Content links only: chrome links (header, footer, buttons) reset the
      underline themselves, so it never leaks into the nav. A link is
      foreground text with an accent underline; the accent fills in on hover. */
@@ -424,116 +349,6 @@
     .use-card:hover { transform: translateY(-4px); }
   }
 
-  /* Ordered list — numbered chips */
-  ol.steps {
-    list-style: none;
-    counter-reset: step;
-    padding: 0;
-    margin: 0;
-  }
-  ol.steps > li {
-    counter-increment: step;
-    position: relative;
-    padding: 14px 16px 14px 56px;
-    border: 1px solid var(--border);
-    border-radius: var(--mctl-radius-lg);
-    background: var(--surface);
-    margin-bottom: 10px;
-    color: var(--text-dim);
-    transition: border-color .15s;
-  }
-  ol.steps > li:hover { border-color: var(--border-strong); }
-  ol.steps > li::before {
-    content: counter(step, decimal-leading-zero);
-    position: absolute;
-    left: 16px; top: 14px;
-    width: 28px; height: 28px;
-    display: inline-grid;
-    place-items: center;
-    font-family: var(--font-mono);
-    font-size: 12px;
-    color: var(--marker-fg);
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: var(--mctl-radius-md);
-  }
-  ol.steps strong { color: var(--text); font-weight: 600; }
-  ol.steps em { font-style: normal; color: var(--text); }
-
-  /* Bullet list */
-  ul.ctrl {
-    list-style: none;
-    padding: 0;
-    margin: 0;
-    display: grid;
-    /* minmax(0, 1fr), not 1fr: a bare 1fr column has an auto minimum, so a
-       <pre> snippet inside an item would widen the whole list past a phone
-       viewport instead of scrolling inside its own box. */
-    grid-template-columns: minmax(0, 1fr);
-    gap: 1px;
-    background: var(--border);
-    border: 1px solid var(--border);
-    border-radius: var(--mctl-radius-lg);
-    overflow: hidden;
-  }
-  ul.ctrl > li {
-    padding: 14px 18px;
-    background: var(--surface);
-    color: var(--text-dim);
-    font-size: 14px;
-    transition: background .12s;
-  }
-  ul.ctrl > li pre { margin: 10px 0 0; }
-  ul.ctrl > li:hover { background: var(--surface-2); }
-  ul.ctrl > li strong { color: var(--text); font-weight: 600; display: inline-block; margin-right: 6px; }
-
-  /* ===== Tables (docs.mctl.ai custom.css) ===== */
-  /* One table style for every page: .tbl (docs), bare tables inside
-     .table-scroll (privacy, security, platforms) and rendered guides (.doc). */
-  .table-scroll {
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    margin: 16px 0;
-  }
-  .table-scroll > table, .table-scroll > .tbl { margin: 0; }
-
-  .tbl, .table-scroll > table, .doc table {
-    width: 100%;
-    border-collapse: collapse;
-    margin: 16px 0;
-    font-size: 14px;
-    line-height: 1.55;
-    border: 1px solid var(--border);
-  }
-  .tbl th, .tbl td,
-  .table-scroll > table th, .table-scroll > table td,
-  .doc table th, .doc table td {
-    text-align: left;
-    vertical-align: top;
-    padding: 8px 16px;
-    border: 1px solid var(--border);
-    color: var(--text);
-    overflow-wrap: break-word; /* a narrow column keeps whole words; the table scrolls */
-  }
-  .tbl th, .table-scroll > table th, .doc table th {
-    font-weight: var(--mctl-typography-font-weight-semibold);
-    background: var(--surface-2);
-    border-color: var(--border);
-  }
-  .tbl tbody tr:nth-child(2n),
-  .table-scroll > table tbody tr:nth-child(2n),
-  .doc table tbody tr:nth-child(2n) {
-    background: color-mix(in srgb, var(--surface-fg) 2%, transparent);
-  }
-  .tbl td code, .tbl th code {
-    background: transparent;
-    border: 0;
-    padding: 0;
-    color: var(--text);
-    font-size: 13px;
-  }
-  .tbl td:first-child code { color: var(--text); font-weight: 600; }
-
   /* ===== Pills / badges ===== */
   .badge, .pill {
     display: inline-flex;
@@ -579,53 +394,6 @@
     color: var(--status-ok-text);
     border-color: color-mix(in srgb, var(--status-ok) 30%, transparent);
   }
-
-  /* ===== In-page navigation: a row of neutral pills ===== */
-  .page-nav {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    margin: 24px 0 8px;
-    font-size: 14px;
-  }
-  .page-nav .page-nav-label { color: var(--muted); margin-right: 4px; }
-  .page-nav a {
-    padding: 4px 10px;
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--surface-fg) 4%, transparent);
-    color: var(--text-dim);
-    text-decoration: none;
-    transition: background .15s, color .15s;
-  }
-  .page-nav a:hover { background: color-mix(in srgb, var(--surface-fg) 8%, transparent); color: var(--text); }
-
-  /* ===== Neutral note: runtime status, placeholders, info ===== */
-  .note {
-    margin: 16px 0;
-    padding: 10px 14px;
-    border-left: 2px solid var(--border-interactive);
-    background: color-mix(in srgb, var(--surface-fg) 2.5%, transparent);
-    border-radius: 0 var(--mctl-radius-md) var(--mctl-radius-md) 0;
-    color: var(--text-dim);
-    font-size: 14px;
-  }
-  .note > :last-child { margin-bottom: 0; }
-
-  /* ===== Card grid inside article pages ===== */
-  .card-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-    gap: 16px;
-    margin: 16px 0;
-  }
-  .card {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--mctl-radius-lg);
-    padding: 20px 24px;
-  }
-  .card > :last-child { margin-bottom: 0; }
 
   .muted { color: var(--muted); font-size: 13px; }
   /* Meta link rows (hero micro-links, guide credits): muted, no underline,
@@ -708,14 +476,7 @@
 
   /* Responsive */
   @media (max-width: 640px) {
-    .page { padding-block: 40px 72px; }
-    .lead { font-size: 15px; }
     h2 { font-size: 20px; }
-    .tbl, .table-scroll > table, .doc table { font-size: 13px; }
-    .tbl th, .tbl td,
-    .table-scroll > table th, .table-scroll > table td,
-    .doc table th, .doc table td { padding: 7px 10px; }
-    ol.steps > li { padding: 12px 14px 12px 50px; }
   }
 
   /* Public pages keep the no-script product menu below the global bar. */

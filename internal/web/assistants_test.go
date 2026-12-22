@@ -130,11 +130,11 @@ func TestAssistantsPage_ListsEveryVersion(t *testing.T) {
 	}
 	// One card per name: the newest version is the card, the older one is a
 	// collapsed block inside it, reachable by its own id.
-	if n := strings.Count(body, `class="card assistant-card"`); n != 1 {
+	if n := strings.Count(body, `class="mx-card assistant-card"`); n != 1 {
 		t.Fatalf("want one card for hr-recruiter, got %d", n)
 	}
 	for _, want := range []string{
-		`<article class="card assistant-card" id="hr-recruiter-0.1.1">`,
+		`<article class="mx-card assistant-card" id="hr-recruiter-0.1.1">`,
 		`Other versions: <a href="#hr-recruiter-0.1.0">0.1.0</a>`,
 		`<details class="assistant-details assistant-older" id="hr-recruiter-0.1.0">`,
 		`<span class="tier-auto">auto</span>: discovery, schedule · <span class="tier-approve">approve</span>: decline, share_details, compensation`,

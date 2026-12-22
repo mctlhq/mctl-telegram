@@ -5,16 +5,15 @@
 </head>
 <body>
 {{template "ui_topbar" .}}
-<main class="mctl-site-container page">
-<div class="mctl-site-prose">
-  <section class="hero" style="margin-top: 0;">
-    <h1>Usage <span class="accent">limits</span></h1>
-    <p class="lead">The limits that apply when you use Telegram through this deployment.</p>
-  </section>
+<main class="mctl-site-container mx-doc">
+  <header>
+    <h1>Usage <em>limits</em></h1>
+    <p class="mx-hero-lead">The limits that apply when you use Telegram through this deployment.</p>
+  </header>
 
   <h2>MCP requests and chat budgets</h2>
   <p>Each budget refills continuously. The listed capacity is also the most you can use in one burst when the budget is full.</p>
-  <div class="table-scroll">
+  <div class="mx-table" role="region" aria-label="MCP requests and chat budgets" tabindex="0">
   <table>
     <thead><tr><th scope="col">Budget</th><th scope="col">Capacity and refill</th></tr></thead>
     <tbody>
@@ -29,7 +28,7 @@
   <p>Telegram can impose its own restrictions. When Telegram returns <code>PEER_FLOOD</code>, the server pauses affected writes for {{.PeerFloodPause}}.</p>
 
   <h2>Media</h2>
-  <div class="table-scroll">
+  <div class="mx-table" role="region" aria-label="Media" tabindex="0">
   <table>
     <thead><tr><th scope="col">Operation</th><th scope="col">Size cap</th></tr></thead>
     <tbody>
@@ -44,7 +43,7 @@
 
   <h2>Hosted Telegram sessions</h2>
   <p>A hosted session expires after {{.IdleLifetime}} without use or {{.MaximumLifetime}} after connection, whichever comes first. Both limits are disabled for accounts configured as exempt.</p>
-</div>
+
 </main>
 {{template "ui_footer" .}}
 {{template "ui_script" .}}

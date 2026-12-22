@@ -3,27 +3,9 @@
 <head>
 {{template "ui_head" .}}
 <style>
-  /* Page-specific prose styling, built on the shared design tokens. Headings
-     (h2) and tables come from the shared components.css. */
-  .warn {
-    background: var(--warn-soft);
-    border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
-    border-left: 3px solid var(--danger);
-    border-radius: var(--mctl-radius-lg);
-    padding: 16px 20px; margin: 20px 0; color: var(--text-dim);
-  }
-  .warn strong { color: var(--text); }
-  ul, ol { color: var(--text-dim); padding-left: 22px; margin: 12px 0; }
-  li { margin-bottom: 8px; line-height: 1.6; }
-  li strong { color: var(--text); }
-  ul ul { margin: 8px 0 0; }
-  .contact-cards { margin: 24px 0 8px; }
-  .contact-cards h3 { margin: 0 0 8px; font-size: 16px; color: var(--text); }
-  .contact-cards p { margin: 0; color: var(--text-dim); font-size: 14px; line-height: 1.6; }
-  pre {
-    background: var(--surface); border: 1px solid var(--border);
-    border-radius: var(--mctl-radius-md); padding: 14px 16px; overflow-x: auto;
-    font-family: var(--font-mono); font-size: 13px; color: var(--text);
+  .contact-cards {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+    gap: 16px; margin: 32px 0 0; max-width: 60rem;
   }
 </style>
 </head>
@@ -31,23 +13,18 @@
 
 {{template "ui_topbar" .}}
 
-<main class="mctl-site-container page">
-<div class="mctl-site-prose">
+<main class="mctl-site-container mx-doc">
 
-  <section class="hero" style="margin-top: 0;">
-    <div class="eyebrow">
-      <span>Security model</span>
-    </div>
-    <h1>Security <span class="accent">model</span></h1>
-    <p class="lead">Threat model, cryptographic invariants, Communication Agent controls, and known limitations for this deployment.</p>
-  </section>
+  <header>
+    <h1>Security <em>model</em></h1>
+    <p class="mx-hero-lead">Threat model, cryptographic invariants, Communication Agent controls, and known limitations for this deployment.</p>
+  </header>
 
-  <div class="warn">
+  <div class="mx-callout mx-callout--warn">
     <strong>Not zero-knowledge (hosted mode).</strong> MCTL makes outbound MTProto calls to Telegram on your behalf. The running server handles plaintext Telegram data while processing requests and, when Communication Agent is enabled, decrypts encrypted agent message state for listener/queue processing. You are trusting both the deployment operator and the integrity of this code. For a stronger session-storage model, see <a href="#local-bridge-mode">Local Bridge mode</a> below.
   </div>
 
-  <nav class="page-nav" aria-label="On this page">
-    <span class="page-nav-label">On this page</span>
+  <nav class="mx-toc" aria-label="On this page">
     <a href="#trust-boundaries">Trust boundaries</a>
     <a href="#server-visibility">What the server sees</a>
     <a href="#agent-safety">Agent safety</a>
@@ -65,19 +42,19 @@
     <a href="#content-boundary">Content boundary</a>
   </nav>
 
-  <div class="card-grid contact-cards">
-    <div class="card" id="reporting">
+  <div class="contact-cards">
+    <div class="mx-card" id="reporting">
       <h3>Reporting vulnerabilities</h3>
       <p>Email <strong><a href="mailto:security@mctl.ai">security@mctl.ai</a></strong>. Please <em>do not</em> open public GitHub issues for unpatched vulnerabilities. Acknowledgment target: 72 hours. Fixes are disclosed in the <a href="https://github.com/mctlhq/mctl-telegram/blob/main/CHANGELOG.md" target="_blank" rel="noopener">CHANGELOG</a> once a release ships.</p>
     </div>
-    <div class="card" id="support">
+    <div class="mx-card" id="support">
       <h3>End-user support</h3>
       <p>For product help (setup, disconnect, account questions): email <strong><a href="mailto:support@mctl.ai">support@mctl.ai</a></strong>. Do not use the security address for general support.</p>
     </div>
   </div>
 
   <h2 id="trust-boundaries">Trust boundaries</h2>
-  <div class="table-scroll">
+  <div class="mx-table" role="region" aria-label="Trust boundaries" tabindex="0">
   <table>
     <thead><tr><th>Boundary</th><th>Trusted credential / state</th><th>Lives</th></tr></thead>
     <tbody>
@@ -217,7 +194,6 @@
   <h2 id="content-boundary">Prompt-injection content boundary</h2>
   <p>Read tools wrap Telegram message bodies in <code>&lt;telegram-content origin="telegram" peer="redacted" untrusted="true"&gt;…&lt;/telegram-content&gt;</code> and escape literal closing tags inside message text. This is a signaling boundary for the MCP client, not a substitute for the server-side Communication Agent policy engine.</p>
 
-</div>
 </main>
 
 {{template "ui_footer" .}}

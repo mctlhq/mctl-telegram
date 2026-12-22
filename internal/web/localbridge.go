@@ -64,13 +64,12 @@ const (
 )
 
 // localBridgePage is one entry in the split guide. The HTML chrome uses
-// Label/Summary/Kind for the subnav and the overview card grid; Source is
+// Label/Summary for the subnav and the overview card grid; Source is
 // the repository path shown in the footer.
 type localBridgePage struct {
 	Slug        localBridgeSlug
 	Label       string
 	Summary     string
-	Kind        string // "primary", "owner", or "support"
 	Title       string
 	Description string
 	Source      string
@@ -84,7 +83,6 @@ func localBridgePages() []localBridgePage {
 			Slug:        localBridgeOverview,
 			Label:       "Overview",
 			Summary:     "When to use Local Bridge, what it changes, and the rest of this guide.",
-			Kind:        "primary",
 			Title:       "MCTL — Telegram Local Bridge: Run Telegram MCP Locally",
 			Description: "Run Telegram MCP on your own machine. Keep sessions local with self-service setup: init, login, activate, and run unattended.",
 			Source:      "docs/local-bridge.md",
@@ -95,7 +93,6 @@ func localBridgePages() []localBridgePage {
 			Slug:        localBridgeQuickstart,
 			Label:       "Quick start",
 			Summary:     "Install, init, login, activate, daemon. The zero-admin path.",
-			Kind:        "primary",
 			Title:       "MCTL — Telegram Local Bridge Quick Start Guide",
 			Description: "Connect Telegram locally to AI assistants in minutes. Install the CLI, init, login, activate, and run the daemon.",
 			Source:      "docs/local-bridge/quickstart.md",
@@ -106,7 +103,6 @@ func localBridgePages() []localBridgePage {
 			Slug:        localBridgeOwner,
 			Label:       "Owner",
 			Summary:     "Turn sending on, revoke a device, confirm the call path.",
-			Kind:        "owner",
 			Title:       "MCTL — Local Bridge owner controls",
 			Description: "Turn sending on at the manage page, turn it off with set_send_consent, and revoke a Local Bridge device yourself.",
 			Source:      "docs/local-bridge/owner.md",
@@ -117,7 +113,6 @@ func localBridgePages() []localBridgePage {
 			Slug:        localBridgeHowItWorks,
 			Label:       "How it works",
 			Summary:     "Activation, proof of possession, read-only first token.",
-			Kind:        "primary",
 			Title:       "MCTL — How Local Bridge works",
 			Description: "How Local Bridge activation, device-signed credentials, and the read-only first token work.",
 			Source:      "docs/local-bridge/how-it-works.md",
@@ -128,7 +123,6 @@ func localBridgePages() []localBridgePage {
 			Slug:        localBridgeSupport,
 			Label:       "Support",
 			Summary:     "Migration, troubleshooting, emergency. Not onboarding.",
-			Kind:        "support",
 			Title:       "MCTL — Local Bridge support and recovery",
 			Description: "Operator migration, troubleshooting, and emergency steps for Local Bridge. Not part of normal onboarding.",
 			Source:      "docs/local-bridge/support.md",
@@ -139,7 +133,6 @@ func localBridgePages() []localBridgePage {
 			Slug:        localBridgeLegacy,
 			Label:       "Legacy",
 			Summary:     "connect --token and operator-minted worker tokens.",
-			Kind:        "support",
 			Title:       "MCTL — Local Bridge legacy connect",
 			Description: "The pre-activate connect --token path, kept for compatibility and recovery.",
 			Source:      "docs/local-bridge/legacy.md",
@@ -223,7 +216,6 @@ type localBridgeNav struct {
 	Href    string
 	Label   string
 	Summary string
-	Kind    string
 	Active  bool
 }
 
@@ -250,7 +242,6 @@ func localBridgeNavItems(active localBridgeSlug) []localBridgeNav {
 			Href:    localBridgeHref(p.Slug),
 			Label:   p.Label,
 			Summary: p.Summary,
-			Kind:    p.Kind,
 			Active:  p.Slug == active,
 		})
 	}

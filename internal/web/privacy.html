@@ -3,41 +3,25 @@
 <head>
 {{template "ui_head" .}}
 <style>
-  /* Page-specific prose styling, built on the shared design tokens. Headings
-     (h2) and tables come from the shared components.css. */
-  td strong { color: var(--text); }
-  ul { color: var(--text-dim); padding-left: 22px; margin: 12px 0; }
-  li { margin-bottom: 8px; line-height: 1.6; }
-  li strong { color: var(--text); }
-  /* Data inventory: four fixed-proportion columns, top-aligned cells; a
-     minimum width keeps the columns readable inside .table-scroll on phones. */
-  .table-scroll > table.inventory { width: 100%; min-width: 640px; }
-  .inventory th, .inventory td { vertical-align: top; }
+  /* Data inventory: four fixed-proportion columns that scroll in place on a
+     phone. */
+  .inventory { min-width: 640px; }
   .inventory .col-where { width: 18%; }
   .inventory .col-contents { width: 30%; }
   .inventory .col-why { width: 22%; }
   .inventory .col-retention { width: 30%; }
-  pre {
-    background: var(--surface); border: 1px solid var(--border);
-    border-radius: var(--mctl-radius-md); padding: 14px 16px; overflow-x: auto;
-    font-family: var(--font-mono); font-size: 13px; color: var(--text);
-  }
 </style>
 </head>
 <body>
 
 {{template "ui_topbar" .}}
 
-<main class="mctl-site-container page">
-<div class="mctl-site-prose">
+<main class="mctl-site-container mx-doc">
 
-  <section class="hero" style="margin-top: 0;">
-    <div class="eyebrow">
-      <span>Privacy</span>
-    </div>
-    <h1>Privacy and <span class="accent">data handling</span></h1>
-    <p class="lead">What this service stores, for how long, who can access it, and how to remove it. See <a href="/security">/security</a> for the threat model.</p>
-  </section>
+  <header>
+    <h1>Privacy and <em>data handling</em></h1>
+    <p class="mx-hero-lead">What this service stores, for how long, who can access it, and how to remove it. See <a href="/security">/security</a> for the threat model.</p>
+  </header>
 
   <h2>Claude, ChatGPT, and other MCP users</h2>
   <p>When you connect MCTL to Claude, ChatGPT, or another MCP client, the following data flows apply:</p>
@@ -60,7 +44,7 @@
   </ul>
 
   <h2>Data inventory</h2>
-  <div class="table-scroll">
+  <div class="mx-table" role="region" aria-label="Data inventory" tabindex="0">
   <table class="inventory">
     <colgroup><col class="col-where"><col class="col-contents"><col class="col-why"><col class="col-retention"></colgroup>
     <thead><tr><th>Where</th><th>Contents</th><th>Why</th><th>Retention</th></tr></thead>
@@ -175,8 +159,8 @@
     <li>The contents of <code>Authorization: Bearer</code> headers</li>
     <li>Your IP address in the service database (the platform ingress may keep normal L4/L7 access logs)</li>
   </ul>
-  <div class="callout">
-    <div class="tag">Important</div>
+  <div class="mx-callout mx-callout--warn">
+    <p class="mx-label">Important</p>
     <p>When Communication Agent is enabled, message content is stored in encrypted agent tables as described above. The previous “message text is never written to disk” guarantee applies only to ordinary read-tool responses and audit/logging paths, not to the durable agent workflow.</p>
   </div>
 
@@ -238,7 +222,6 @@ PUT    /api/account/notifications   # change one or more categories</pre>
   <p>This service is operated by Dmitrii Mashkov.</p>
   <p>General support: <strong><a href="mailto:support@mctl.ai">support@mctl.ai</a></strong>. Privacy inquiries: <strong><a href="mailto:privacy@mctl.ai">privacy@mctl.ai</a></strong>. For security or vulnerability reports, see <a href="/security">/security</a>. Code is open source at <a href="https://github.com/mctlhq/mctl-telegram" target="_blank" rel="noopener">github.com/mctlhq/mctl-telegram</a>.</p>
 
-</div>
 </main>
 
 {{template "ui_footer" .}}
