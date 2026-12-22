@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.172.0](https://github.com/mctlhq/mctl-telegram/compare/0.171.1...0.172.0) (2026-12-21)
+
+
+### Features
+
+* **ui:** use the shared document template on the content pages ([2d91587](https://github.com/mctlhq/mctl-telegram/commit/2d915876962daaf2b31a2e0e5e0d651cb957052e))
+* **ui:** use the shared document template on the content pages ([7c84f39](https://github.com/mctlhq/mctl-telegram/commit/7c84f395e954117a9e88143c375289de9accddf0))
+
+
+### Bug Fixes
+
+* **ui:** refresh the shared sheet and drop the unused page kind ([751721f](https://github.com/mctlhq/mctl-telegram/commit/751721f03aa09d433cd9effa47dae3e121546adc))
+
 ## [0.171.1](https://github.com/mctlhq/mctl-telegram/compare/0.171.0...0.171.1) (2026-12-19)
 
 
