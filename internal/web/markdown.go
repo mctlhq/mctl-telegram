@@ -185,6 +185,7 @@ func parseMediaRange(s string, order int) (mediaRange, bool) {
 	}
 	r := mediaRange{typ: strings.ToLower(typ), sub: strings.ToLower(sub), params: map[string]string{}, q: 1, order: order}
 	afterQ := false
+	seen := map[string]bool{}
 	for _, p := range parts[1:] {
 		// parameters = *( OWS ";" OWS [ parameter ] ): empty ones are allowed.
 		p = trimOWS(p)
@@ -199,6 +200,11 @@ func parseMediaRange(s string, order int) (mediaRange, bool) {
 			return mediaRange{}, false
 		}
 		k = strings.ToLower(k)
+		// A repeated parameter name (q included) is ambiguous: malformed.
+		if seen[k] {
+			return mediaRange{}, false
+		}
+		seen[k] = true
 		if afterQ {
 			continue // after the weight: extension parameters, ignored
 		}
