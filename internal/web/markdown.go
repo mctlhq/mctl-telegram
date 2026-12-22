@@ -158,6 +158,8 @@ var negotiationOffers = []mediaOffer{
 
 const offerMarkdown = 1 // index of the Markdown copy in negotiationOffers
 
+var httpToken = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+
 var qvalueRe = regexp.MustCompile(`^(?:0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?)$`)
 
 // parseMediaRange parses "type/subtype;k=v;q=0.5;ext". Parameters after the
@@ -165,9 +167,10 @@ var qvalueRe = regexp.MustCompile(`^(?:0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?)$`)
 // entry that is not a media range.
 func parseMediaRange(s string, order int) (mediaRange, bool) {
 	parts := splitUnquoted(s, ';')
+	// RFC 9110 5.6.2/8.3.1: type "/" subtype, both tokens, no whitespace
+	// around the slash.
 	typ, sub, found := strings.Cut(strings.TrimSpace(parts[0]), "/")
-	typ, sub = strings.TrimSpace(typ), strings.TrimSpace(sub)
-	if !found || typ == "" || sub == "" || strings.ContainsAny(typ+sub, " \t/") {
+	if !found || !httpToken.MatchString(typ) || !httpToken.MatchString(sub) {
 		return mediaRange{}, false
 	}
 	r := mediaRange{typ: strings.ToLower(typ), sub: strings.ToLower(sub), params: map[string]string{}, q: 1, order: order}

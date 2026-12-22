@@ -338,6 +338,11 @@ func TestNegotiateOffer(t *testing.T) {
 		// Malformed weights and look-alike types do not select the copy.
 		{"text/markdown;q=bogus", none},
 		{"text/markdown;q=NaN", none},
+		// A media range is type "/" subtype tokens, no inner whitespace.
+		{"text / markdown, text/html;q=0.5", htm},
+		{"text/ markdown", none},
+		{"text/markdown/x", none},
+		{"  text/markdown  ;q=0.9", md},
 		// Only RFC 9110 qvalues are weights.
 		{"text/markdown;q=1e0, text/html;q=0.5", htm},
 		{"text/markdown;q=0.5000, text/html;q=0.4", htm},
