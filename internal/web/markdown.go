@@ -177,11 +177,12 @@ func parseMediaRange(s string, order int) (mediaRange, bool) {
 	for _, p := range parts[1:] {
 		k, v, _ := strings.Cut(strings.TrimSpace(p), "=")
 		k = strings.ToLower(strings.TrimSpace(k))
-		v = unquoteParam(strings.TrimSpace(v))
+		v = strings.TrimSpace(v)
 		if k == "" {
 			continue
 		}
 		if k == "q" {
+			// The weight is a bare qvalue, never a quoted-string.
 			// RFC 9110 12.4.2: qvalue = ( "0" [ "." 0*3DIGIT ] ) /
 			// ( "1" [ "." 0*3("0") ] ). Anything else (1e0, 0.5000, -1,
 			// NaN) is not a weight, and the range is not acceptable.
@@ -191,7 +192,7 @@ func parseMediaRange(s string, order int) (mediaRange, bool) {
 			}
 			break
 		}
-		r.params[k] = v
+		r.params[k] = unquoteParam(v)
 	}
 	return r, true
 }

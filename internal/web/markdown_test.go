@@ -344,6 +344,7 @@ func TestNegotiateOffer(t *testing.T) {
 		{"text/markdown/x", none},
 		{"  text/markdown  ;q=0.9", md},
 		// Only RFC 9110 qvalues are weights.
+		{`text/markdown;q="1", text/html;q=0.5`, htm},
 		{"text/markdown;q=1e0, text/html;q=0.5", htm},
 		{"text/markdown;q=0.5000, text/html;q=0.4", htm},
 		{"text/markdown;q=-1", none},
