@@ -351,6 +351,7 @@ func TestNegotiateOffer(t *testing.T) {
 		{"text/markdown;q = 1, text/html;q=0.5", htm},
 		{`text/markdown;charset="utf-8, text/html;q=0.5`, none},
 		{"text/markdown;;q=0.9;, text/html;q=0.5", md},
+		{"*/markdown, text/html;q=0.5", htm},
 		{"text/markdown;q=1e0, text/html;q=0.5", htm},
 		{"text/markdown;q=0.5000, text/html;q=0.4", htm},
 		{"text/markdown;q=-1", none},

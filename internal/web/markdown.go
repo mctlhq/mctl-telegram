@@ -175,6 +175,10 @@ func parseMediaRange(s string, order int) (mediaRange, bool) {
 	if !found || !httpToken.MatchString(typ) || !httpToken.MatchString(sub) {
 		return mediaRange{}, false
 	}
+	// media-range = "*/*" / ( type "/*" ) / ( type "/" subtype ).
+	if typ == "*" && sub != "*" {
+		return mediaRange{}, false
+	}
 	r := mediaRange{typ: strings.ToLower(typ), sub: strings.ToLower(sub), params: map[string]string{}, q: 1, order: order}
 	afterQ := false
 	for _, p := range parts[1:] {
