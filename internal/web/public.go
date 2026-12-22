@@ -68,6 +68,13 @@ type publicPage struct {
 	// Never a build or deploy time: a lastmod that is not accurate is
 	// ignored by search engines and teaches them to ignore the rest.
 	LastMod time.Time
+	// Page is the page's own HTML handler, before content negotiation and,
+	// for "/", before the MCP wrapper; its rendered output is what the
+	// Markdown copy is converted from. Set for indexable pages only.
+	Page http.Handler
+	// Markdown serves the page's Markdown copy at markdownPath(Path). Set
+	// for indexable pages only: a noindex page has no copy.
+	Markdown http.Handler
 }
 
 // publicPages is the single route table for the public content pages: what
@@ -75,9 +82,6 @@ type publicPage struct {
 func publicPages(d PublicDeps) []publicPage {
 	base, show := d.PublicBaseURL, d.ShowManage
 	landing := http.Handler(Landing(base, d.MCPPath, d.AuthServer, show, d.LandingOptions...))
-	if d.Root != nil {
-		landing = d.Root(landing)
-	}
 	pages := []publicPage{
 		{Path: PathLanding, Handler: landing, Index: true, ChangeFreq: "weekly", Priority: 1.0},
 		{Path: PathDocs, Handler: Docs(base, d.MCPPath, d.AuthServer, show, d.DocsBotAccess), Index: true, ChangeFreq: "weekly", Priority: 0.8},
@@ -110,11 +114,27 @@ func publicPages(d PublicDeps) []publicPage {
 		Priority:   0.7,
 		LastMod:    productUpdatesLastMod(d.ProductUpdates, d.ProductUpdatesErr),
 	})
+	// Every indexable page gets a Markdown copy and answers
+	// Accept: text/markdown with it (see markdown.go).
+	for i := range pages {
+		p := &pages[i]
+		if !p.Index {
+			continue
+		}
+		p.Page = p.Handler
+		p.Markdown = markdownCopy(p.Page, p.Path, base, d.MCPPath)
+		p.Handler = negotiateMarkdown(p.Page, p.Markdown, markdownPath(p.Path))
+		// "/" serves MCP too; the wrapper sends MCP traffic past the
+		// negotiation, which only ever sees requests for the page.
+		if p.Path == PathLanding && d.Root != nil {
+			p.Handler = d.Root(p.Handler)
+		}
+	}
 	return pages
 }
 
-// MountPublic mounts every public content page and the sitemap built from
-// the same table. It returns the handler mounted at GET "/", so the caller
+// MountPublic mounts every public content page, its Markdown copy, and the
+// sitemap and llms.txt built from the same table. It returns the handler mounted at GET "/", so the caller
 // can serve the other methods there with the same handler.
 func MountPublic(r chi.Router, d PublicDeps) http.Handler {
 	pages := publicPages(d)
@@ -124,11 +144,15 @@ func MountPublic(r chi.Router, d PublicDeps) http.Handler {
 		if p.Path == PathLanding {
 			root = p.Handler
 		}
+		if p.Markdown != nil {
+			r.Method(http.MethodGet, markdownPath(p.Path), p.Markdown)
+		}
 	}
 	// Unknown slugs and trailing-slash variants of the guide pages; the
 	// handler 404s the former and canonicalizes the latter.
 	r.Method(http.MethodGet, PathLocalBridge+"/*", LocalBridge(d.PublicBaseURL, d.ShowManage))
 	r.Method(http.MethodGet, "/sitemap.xml", sitemapHandler(d.PublicBaseURL, pages))
+	r.Method(http.MethodGet, llmsTxtPath, llmsTxtHandler(d.PublicBaseURL, d.MCPPath, pages))
 	return root
 }
 

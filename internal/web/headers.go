@@ -9,6 +9,10 @@ import (
 // emitted by internal/ui ("noindex, follow").
 const NoIndexValue = "noindex, follow"
 
+// markdownNoIndex is the X-Robots-Tag of every .md URL: a Markdown copy is
+// for agents, and the HTML page stays the one search engines index.
+const markdownNoIndex = "noindex"
+
 // noIndexPrefixes are the auth, session, callback and JSON-API route trees
 // that must never appear in a search index. They mirror the Disallow lines in
 // robots.txt (see RobotsTxt). A Disallow alone does not remove an indexed URL
@@ -48,6 +52,9 @@ func SecurityHeaders(publicBaseURL string) func(http.Handler) http.Handler {
 			// including 4xx/5xx and non-HTML bodies a meta tag cannot reach.
 			if noIndexPath(r.URL.Path) {
 				h.Set("X-Robots-Tag", NoIndexValue)
+			} else if strings.HasSuffix(r.URL.Path, ".md") {
+				// Covers the 404 of an unknown copy too.
+				h.Set("X-Robots-Tag", markdownNoIndex)
 			}
 			next.ServeHTTP(w, r)
 		})
