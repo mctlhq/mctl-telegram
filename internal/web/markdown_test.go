@@ -238,8 +238,11 @@ func TestMarkdownCopies_MatchHTMLPages(t *testing.T) {
 func TestMarkdownCopy_DocsKeyText(t *testing.T) {
 	mux := newPublicMux(t, true)
 	md := get(t, mux, "/docs.md").Body.String()
+	// The title's emphasis is styling and may change; its words may not.
+	if !regexp.MustCompile(`(?m)^# Developer \*?reference\*?$`).MatchString(md) {
+		t.Error("/docs.md does not open with the Developer reference title")
+	}
 	for _, want := range []string{
-		"# Developer reference",
 		"## Connect a client",
 		"## Available tools",
 		"`" + publicTestBase + "/mcp`",
