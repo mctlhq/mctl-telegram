@@ -312,6 +312,13 @@ func TestNegotiateOffer(t *testing.T) {
 		{"text/markdown;variant=GFM, text/html", htm},
 		{"text/markdown;variant=CommonMark, text/html", htm},
 		{"text/markdown; level=1", none},
+		// A parameter without a value is still a parameter the offer lacks.
+		{"text/markdown;variant, text/html;q=0.5", htm},
+		{"text/markdown;variant=, text/html;q=0.5", htm},
+		// HTML is served as UTF-8 too, so a qualified HTML range matches it.
+		{"text/html;charset=utf-8, text/markdown;q=0.9", htm},
+		{"text/html;charset=utf-8;q=0.5, text/markdown", md},
+		{"text/html;charset=iso-8859-1, text/markdown;q=0.5", md},
 		// The most specific range decides, even with q=0: one of two
 		// Markdown ranges refusing UTF-8 refuses the offer.
 		{"text/markdown;charset=utf-8;q=0, text/markdown;q=1, text/html", htm},

@@ -149,9 +149,10 @@ type mediaOffer struct {
 	params   map[string]string
 }
 
-// negotiationOffers are the two representations of a page, HTML first.
+// negotiationOffers are the two representations of a page, HTML first,
+// with the parameters their Content-Type carries.
 var negotiationOffers = []mediaOffer{
-	{typ: "text", sub: "html"},
+	{typ: "text", sub: "html", params: map[string]string{"charset": "utf-8"}},
 	{typ: "text", sub: "markdown", params: map[string]string{"charset": "utf-8"}},
 }
 
@@ -226,7 +227,10 @@ func specificity(o mediaOffer, r mediaRange) int {
 	}
 	if len(r.params) > 0 {
 		for k, v := range r.params {
-			if v != "*" && !strings.EqualFold(v, o.params[k]) {
+			// A parameter the offer does not carry never matches, even
+			// when the range gives it no value (RFC 9110 8.3.2).
+			ov, has := o.params[k]
+			if !has || (v != "*" && !strings.EqualFold(v, ov)) {
 				return -1
 			}
 		}
