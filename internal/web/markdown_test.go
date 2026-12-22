@@ -274,14 +274,14 @@ func TestWantsMarkdown(t *testing.T) {
 		"*/*":                                    false,
 		"":                                       false,
 		"application/json, text/event-stream":    false,
-		"text/plain, text/markdown; level=1":     true,
+		"text/plain, text/markdown; level=1":     false,
 		"text/markdownx; q=1, text/markdown;q=0": false,
 		// Commas and semicolons inside quoted values are not separators.
 		`text/html; foo="x,text/markdown,y"`:  false,
 		`text/html; foo="x,y", text/markdown`: true,
 		`text/html; foo="a\",text/markdown"`:  false,
 		`text/markdown; p="a,b"; q=0`:         false,
-		`text/markdown; p="a;q=0"`:            true,
+		`text/markdown; p="a;q=0"`:            false,
 		"TEXT/MARKDOWN":                       true,
 	} {
 		if got := wantsMarkdown(accept); got != want {
@@ -587,5 +587,12 @@ func TestHTMLToMarkdown_HiddenInsideCode(t *testing.T) {
 b<script>SECRET3</script></code></pre>`, "/")
 	if strings.Contains(got, "SECRET") {
 		t.Errorf("hidden text inside code leaked: %q", got)
+	}
+}
+
+func TestHTMLToMarkdown_HiddenTableCell(t *testing.T) {
+	got := mdOf(t, `<table><tr><th>A</th><th hidden>SECRET1</th></tr><tr><td>1</td><td hidden>SECRET2</td></tr><tr hidden><td>SECRET3</td></tr></table>`, "/")
+	if strings.Contains(got, "SECRET") {
+		t.Errorf("hidden table text leaked: %q", got)
 	}
 }

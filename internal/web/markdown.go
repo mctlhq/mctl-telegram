@@ -107,46 +107,65 @@ func splitUnquoted(s string, sep byte) []string {
 	return append(out, s[last:])
 }
 
+// unquoteParam decodes a parameter value that may be a quoted-string
+// (RFC 9110 5.6.4), quoted pairs included.
+func unquoteParam(v string) string {
+	if len(v) < 2 || v[0] != '"' || v[len(v)-1] != '"' {
+		return v
+	}
+	var b strings.Builder
+	for i := 1; i < len(v)-1; i++ {
+		if v[i] == '\\' && i+1 < len(v)-1 {
+			i++
+		}
+		b.WriteByte(v[i])
+	}
+	return b.String()
+}
+
+// markdownRangeOK reports whether the parameters of a text/markdown range
+// are ones a copy satisfies. Before the weight, every media-type parameter
+// must hold: charset UTF-8 (the only one copies are served in) and variant
+// GFM (what the converter writes, tables included); an unknown parameter is
+// a constraint the copy cannot promise, so it refuses. A weight of zero, or
+// one that does not parse, refuses too; extension parameters after the
+// weight are ignored.
+func markdownRangeOK(params []string) bool {
+	afterQ := false
+	for _, p := range params {
+		k, v, hasValue := strings.Cut(strings.TrimSpace(p), "=")
+		k = strings.ToLower(strings.TrimSpace(k))
+		v = unquoteParam(strings.TrimSpace(v))
+		if k == "q" {
+			f, err := strconv.ParseFloat(v, 64)
+			if err != nil || !(f > 0) {
+				return false
+			}
+			afterQ = true
+			continue
+		}
+		if afterQ || (k == "" && !hasValue) {
+			continue
+		}
+		switch {
+		case k == "charset" && (strings.EqualFold(v, "utf-8") || strings.EqualFold(v, "utf8")):
+		case k == "variant" && strings.EqualFold(v, "GFM"):
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // wantsMarkdown reports whether an Accept header lists exactly the range
-// text/markdown with a q above zero. A q=0 among its parameters refuses it
-// (RFC 9110 12.4.2), wherever it stands; wildcards and look-alike types
+// text/markdown, with parameters a copy satisfies (markdownRangeOK) and a
+// q above zero (RFC 9110 12.4.2). Wildcards and look-alike types
 // (text/markdown-extra) do not count, so a browser's */* keeps getting HTML.
-// A charset other than UTF-8, the only one copies are served in, also
-// refuses it.
 // Commas and semicolons inside quoted parameter values are not separators.
 func wantsMarkdown(accept string) bool {
 	for _, part := range splitUnquoted(accept, ',') {
 		params := splitUnquoted(part, ';')
-		if !strings.EqualFold(strings.TrimSpace(params[0]), "text/markdown") {
-			continue
-		}
-		q := 1.0
-		for _, p := range params[1:] {
-			k, v, ok := strings.Cut(strings.TrimSpace(p), "=")
-			if !ok {
-				continue
-			}
-			k, v = strings.TrimSpace(k), strings.TrimSpace(v)
-			switch {
-			case strings.EqualFold(k, "q"):
-				f, err := strconv.ParseFloat(v, 64)
-				if err != nil {
-					f = 0
-				}
-				q = f
-			case strings.EqualFold(k, "charset"):
-				// Copies are UTF-8 only; a range that asks for another
-				// charset is not one they satisfy.
-				cs := strings.Trim(v, `"`)
-				if !strings.EqualFold(cs, "utf-8") && !strings.EqualFold(cs, "utf8") {
-					q = 0
-				}
-			}
-			if q == 0 {
-				break
-			}
-		}
-		if q > 0 {
+		if strings.EqualFold(strings.TrimSpace(params[0]), "text/markdown") && markdownRangeOK(params[1:]) {
 			return true
 		}
 	}
@@ -632,7 +651,7 @@ func (c *converter) table(n *html.Node) []string {
 			var cells []string
 			th := false
 			for cell := ch.FirstChild; cell != nil; cell = cell.NextSibling {
-				if cell.Type != html.ElementNode || (cell.DataAtom != atom.Td && cell.DataAtom != atom.Th) {
+				if cell.Type != html.ElementNode || (cell.DataAtom != atom.Td && cell.DataAtom != atom.Th) || skipped(cell) {
 					continue
 				}
 				th = th || cell.DataAtom == atom.Th
