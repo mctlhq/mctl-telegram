@@ -164,6 +164,10 @@ var quotedString = regexp.MustCompile(`^"(?:[^"\\]|\\.)*"$`)
 
 var qvalueRe = regexp.MustCompile(`^(?:0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?)$`)
 
+// trimOWS trims optional whitespace, which RFC 9110 5.6.3 defines as SP and
+// HTAB only: a no-break space or other Unicode space is not OWS.
+func trimOWS(s string) string { return strings.Trim(s, " \t") }
+
 // parseMediaRange parses "type/subtype;k=v;q=0.5;ext". Parameters after the
 // weight are accept-ext and ignored, as in negotiator. ok is false for an
 // entry that is not a media range.
@@ -171,7 +175,7 @@ func parseMediaRange(s string, order int) (mediaRange, bool) {
 	parts := splitUnquoted(s, ';')
 	// RFC 9110 5.6.2/8.3.1: type "/" subtype, both tokens, no whitespace
 	// around the slash.
-	typ, sub, found := strings.Cut(strings.TrimSpace(parts[0]), "/")
+	typ, sub, found := strings.Cut(trimOWS(parts[0]), "/")
 	if !found || !httpToken.MatchString(typ) || !httpToken.MatchString(sub) {
 		return mediaRange{}, false
 	}
@@ -183,7 +187,7 @@ func parseMediaRange(s string, order int) (mediaRange, bool) {
 	afterQ := false
 	for _, p := range parts[1:] {
 		// parameters = *( OWS ";" OWS [ parameter ] ): empty ones are allowed.
-		p = strings.TrimSpace(p)
+		p = trimOWS(p)
 		if p == "" {
 			continue
 		}
