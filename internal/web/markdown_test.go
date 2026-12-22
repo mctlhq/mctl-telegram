@@ -338,6 +338,13 @@ func TestNegotiateOffer(t *testing.T) {
 		// Malformed weights and look-alike types do not select the copy.
 		{"text/markdown;q=bogus", none},
 		{"text/markdown;q=NaN", none},
+		// Only RFC 9110 qvalues are weights.
+		{"text/markdown;q=1e0, text/html;q=0.5", htm},
+		{"text/markdown;q=0.5000, text/html;q=0.4", htm},
+		{"text/markdown;q=-1", none},
+		{"text/markdown;q=1.001", none},
+		{"text/markdown;q=1., text/html;q=0.5", md},
+		{"text/markdown;q=0.999, text/html;q=0.998", md},
 		{"text/markdown-extra", none},
 		{"text/x-markdown, text/html", htm},
 		{"text/html,application/xhtml+xml,*/*;q=0.8", htm},

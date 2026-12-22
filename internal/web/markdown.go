@@ -158,6 +158,8 @@ var negotiationOffers = []mediaOffer{
 
 const offerMarkdown = 1 // index of the Markdown copy in negotiationOffers
 
+var qvalueRe = regexp.MustCompile(`^(?:0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?)$`)
+
 // parseMediaRange parses "type/subtype;k=v;q=0.5;ext". Parameters after the
 // weight are accept-ext and ignored, as in negotiator. ok is false for an
 // entry that is not a media range.
@@ -177,11 +179,13 @@ func parseMediaRange(s string, order int) (mediaRange, bool) {
 			continue
 		}
 		if k == "q" {
-			f, err := strconv.ParseFloat(v, 64)
-			if err != nil || f != f || f < 0 {
-				f = 0
+			// RFC 9110 12.4.2: qvalue = ( "0" [ "." 0*3DIGIT ] ) /
+			// ( "1" [ "." 0*3("0") ] ). Anything else (1e0, 0.5000, -1,
+			// NaN) is not a weight, and the range is not acceptable.
+			r.q = 0
+			if qvalueRe.MatchString(v) {
+				r.q, _ = strconv.ParseFloat(v, 64)
 			}
-			r.q = min(f, 1)
 			break
 		}
 		r.params[k] = v
