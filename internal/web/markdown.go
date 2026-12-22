@@ -56,8 +56,9 @@ func siteBase(publicBaseURL string) string {
 }
 
 // mcpURL is the deployment's MCP endpoint.
+// An empty path means the default /mcp; "/" is the origin itself.
 func mcpURL(publicBaseURL, mcpPath string) string {
-	if strings.Trim(mcpPath, "/") == "" {
+	if mcpPath == "" {
 		mcpPath = "/mcp"
 	}
 	return siteBase(publicBaseURL) + "/" + strings.TrimLeft(mcpPath, "/")

@@ -692,3 +692,15 @@ func TestHTMLToMarkdown_HiddenTableCell(t *testing.T) {
 		t.Errorf("hidden table text leaked: %q", got)
 	}
 }
+
+func TestMCPURL(t *testing.T) {
+	for path, want := range map[string]string{
+		"":     "https://tg.mctl.ai/mcp",
+		"/":    "https://tg.mctl.ai/",
+		"/mcp": "https://tg.mctl.ai/mcp",
+	} {
+		if got := mcpURL("https://tg.mctl.ai", path); got != want {
+			t.Errorf("mcpURL(%q) = %q, want %q", path, got, want)
+		}
+	}
+}
