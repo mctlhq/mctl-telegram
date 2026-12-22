@@ -160,6 +160,8 @@ const offerMarkdown = 1 // index of the Markdown copy in negotiationOffers
 
 var httpToken = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 
+var quotedString = regexp.MustCompile(`^"(?:[^"\\]|\\.)*"$`)
+
 var qvalueRe = regexp.MustCompile(`^(?:0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?)$`)
 
 // parseMediaRange parses "type/subtype;k=v;q=0.5;ext". Parameters after the
@@ -174,23 +176,33 @@ func parseMediaRange(s string, order int) (mediaRange, bool) {
 		return mediaRange{}, false
 	}
 	r := mediaRange{typ: strings.ToLower(typ), sub: strings.ToLower(sub), params: map[string]string{}, q: 1, order: order}
+	afterQ := false
 	for _, p := range parts[1:] {
-		k, v, _ := strings.Cut(strings.TrimSpace(p), "=")
-		k = strings.ToLower(strings.TrimSpace(k))
-		v = strings.TrimSpace(v)
-		if k == "" {
+		// parameters = *( OWS ";" OWS [ parameter ] ): empty ones are allowed.
+		p = strings.TrimSpace(p)
+		if p == "" {
 			continue
 		}
+		// parameter = name "=" value, no whitespace around "=", the value
+		// a token or a quoted-string. Anything else makes the whole range
+		// malformed, and a malformed range is ignored.
+		k, v, ok := strings.Cut(p, "=")
+		if !ok || !httpToken.MatchString(k) || !(httpToken.MatchString(v) || quotedString.MatchString(v)) {
+			return mediaRange{}, false
+		}
+		k = strings.ToLower(k)
+		if afterQ {
+			continue // after the weight: extension parameters, ignored
+		}
 		if k == "q" {
-			// The weight is a bare qvalue, never a quoted-string.
-			// RFC 9110 12.4.2: qvalue = ( "0" [ "." 0*3DIGIT ] ) /
-			// ( "1" [ "." 0*3("0") ] ). Anything else (1e0, 0.5000, -1,
-			// NaN) is not a weight, and the range is not acceptable.
-			r.q = 0
-			if qvalueRe.MatchString(v) {
-				r.q, _ = strconv.ParseFloat(v, 64)
+			// RFC 9110 12.4.2: weight = OWS ";" OWS "q=" qvalue, a bare
+			// ( "0" [ "." 0*3DIGIT ] ) / ( "1" [ "." 0*3("0") ] ).
+			if !qvalueRe.MatchString(v) {
+				return mediaRange{}, false
 			}
-			break
+			r.q, _ = strconv.ParseFloat(v, 64)
+			afterQ = true
+			continue
 		}
 		r.params[k] = unquoteParam(v)
 	}
