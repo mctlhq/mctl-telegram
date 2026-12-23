@@ -131,7 +131,12 @@ func TestPreviewSearchPolicy(t *testing.T) {
 		preview := strings.Contains(base, "-preview")
 		r := chi.NewRouter()
 		r.Get("/robots.txt", RobotsTxt(base))
-		MountPublic(r, PublicDeps{PublicBaseURL: base, MCPPath: "/mcp"})
+		root := MountPublic(r, PublicDeps{PublicBaseURL: base, MCPPath: "/mcp"})
+		direct := httptest.NewRecorder()
+		root.ServeHTTP(direct, httptest.NewRequest(http.MethodHead, "/", nil))
+		if strings.Contains(direct.Header().Get("X-Robots-Tag"), "noindex") != preview {
+			t.Errorf("%s direct root indexing policy", base)
+		}
 		for _, path := range []string{"/", "/demo", "/docs", "/robots.txt", "/sitemap.xml"} {
 			rec := httptest.NewRecorder()
 			r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
