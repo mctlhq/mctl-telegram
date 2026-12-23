@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -17,8 +18,8 @@ import (
 //
 // Every indexable page of the route table (publicPages) has a copy at
 // markdownPath(page): /index.md for "/", <path>.md for the rest. A copy is
-// converted per request from the page's own rendered HTML, so it can never
-// say something the page does not. A page URL asked for with
+// converted from the page's own rendered HTML, at most copyMaxAge ago, so it
+// is never a separate text that can drift. A page URL asked for with
 // Accept: text/markdown answers with the copy; the HTML answer carries
 // Vary: Accept and a Link to the copy.
 //
@@ -169,8 +170,9 @@ var qvalueRe = regexp.MustCompile(`^(?:0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?)$`)
 // HTAB only: a no-break space or other Unicode space is not OWS.
 func trimOWS(s string) string { return strings.Trim(s, " \t") }
 
-// parseMediaRange parses "type/subtype;k=v;q=0.5;ext". Parameters after the
-// weight are accept-ext and ignored, as in negotiator. ok is false for an
+// parseMediaRange parses "type/subtype;k=v;q=0.5;ext=1". Parameters after the
+// weight are ignored but must be well formed: RFC 9110 has no parameter
+// without a value, so ";ext" makes the range malformed. ok is false for an
 // entry that is not a media range.
 func parseMediaRange(s string, order int) (mediaRange, bool) {
 	parts := splitUnquoted(s, ';')
@@ -391,13 +393,17 @@ func pageMarkdown(r *http.Request, page http.Handler, pagePath, base string) (st
 func markdownCopy(page http.Handler, pagePath, publicBaseURL, mcpPath string) http.Handler {
 	block := agentBlock(publicBaseURL, mcpPath)
 	base := siteBase(publicBaseURL)
+	cache := &copyCache{}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Robots-Tag", markdownNoIndex)
 		h.Set("Cache-Control", "no-store")
 		h.Add("Vary", "Accept")
-		md, err := pageMarkdown(r, page, pagePath, base)
+		md, err := cache.get(r, func(r *http.Request) (string, error) {
+			return pageMarkdown(r, page, pagePath, base)
+		})
 		if err != nil {
+			slog.WarnContext(r.Context(), "markdown copy render failed", "path", pagePath, "err", err)
 			http.Error(w, "render markdown copy", http.StatusInternalServerError)
 			return
 		}
@@ -883,8 +889,9 @@ func htmlToMarkdown(src []byte, base, pagePath string) (string, error) {
 	}
 	var out []string
 	for _, b := range blocks {
-		// Responsive layouts can render the same text twice in a row.
-		if len(out) > 0 && out[len(out)-1] == b {
+		// Responsive layouts can render the same text twice in a row. Two
+		// equal rules, lists, tables or code samples are content.
+		if len(out) > 0 && out[len(out)-1] == b && (isParagraph(b) || strings.HasPrefix(b, "#")) {
 			continue
 		}
 		out = append(out, b)
