@@ -66,7 +66,7 @@ func pageMeta(src []byte) (title, description string) {
 // pages and their Markdown copies, so the index cannot list a page that is
 // not served or miss one that is.
 func llmsTxtHandler(publicBaseURL, mcpPath string, pages []publicPage) http.HandlerFunc {
-	cache := &copyCache{}
+	cache := newCopyCache()
 	return func(w http.ResponseWriter, r *http.Request) {
 		text, err := cache.get(r, func(r *http.Request) (string, error) {
 			return llmsTxt(r, publicBaseURL, mcpPath, pages)

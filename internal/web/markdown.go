@@ -393,7 +393,7 @@ func pageMarkdown(r *http.Request, page http.Handler, pagePath, base string) (st
 func markdownCopy(page http.Handler, pagePath, publicBaseURL, mcpPath string) http.Handler {
 	block := agentBlock(publicBaseURL, mcpPath)
 	base := siteBase(publicBaseURL)
-	cache := &copyCache{}
+	cache := newCopyCache()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Robots-Tag", markdownNoIndex)
@@ -891,7 +891,7 @@ func htmlToMarkdown(src []byte, base, pagePath string) (string, error) {
 	var out []string
 	for _, b := range blocks {
 		// Responsive layouts can render the same text twice in a row. Two
-		// equal rules, lists, tables or code samples are content.
+		// equal rules, lists, tables, quotes or code samples are content.
 		if len(out) > 0 && out[len(out)-1] == b && (isParagraph(b) || strings.HasPrefix(b, "#")) {
 			continue
 		}
