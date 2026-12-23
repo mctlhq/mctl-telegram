@@ -127,8 +127,15 @@ func TestFaviconAndIcons(t *testing.T) {
 }
 
 func TestPreviewSearchPolicy(t *testing.T) {
-	for _, base := range []string{"https://tg-preview.mctl.ai/", "https://tg.mctl.ai"} {
-		preview := strings.Contains(base, "-preview")
+	for _, tc := range []struct {
+		base    string
+		preview bool
+	}{
+		{"https://tg-preview.mctl.ai/", true},
+		{"https://tg.mctl.ai", false},
+		{"https://tg-preview.mctl.ai.example.org", false},
+	} {
+		base, preview := tc.base, tc.preview
 		r := chi.NewRouter()
 		r.Get("/robots.txt", RobotsTxt(base))
 		root := MountPublic(r, PublicDeps{PublicBaseURL: base, MCPPath: "/mcp"})

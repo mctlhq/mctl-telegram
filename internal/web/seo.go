@@ -21,6 +21,8 @@ type urlSet struct {
 }
 
 // Use the configured deployment origin, never the request Host header.
+// Only the dedicated MCTL preview is opted out. Self-hosted installations
+// keep their own policy, including hosts with similar names.
 // Preview must remain crawlable so crawlers can see the noindex response.
 func isTelegramPreview(base string) bool {
 	u, err := url.Parse(base)
