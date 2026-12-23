@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.174.0](https://github.com/mctlhq/mctl-telegram/compare/0.173.1...0.174.0) (2026-12-23)
+
+
+### Features
+
+* **web:** move public pages to the 0.28.0 styles without the accent hue ([6a19705](https://github.com/mctlhq/mctl-telegram/commit/6a19705b50b867caa86c16e9756b4ca3ff6ce24e))
+* **web:** move public pages to the 0.28.0 styles without the accent hue ([2eba866](https://github.com/mctlhq/mctl-telegram/commit/2eba866d89680518440ecd0640dbf1f1118c5185))
+
 ## [0.173.1](https://github.com/mctlhq/mctl-telegram/compare/0.173.0...0.173.1) (2026-12-23)
 
 
