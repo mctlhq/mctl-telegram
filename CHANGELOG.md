@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.173.1](https://github.com/mctlhq/mctl-telegram/compare/0.173.0...0.173.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **web:** apply preview policy to direct root handler ([989c9ff](https://github.com/mctlhq/mctl-telegram/commit/989c9ffe15a34398602dff0c8b1f9f93d5f10741))
+* **web:** exclude Telegram preview pages from indexing ([78414b5](https://github.com/mctlhq/mctl-telegram/commit/78414b5b269fa1914d246d42bd1c017a2202d0a9))
+* **web:** exclude Telegram preview pages from indexing ([982a75a](https://github.com/mctlhq/mctl-telegram/commit/982a75a64b134aa7ab68e889f2accbc435ac4108))
+
 ## [0.173.0](https://github.com/mctlhq/mctl-telegram/compare/0.172.0...0.173.0) (2026-12-22)
 
 
