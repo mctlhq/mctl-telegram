@@ -690,6 +690,16 @@ func TestHTMLToMarkdown_AdjacentDuplicates(t *testing.T) {
 	}
 }
 
+// A character reference written out as text, or formed by a query, stays as
+// it is on the page.
+func TestHTMLToMarkdown_Ampersands(t *testing.T) {
+	got := mdOf(t, `<p>&amp;lt;b&amp;gt; <code>a &amp;&amp; b</code> <a href="/s?q&amp;copy;=1">s</a></p>`, "/")
+	want := "\\&lt;b\\&gt; `a && b` [s](https://tg.example.test/s?q\\&copy;=1)\n"
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 // Hidden parts of code samples stay out too.
 func TestHTMLToMarkdown_HiddenInsideCode(t *testing.T) {
 	got := mdOf(t, `<p><code>shown<span hidden>SECRET1</span></code></p><pre><code>a<span aria-hidden="true">SECRET2</span>

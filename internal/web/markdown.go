@@ -477,9 +477,10 @@ var spaceRun = regexp.MustCompile(`[ \t\r\n\f]+`)
 
 func collapse(s string) string { return strings.TrimSpace(spaceRun.ReplaceAllString(s, " ")) }
 
-// mdSpecial escapes page text that Markdown would read as syntax, and < so
-// that no text can become raw HTML in a renderer.
-var mdSpecial = strings.NewReplacer(`\`, `\\`, "`", "\\`", `*`, `\*`, `_`, `\_`, `[`, `\[`, `]`, `\]`, `<`, `\<`)
+// mdSpecial escapes page text that Markdown would read as syntax, < so that
+// no text can become raw HTML in a renderer, and & so that a literal "&lt;"
+// is not decoded.
+var mdSpecial = strings.NewReplacer(`\`, `\\`, "`", "\\`", `*`, `\*`, `_`, `\_`, `[`, `\[`, `]`, `\]`, `<`, `\<`, `&`, `\&`)
 
 func textOf(n *html.Node) string {
 	if n.Type == html.TextNode {
@@ -539,9 +540,9 @@ type converter struct {
 }
 
 // linkDestEscaper percent-encodes what would end or break a Markdown link
-// destination.
+// destination, and escapes & so that "&copy;" in a query is not decoded.
 var linkDestEscaper = strings.NewReplacer(
-	"(", "%28", ")", "%29", "<", "%3C", ">", "%3E", `\`, "%5C",
+	"&", `\&`, "(", "%28", ")", "%29", "<", "%3C", ">", "%3E", `\`, "%5C",
 	" ", "%20", "\t", "%09", "\n", "%0A", "\r", "%0D", "\f", "%0C", "\v", "%0B",
 )
 
