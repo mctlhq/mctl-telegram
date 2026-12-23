@@ -1,7 +1,7 @@
   // Mirror the system theme onto data-theme before paint, and follow it live:
   // the CDN sheets switch on that attribute. There is no theme switch, so a
-  // previously stored mctl-theme is never read. Accent is terracotta from the
-  // design system — never restore a stored mctl-accent, so a leftover
+  // previously stored mctl-theme is never read. The accent is the text color
+  // (components.css) — never restore a stored mctl-accent, so a leftover
   // cyan/lime/lilac pick cannot override it.
   (function () {
     var root = document.documentElement;
