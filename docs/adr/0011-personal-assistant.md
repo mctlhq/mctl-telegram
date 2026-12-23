@@ -31,7 +31,7 @@ This record is Phase 0 of the Personal Assistant epic (#1312). Refs #1048, the s
 
 ### Execution
 
-- **Runtime and consent.** The model runs on the managed runtime of ADR 0008 under a **PA-specific consent**, `pa-data-flow/v1` (threat model T13). That consent is stored per principal. If it is missing or unreadable, the run is refused.
+- **Runtime and consent.** The model runs on the managed runtime of ADR 0008 under a **PA-specific consent**, `pa-data-flow/v2` (threat model T13). That consent is stored per principal. If it is missing or unreadable, the run is refused.
 - **Connector executor.** The worker never holds a downstream credential. It proposes tool calls with a PA job token (`aud=pa-job`), which carries the principal and the signed tool set, following the #1041 pattern. The mctl-telegram server makes every MCP call after its checks. Principal, connection and revision come from the job row, never from the request.
 - **Execution context.** Every run carries an `ExecutionContext`:
   - principal;

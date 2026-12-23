@@ -656,7 +656,7 @@ Message bodies and tool outputs are never logged, only digests. `/log` shows a p
 
 ### T13 Consent and the model provider
 
-**Consent.** The PA sends arbitrary chat content and home data to the model provider, which is wider than the data flow of ADR 0008. It therefore has its own consent, `pa-data-flow/v1`:
+**Consent.** The PA sends arbitrary chat content and home data to the model provider, which is wider than the data flow of ADR 0008. It therefore has its own consent, `pa-data-flow/v2`:
 - The text names the provider class, the data categories and the retention.
 - It is stored per principal, separately from `AssistantInstall`.
 - It is asked once before the first run, and again whenever the text version changes.
@@ -664,7 +664,7 @@ Message bodies and tool outputs are never logged, only digests. `/log` shows a p
 
 A missing or unreadable consent refuses the run.
 
-**Provider (owner decision on #1313, 2026-11-20).** `pa-data-flow/v1` names the provider: the managed pool's model on Nebius, reached through Cloudflare AI Gateway, and links /privacy. PA Phase 1 runs only with `AGENT_RUNNER=openai`, where the worker calls the model in-process with no tools of its own; the `claude` runner is refused in PA mode. Using the same provider is not enough to keep this consent: any other runner or relay keeps v1 only if the actual data flow is unchanged (no new recipient, no telemetry carrying user data, no path around Cloudflare AI Gateway). A claude runner through NConnect is research only (#1344) and is not authorized by this document.
+**Provider.** `pa-data-flow/v2` names both providers the PA may run on, Anthropic and Nebius, reached through Cloudflare AI Gateway, and links /privacy, which says which one is in use. Version 1 (owner decision on #1313, 2026-11-20) named Nebius only, while production moved to Claude Sonnet 5.5 on Anthropic on 2026-12-02. Moving between the two named providers keeps v2 and needs an update of /privacy in the same change; any other provider needs a new version. PA Phase 1 runs only with `AGENT_RUNNER=openai`, where the worker calls the model in-process with no tools of its own; the `claude` runner is refused in PA mode. Using the same provider is not enough to keep this consent: any other runner or relay keeps v2 only if the actual data flow is unchanged (no new recipient, no telemetry carrying user data, no path around Cloudflare AI Gateway). A claude runner through NConnect is research only (#1344) and is not authorized by this document.
 
 **Tests.**
 - S1-N1: no model call happens without consent.
@@ -721,7 +721,7 @@ A8 to A12 hold what only a deployed service can show (owner decision D24).
 
 ## Residual risks
 
-- The model provider sees everything the bot reads. This is accepted through `pa-data-flow/v1` and stated to the user before the first run.
+- The model provider sees everything the bot reads. This is accepted through `pa-data-flow/v2` and stated to the user before the first run.
 - The principal can approve a harmful card. The card shows the full arguments, the external marks and the device. This mitigates the risk but does not remove it.
 - An external action that was already dispatched cannot be rolled back (T2). The result can be `outcome_unknown`.
 - A bot reply can be lost but is never duplicated (T14, S1-O4). An outbox send that may have reached Telegram, or that outlived its lease, becomes `unknown` and is not resent. Accepted by the owner on #1313 (2026-11-20).
