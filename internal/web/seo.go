@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/xml"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -19,6 +20,15 @@ type urlSet struct {
 	URLs    []urlEntry `xml:"url"`
 }
 
+// Use the configured deployment origin, never the request Host header.
+// Only the dedicated MCTL preview is opted out. Self-hosted installations
+// keep their own policy, including hosts with similar names.
+// Preview must remain crawlable so crawlers can see the noindex response.
+func isTelegramPreview(base string) bool {
+	u, err := url.Parse(base)
+	return err == nil && strings.EqualFold(u.Hostname(), "tg-preview.mctl.ai")
+}
+
 // RobotsTxt serves robots.txt guiding search engine crawlers and referencing the sitemap.
 func RobotsTxt(publicBaseURL string) http.HandlerFunc {
 	base := strings.TrimRight(publicBaseURL, "/")
@@ -33,8 +43,10 @@ func RobotsTxt(publicBaseURL string) http.HandlerFunc {
 		"Disallow: /auth/\n" +
 		"Disallow: /metrics\n" +
 		"Disallow: /healthz\n" +
-		"Disallow: /readyz\n\n" +
-		"Sitemap: " + base + "/sitemap.xml\n"
+		"Disallow: /readyz\n"
+	if !isTelegramPreview(base) {
+		content += "\nSitemap: " + base + "/sitemap.xml\n"
+	}
 
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
