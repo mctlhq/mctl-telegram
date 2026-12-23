@@ -114,11 +114,11 @@ const AnalyticsScript = `<script defer src="https://stats.mctl.ai/insights.js" d
 // tokens.css mirrors the same version's values and site.css is mirrored
 // verbatim, for the strict-CSP pages and as a fallback when the CDN is
 // unreachable.
-const DesignVersion = "0.23.0"
+const DesignVersion = "0.28.0"
 
 // PublicKitVersion is the shared public-site sheet (ecosystem.css), independent
 // of the dashboard sheets above. Refresh assets/ecosystem.css with it.
-const PublicKitVersion = "0.27.0"
+const PublicKitVersion = "0.28.0"
 
 // Shared template defines. CSS/JS are concatenated in as literal template text
 // (they contain no {{ }} actions), so there is no escaping concern.
@@ -293,9 +293,6 @@ const AuthCSS = `
   /* Doubled :root: tokens.css sets these on :root:not([data-theme]). */
   :root:root.mx-site {
     --surface-card: var(--mx-card);
-    --accent: var(--mx-mark);
-    --accent-fg: var(--mx-paper);
-    --accent-text: var(--mx-accent);
   }
   body { min-height: 100dvh; display: flex; flex-direction: column; }
   body > .mctl-site-container { flex: 1 0 auto; }

@@ -34,8 +34,8 @@
    * Palette is sourced entirely from the mctl design system (ui.mctl.ai/mctl.css,
    * or the inline fallback in tokens.css). These pages keep their own short
    * variable names but alias them onto the mctl semantic tokens, so dark/light
-   * flips are handled by the [data-theme] layer automatically. Accent is
-   * terracotta from the design system.
+   * flips are handled by the [data-theme] layer automatically. The accent is
+   * the text color: public pages have no brand hue.
    *
    * The layout boxes (header, container, hero, section, card grid, reading
    * column, footer) come from the shared .mctl-site-* classes in
@@ -69,6 +69,15 @@
     --border-interactive-hover: color-mix(in srgb, var(--surface-fg) 28%, transparent);
     --accent-2-soft: color-mix(in srgb, var(--accent-2) 14%, transparent);
     --warn-soft:     color-mix(in srgb, var(--warn) 14%, transparent);
+  }
+  /* Doubled :root: mctl.css loads later and tokens.css sets the light values
+     on :root:not([data-theme]); both would win over a single class. */
+  :root:root.mx-site {
+    --accent:           var(--mx-mark);
+    --accent-highlight: color-mix(in srgb, var(--mx-mark) 86%, var(--mx-paper));
+    --accent-fg:        var(--mx-paper);
+    --accent-soft:      var(--mx-soft);
+    --accent-text:      var(--mx-accent);
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
@@ -226,7 +235,7 @@
   p { color: var(--text-dim); margin: 0 0 14px; text-wrap: pretty; }
   /* Content links only: chrome links (header, footer, buttons) reset the
      underline themselves, so it never leaks into the nav. A link is
-     foreground text with an accent underline; the accent fills in on hover. */
+     foreground text with a faint underline that turns solid on hover. */
   a {
     color: var(--text);
     text-decoration: underline;
