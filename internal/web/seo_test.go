@@ -125,3 +125,32 @@ func TestFaviconAndIcons(t *testing.T) {
 		})
 	}
 }
+
+func TestPreviewSearchPolicy(t *testing.T) {
+	for _, base := range []string{"https://tg-preview.mctl.ai/", "https://tg.mctl.ai"} {
+		preview := strings.Contains(base, "-preview")
+		r := chi.NewRouter()
+		r.Get("/robots.txt", RobotsTxt(base))
+		MountPublic(r, PublicDeps{PublicBaseURL: base, MCPPath: "/mcp"})
+		for _, path := range []string{"/", "/demo", "/docs", "/robots.txt", "/sitemap.xml"} {
+			rec := httptest.NewRecorder()
+			r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+			if path == "/sitemap.xml" && preview {
+				if rec.Code != 404 {
+					t.Errorf("preview sitemap status %d", rec.Code)
+				}
+				continue
+			}
+			if rec.Code != 200 {
+				t.Errorf("%s %s status %d", base, path, rec.Code)
+			}
+			if path == "/robots.txt" {
+				if strings.Contains(rec.Body.String(), "Sitemap:") == preview {
+					t.Errorf("%s sitemap directive", base)
+				}
+			} else if path != "/sitemap.xml" && strings.Contains(rec.Header().Get("X-Robots-Tag"), "noindex") != preview {
+				t.Errorf("%s %s indexing policy", base, path)
+			}
+		}
+	}
+}

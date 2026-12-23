@@ -138,6 +138,15 @@ func publicPages(d PublicDeps) []publicPage {
 // can serve the other methods there with the same handler.
 func MountPublic(r chi.Router, d PublicDeps) http.Handler {
 	pages := publicPages(d)
+	preview := isTelegramPreview(d.PublicBaseURL)
+	if preview {
+		r = r.With(func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				w.Header().Set("X-Robots-Tag", "noindex, follow")
+				next.ServeHTTP(w, req)
+			})
+		})
+	}
 	var root http.Handler
 	for _, p := range pages {
 		r.Method(http.MethodGet, p.Path, p.Handler)
@@ -151,7 +160,9 @@ func MountPublic(r chi.Router, d PublicDeps) http.Handler {
 	// Unknown slugs and trailing-slash variants of the guide pages; the
 	// handler 404s the former and canonicalizes the latter.
 	r.Method(http.MethodGet, PathLocalBridge+"/*", LocalBridge(d.PublicBaseURL, d.ShowManage))
-	r.Method(http.MethodGet, "/sitemap.xml", sitemapHandler(d.PublicBaseURL, pages))
+	if !preview {
+		r.Method(http.MethodGet, "/sitemap.xml", sitemapHandler(d.PublicBaseURL, pages))
+	}
 	r.Method(http.MethodGet, llmsTxtPath, llmsTxtHandler(d.PublicBaseURL, d.MCPPath, pages))
 	return root
 }
