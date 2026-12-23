@@ -1,8 +1,10 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -129,6 +131,37 @@ func TestMarkdownCopyAndLLMSTxt_RenderOncePerMaxAge(t *testing.T) {
 		}
 		if renders != 1 {
 			t.Errorf("%s: page rendered %d times for 3 requests, want 1", name, renders)
+		}
+	}
+}
+
+// A page that keeps failing is logged once per build, and a client that hung
+// up while waiting is not logged at all.
+func TestMarkdownCopyAndLLMSTxt_LogOncePerBuild(t *testing.T) {
+	var logs bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	defer slog.SetDefault(old)
+	page := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	})
+	for name, h := range map[string]http.Handler{
+		"copy":     markdownCopy(page, PathDocs, publicTestBase, "/mcp"),
+		"llms.txt": llmsTxtHandler(publicTestBase, "/mcp", []publicPage{{Path: PathDocs, Index: true, Page: page}}),
+	} {
+		logs.Reset()
+		gone, cancel := context.WithCancel(context.Background())
+		cancel()
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		for _, r := range []*http.Request{req.WithContext(gone), req, req, req} {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, r)
+			if rec.Code != http.StatusInternalServerError {
+				t.Fatalf("%s: status %d", name, rec.Code)
+			}
+		}
+		if n := strings.Count(logs.String(), "render failed"); n != 1 {
+			t.Errorf("%s: %d log lines, want 1:\n%s", name, n, logs.String())
 		}
 	}
 }

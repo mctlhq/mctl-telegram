@@ -400,10 +400,14 @@ func markdownCopy(page http.Handler, pagePath, publicBaseURL, mcpPath string) ht
 		h.Set("Cache-Control", "no-store")
 		h.Add("Vary", "Accept")
 		md, err := cache.get(r, func(r *http.Request) (string, error) {
-			return pageMarkdown(r, page, pagePath, base)
+			md, err := pageMarkdown(r, page, pagePath, base)
+			if err != nil {
+				// Here, not below: once per build, not once per request.
+				slog.WarnContext(r.Context(), "markdown copy render failed", "path", pagePath, "err", err)
+			}
+			return md, err
 		})
 		if err != nil {
-			slog.WarnContext(r.Context(), "markdown copy render failed", "path", pagePath, "err", err)
 			http.Error(w, "render markdown copy", http.StatusInternalServerError)
 			return
 		}
@@ -780,6 +784,18 @@ func isParagraph(b string) bool {
 		b == "---")
 }
 
+// listKind is '-' for a rendered bullet list, '1' for an ordered one and 0
+// for any other block.
+func listKind(b string) byte {
+	switch {
+	case b == "-", strings.HasPrefix(b, "- "), strings.HasPrefix(b, "-\n"):
+		return '-'
+	case orderedMarker.MatchString(b):
+		return '1'
+	}
+	return 0
+}
+
 // indentLines indents every line of b after the first.
 func indentLines(b, pad string) string {
 	lines := strings.Split(b, "\n")
@@ -894,6 +910,10 @@ func htmlToMarkdown(src []byte, base, pagePath string) (string, error) {
 		// equal rules, lists, tables, quotes or code samples are content.
 		if len(out) > 0 && out[len(out)-1] == b && (isParagraph(b) || strings.HasPrefix(b, "#")) {
 			continue
+		}
+		if k := listKind(b); k != 0 && len(out) > 0 && listKind(out[len(out)-1]) == k {
+			// A blank line does not end a list; a comment does.
+			out = append(out, "<!-- -->")
 		}
 		out = append(out, b)
 	}

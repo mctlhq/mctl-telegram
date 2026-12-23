@@ -69,10 +69,14 @@ func llmsTxtHandler(publicBaseURL, mcpPath string, pages []publicPage) http.Hand
 	cache := newCopyCache()
 	return func(w http.ResponseWriter, r *http.Request) {
 		text, err := cache.get(r, func(r *http.Request) (string, error) {
-			return llmsTxt(r, publicBaseURL, mcpPath, pages)
+			text, err := llmsTxt(r, publicBaseURL, mcpPath, pages)
+			if err != nil {
+				// Here, not below: once per build, not once per request.
+				slog.WarnContext(r.Context(), "llms.txt render failed", "err", err)
+			}
+			return text, err
 		})
 		if err != nil {
-			slog.WarnContext(r.Context(), "llms.txt render failed", "err", err)
 			http.Error(w, "render llms.txt", http.StatusInternalServerError)
 			return
 		}

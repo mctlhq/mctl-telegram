@@ -684,7 +684,7 @@ func TestLLMSTxt_RenderFailureIs500(t *testing.T) {
 // and code samples side by side are content.
 func TestHTMLToMarkdown_AdjacentDuplicates(t *testing.T) {
 	got := mdOf(t, `<h2>A</h2><h2>A</h2><p>x</p><p>x</p><hr><hr><ul><li>i</li></ul><ul><li>i</li></ul><pre>c</pre><pre>c</pre>`, "/")
-	want := "## A\n\nx\n\n---\n\n---\n\n- i\n\n- i\n\n```\nc\n```\n\n```\nc\n```\n"
+	want := "## A\n\nx\n\n---\n\n---\n\n- i\n\n<!-- -->\n\n- i\n\n```\nc\n```\n\n```\nc\n```\n"
 	if got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
