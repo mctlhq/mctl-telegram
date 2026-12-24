@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.174.1](https://github.com/mctlhq/mctl-telegram/compare/0.174.0...0.174.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **pa:** name the real AI providers on /privacy and in the consent ([39bf221](https://github.com/mctlhq/mctl-telegram/commit/39bf221a8b82671a09bdd032e567f77a0393d796))
+* **pa:** name the real AI providers on /privacy and in the consent ([8cac55a](https://github.com/mctlhq/mctl-telegram/commit/8cac55ae5dc56c08ad9a469e0ad96e3cfb8276e8))
+
 ## [0.174.0](https://github.com/mctlhq/mctl-telegram/compare/0.173.1...0.174.0) (2026-12-23)
 
 
