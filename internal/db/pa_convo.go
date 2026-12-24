@@ -324,10 +324,18 @@ func (s *Store) ClosePAConversations(ctx context.Context, tx *sql.Tx, principal 
 	}
 	// Jobs of the closed conversation go with it, at once rather than at
 	// their next gate check (#1313 slice d1). Each principal has one open
-	// conversation, so these are all of the principal's live jobs.
-	if err := cancelPAJobs(ctx, tx, principal, now.UnixMilli(),
-		jobs.StatusPending, jobs.StatusHeld, jobs.StatusClaimed); err != nil {
+	// conversation, so these are all of the principal's live jobs. Unlike
+	// a gate-driven cancellation (runGate), nothing else will see this one
+	// end, so the dropped-request notice is owed here (#1520).
+	ids, err := cancelPAJobs(ctx, tx, principal, now.UnixMilli(),
+		jobs.StatusPending, jobs.StatusHeld, jobs.StatusClaimed)
+	if err != nil {
 		return fmt.Errorf("close pa conversation: %w", err)
+	}
+	for _, id := range ids {
+		if err := enqueuePANotice(ctx, tx, jobs.Notice{Principal: principal, JobID: id, Kind: jobs.NoticeDropped}, now.UnixMilli()); err != nil {
+			return fmt.Errorf("close pa conversation: notice: %w", err)
+		}
 	}
 	// So do its approvals that were not dispatched yet, with their sealed
 	// arguments (#1320): a card of a closed conversation can no longer be
@@ -356,7 +364,9 @@ func (s *Store) ForgetPAConversations(ctx context.Context, tx *sql.Tx, principal
 	}
 	// Queued and running jobs go with the conversations they would read
 	// (#1313 slice d1); a running job's reservation is held, not refunded.
-	if err := cancelPAJobs(ctx, tx, principal, time.Now().UnixMilli(),
+	// /forget is erasure, so it owes no notice: deletePAOutboxNotices
+	// below clears the outbox of this principal regardless.
+	if _, err := cancelPAJobs(ctx, tx, principal, time.Now().UnixMilli(),
 		jobs.StatusPending, jobs.StatusHeld, jobs.StatusClaimed); err != nil {
 		return err
 	}

@@ -767,6 +767,42 @@ func TestRunLoop_S1R3(t *testing.T) {
 	}
 }
 
+// TestRunLoop_NewDropsHeldJobWithoutNotice reproduces #1520: /new closes
+// the conversation of a held job directly (ClosePAConversations), which
+// cancels the job but never queues the dropped-request notice that a
+// gate-driven cancellation does (runGate, NoticeFor). The held request
+// should get the same TextRequestDropped notice a later conversation
+// expiry gives it (TestRunLoop_S1R3); today it gets nothing.
+func TestRunLoop_NewDropsHeldJobWithoutNotice(t *testing.T) {
+	h := newRunLoopHarness(t, withBudget(jobs.Budget{PerJobUSD: 0.25, PrincipalDayUSD: 0.25, PrincipalMonthUSD: 20, GlobalDayUSD: 20, MinTurnUSD: 0.005}))
+	h.consent(aliceID)
+	h.text(aliceID, "one")
+	c := h.mustClaim()
+	if w := h.post(RouteReply, c.Token, replyRequest{Text: "done"}); w.Code != http.StatusOK {
+		t.Fatalf("reply: %d", w.Code)
+	}
+	h.text(aliceID, "two")
+	if _, code := h.claim(); code != http.StatusNoContent {
+		t.Fatalf("claim over budget: %d, want 204 (no token)", code)
+	}
+	sent := h.sender.to(aliceID)
+	if len(sent) != 2 || sent[1] != safetext.ServerText(safetext.TextBudgetHold).String() {
+		t.Fatalf("sent %q, want the answer then one hold message", sent)
+	}
+
+	h.text(aliceID, "/new")
+	// Production wires the webhook's AfterCommit to RunLoop.DeliverAfter
+	// for every update's principal (pa_wiring.go); this harness's webhook
+	// does not, so the test does what AfterCommit would.
+	h.loop.DeliverAfter(context.Background(), aliceID)
+	h.loop.WaitDeliveries()
+
+	sent = h.sender.to(aliceID)
+	if len(sent) != 3 || sent[2] != safetext.ServerText(safetext.TextRequestDropped).String() {
+		t.Fatalf("sent %q, want the dropped-request notice after /new closed the held job", sent)
+	}
+}
+
 // TestRunLoop_HeldDroppedBeforeWindowResets: a held job whose conversation
 // expires is dropped (with a notice) when the conversation goes, not when
 // the month window resets.
