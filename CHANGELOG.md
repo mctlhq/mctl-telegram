@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.175.0](https://github.com/mctlhq/mctl-telegram/compare/0.174.1...0.175.0) (2026-12-24)
+
+
+### Features
+
+* **web:** use the shared Apps menu and ink icons from kit 0.29.0 ([f258913](https://github.com/mctlhq/mctl-telegram/commit/f2589130111d0392298db4d5feb2271f72c2a0c8))
+
+
+### Bug Fixes
+
+* **ui:** take the final Apps menu from kit 0.29.0 ([35d8820](https://github.com/mctlhq/mctl-telegram/commit/35d882048e874104f4b0dd7d084e70b4309fe25e))
+
 ## [0.174.1](https://github.com/mctlhq/mctl-telegram/compare/0.174.0...0.174.1) (2026-12-24)
 
 
