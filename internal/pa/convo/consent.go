@@ -6,21 +6,21 @@ import (
 )
 
 // ConsentVersion is the consent the Phase 1 PA requires (threat model T13).
-const ConsentVersion = "pa-data-flow/v1"
+const ConsentVersion = "pa-data-flow/v2"
 
-// ConsentText is the text of ConsentVersion. It names the provider and the
-// gateway that reaches it, the data categories and the retention, as T13
-// requires; /privacy lists the same recipients.
+// ConsentText is the text of ConsentVersion. It names the providers the PA
+// may run on, the gateway, the data categories and the retention, as T13
+// requires; /privacy says which provider is in use. Another needs a bump.
 //
 // Changing one character of it changes ConsentTextSHA256, and
 // TestConsentTextPinnedToVersion_S1N3 fails until ConsentVersion is bumped
 // as well: a principal who agreed to one text is never held to another.
 // The retention sentence is why PA_CONVERSATION_TTL is capped at 24 hours.
-const ConsentText = `Before the assistant answers you, it needs your consent to this data flow (pa-data-flow/v1).
+const ConsentText = `Before the assistant answers you, it needs your consent to this data flow (pa-data-flow/v2).
 
 What is sent: the messages you write to this bot, any text you forward, reply to or quote here, and the results the assistant reads from the services you connect (for example your Telegram chats or your smart home).
 
-Where it goes: to Nebius, the AI model provider that generates the answers, reached through Cloudflare AI Gateway. They process it under their API terms. See https://tg.mctl.ai/privacy.
+Where it goes: to the AI model provider that generates the answers, which is Anthropic or Nebius depending on the model the assistant runs on, reached through Cloudflare AI Gateway. They process it under their API terms. See https://tg.mctl.ai/privacy for the provider in use now.
 
 How long it is kept: a conversation is kept on our servers for at most 24 hours from its start. /new starts a fresh conversation, /forget deletes all of your conversations now, and /consent withdraw stops the assistant and deletes your conversations.
 
@@ -32,11 +32,11 @@ The assistant only reads in this version; it cannot send, change or delete anyth
 // principal is bound to the hash of the text their prompt showed
 // (ConsentTextSHA256For). It is pinned like ConsentText: changing it needs
 // a version bump too (TestConsentTextPinnedToVersion_S1N3).
-const ConsentTextRU = `Прежде чем ассистент ответит вам, ему нужно ваше согласие на эту передачу данных (pa-data-flow/v1).
+const ConsentTextRU = `Прежде чем ассистент ответит вам, ему нужно ваше согласие на эту передачу данных (pa-data-flow/v2).
 
 Что передаётся: сообщения, которые вы пишете этому боту, любой текст, который вы здесь пересылаете, на который отвечаете или который цитируете, а также результаты, которые ассистент читает из подключённых вами сервисов (например, ваших чатов Telegram или умного дома).
 
-Куда: в Nebius, провайдеру ИИ-модели, которая генерирует ответы, через Cloudflare AI Gateway. Они обрабатывают данные на условиях своих API. Подробнее: https://tg.mctl.ai/privacy.
+Куда: провайдеру ИИ-модели, которая генерирует ответы, через Cloudflare AI Gateway. Это Anthropic или Nebius, в зависимости от модели, на которой работает ассистент. Они обрабатывают данные на условиях своих API. Какой провайдер используется сейчас, указано здесь: https://tg.mctl.ai/privacy.
 
 Сколько хранится: разговор хранится на наших серверах не более 24 часов с его начала. /new начинает новый разговор, /forget сразу удаляет все ваши разговоры, а /consent withdraw останавливает ассистента и удаляет ваши разговоры.
 
@@ -76,7 +76,7 @@ func Satisfied(rec ConsentRecord) bool {
 // as it is). It is a record of its own (ActionsSatisfied): accepting or
 // changing it never touches the data-flow consent, and a principal with
 // the data-flow consent alone keeps every read.
-const ActionConsentVersion = "pa-actions/v1"
+const ActionConsentVersion = "pa-actions/v2"
 
 // ActionConsentText is the text of ActionConsentVersion: what the
 // assistant may do, that every action needs the principal's tap unless a
@@ -85,7 +85,7 @@ const ActionConsentVersion = "pa-actions/v1"
 // It is pinned like ConsentText (TestActionConsentTextPinnedToVersion):
 // changing one character, or the set of actions it names, needs a version
 // bump, and every principal is then asked again (S1-N3).
-const ActionConsentText = `Before the assistant can carry out actions for you, it needs your consent to this (pa-actions/v1). It adds to your consent to the data flow (pa-data-flow/v1), which said the assistant only reads.
+const ActionConsentText = `Before the assistant can carry out actions for you, it needs your consent to this (pa-actions/v2). It adds to your consent to the data flow (pa-data-flow/v2), which said the assistant only reads.
 
 What the assistant may do: in a service you connected with access for actions, it may control playback on a speaker, set a speaker's volume, switch a light on or off or change its brightness, color temperature or scene, and start music on a speaker. An action you approve is sent to that service.
 
@@ -97,7 +97,7 @@ What is recorded: every action, whether carried out, refused or cancelled, is wr
 
 // ActionConsentTextRU is ActionConsentText in Russian, with its own hash,
 // as ConsentTextRU is for ConsentText.
-const ActionConsentTextRU = `Прежде чем ассистент сможет выполнять действия за вас, ему нужно ваше согласие на это (pa-actions/v1). Оно дополняет ваше согласие на передачу данных (pa-data-flow/v1), где сказано, что ассистент только читает.
+const ActionConsentTextRU = `Прежде чем ассистент сможет выполнять действия за вас, ему нужно ваше согласие на это (pa-actions/v2). Оно дополняет ваше согласие на передачу данных (pa-data-flow/v2), где сказано, что ассистент только читает.
 
 Что ассистент сможет делать: в сервисе, который вы подключили с доступом для действий, он сможет управлять воспроизведением на колонке, менять громкость колонки, включать и выключать свет, менять его яркость, цветовую температуру или сцену и включать музыку на колонке. Действие, которое вы подтвердили, отправляется в этот сервис.
 
