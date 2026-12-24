@@ -180,7 +180,7 @@ func TestChromePages_ExternalScriptsAreServed(t *testing.T) {
 	for path, body := range chromePageBodies(t) {
 		t.Run(path, func(t *testing.T) {
 			_, srcs := scanScripts(t, body)
-			sawPrepaint, sawToggle := false, false
+			sawPrepaint, sawAppsMenu := false, false
 			for _, n := range srcs {
 				src, _ := attrOf(n, "src")
 				if src == "https://stats.mctl.ai/insights.js" {
@@ -212,8 +212,8 @@ func TestChromePages_ExternalScriptsAreServed(t *testing.T) {
 					if deferred || async || !inHead {
 						t.Errorf("%s: prepaint must be a synchronous <head> script (defer=%v async=%v head=%v)", path, deferred, async, inHead)
 					}
-				case strings.HasPrefix(src, "/assets/toggle."):
-					sawToggle = true
+				case strings.HasPrefix(src, "/assets/apps-menu."):
+					sawAppsMenu = true
 					fallthrough
 				default:
 					if !deferred {
@@ -221,8 +221,8 @@ func TestChromePages_ExternalScriptsAreServed(t *testing.T) {
 					}
 				}
 			}
-			if !sawPrepaint || !sawToggle {
-				t.Errorf("%s: missing prepaint (%v) or toggle (%v) script", path, sawPrepaint, sawToggle)
+			if !sawPrepaint || !sawAppsMenu {
+				t.Errorf("%s: missing prepaint (%v) or apps-menu (%v) script", path, sawPrepaint, sawAppsMenu)
 			}
 		})
 	}

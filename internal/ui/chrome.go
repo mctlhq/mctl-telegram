@@ -80,8 +80,11 @@ const onestCSS = `
 //go:embed assets/prepaint.js
 var prepaintJS string
 
-//go:embed assets/toggle.js
-var toggleJS string
+// appsMenuJS mirrors ui.mctl.ai/<PublicKitVersion>/apps-menu.js verbatim: the
+// behaviour of the Apps menu in the shared bar.
+//
+//go:embed assets/apps-menu.js
+var appsMenuJS string
 
 // Data is the common template data every page provides for the shared chrome.
 // Pages embed it anonymously in their own data struct so page-specific fields
@@ -96,10 +99,10 @@ type Data struct {
 	NoIndex       bool   // when set, emits <meta name="robots" content="noindex, follow">
 }
 
-// FaviconLink is the shared tab icon pointing at the design-CDN terracotta T
+// FaviconLink is the shared tab icon pointing at the design-CDN M
 // badge. Content pages and strict-CSP OAuth heads both concatenate this so the
 // URL lives in one place. Those CSP pages must allow https://ui.mctl.ai on img-src.
-const FaviconLink = `<link rel="icon" type="image/svg+xml" href="https://ui.mctl.ai/brand/favicon-telegram.svg?v=9dc770313d10">`
+const FaviconLink = `<link rel="icon" type="image/svg+xml" href="https://ui.mctl.ai/brand/favicon-telegram.svg?v=3">`
 
 // AnalyticsScript is the self-hosted Umami tracker (stats.mctl.ai). It belongs
 // to the full chrome only, i.e. public content pages, which send no CSP. The
@@ -117,8 +120,9 @@ const AnalyticsScript = `<script defer src="https://stats.mctl.ai/insights.js" d
 const DesignVersion = "0.28.0"
 
 // PublicKitVersion is the shared public-site sheet (ecosystem.css), independent
-// of the dashboard sheets above. Refresh assets/ecosystem.css with it.
-const PublicKitVersion = "0.28.0"
+// of the dashboard sheets above. Refresh assets/ecosystem.css and
+// assets/apps-menu.js with it.
+const PublicKitVersion = "0.29.0"
 
 // Shared template defines. CSS/JS are concatenated in as literal template text
 // (they contain no {{ }} actions), so there is no escaping concern.
@@ -131,21 +135,21 @@ var defs = `
 <meta name="description" content="{{if .Description}}{{.Description}}{{else}}Connect Telegram to Claude, ChatGPT, and AI agents via MCP. Search chat history, summarize unread channels, and draft replies safely.{{end}}">
 {{if .CanonicalPath}}<link rel="canonical" href="{{.PublicBaseURL}}{{.CanonicalPath}}">
 {{end}}` + FaviconLink + `
-<link rel="icon" href="/favicon.ico" sizes="any">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" href="/favicon.ico?v=3" sizes="any">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="MCTL Assistant">
 <meta property="og:title" content="{{.Title}}">
 <meta property="og:description" content="{{if .Description}}{{.Description}}{{else}}Connect Telegram to Claude, ChatGPT, and AI agents via MCP. Search chat history, summarize unread channels, and draft replies safely.{{end}}">
 <meta property="og:url" content="{{.PublicBaseURL}}{{if .CanonicalPath}}{{.CanonicalPath}}{{else}}/{{end}}">
-<meta property="og:image" content="{{.PublicBaseURL}}/og.png?v=3">
+<meta property="og:image" content="{{.PublicBaseURL}}/og.png?v=4">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:type" content="image/png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="{{.Title}}">
 <meta name="twitter:description" content="{{if .Description}}{{.Description}}{{else}}Connect Telegram to Claude, ChatGPT, and AI agents via MCP. Search chat history, summarize unread channels, and draft replies safely.{{end}}">
-<meta name="twitter:image" content="{{.PublicBaseURL}}/og.png?v=3">
+<meta name="twitter:image" content="{{.PublicBaseURL}}/og.png?v=4">
 {{if eq .CanonicalPath "/"}}<script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -207,7 +211,7 @@ var defs = `
 
 {{define "ui_footer"}}` + footerHTML + `{{end}}
 
-{{define "ui_script"}}<script defer src="{{asset "toggle.js"}}"></script>{{end}}
+{{define "ui_script"}}<script defer src="{{asset "apps-menu.js"}}"></script>{{end}}
 
 {{define "ui_head_lite"}}<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

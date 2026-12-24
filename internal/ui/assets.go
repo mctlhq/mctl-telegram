@@ -43,10 +43,10 @@ var assetTypes = map[string]string{
 var scripts = func() map[string]jsAsset {
 	m := map[string]jsAsset{}
 	for name, body := range map[string]string{
-		"prepaint.js": prepaintJS,
-		"toggle.js":   toggleJS,
-		"landing.js":  landingJS,
-		"examples.js": examplesJS,
+		"prepaint.js":  prepaintJS,
+		"apps-menu.js": appsMenuJS,
+		"landing.js":   landingJS,
+		"examples.js":  examplesJS,
 	} {
 		m[name] = jsAsset{body: body, hash: hashOf(body)}
 	}
