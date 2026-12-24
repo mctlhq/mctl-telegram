@@ -1382,8 +1382,13 @@
   }
 }
 /* Where the bar scrolls away, keep it on screen while the Apps menu or its
-   button is in use, so keyboard focus is never out of sight. */
-.mx-head:has(.mx-picker:popover-open, [popovertarget]:focus-visible) {
+   button is in use, so keyboard focus is never out of sight. apps-menu.js
+   says when the bar fits the window: pinned in a shorter one, its last button
+   would stay out of reach. Without the script the bar is never pinned here. */
+.mx-head[data-mx-fits]:has(
+    .mx-picker:popover-open,
+    :is(.mx-wide, .mx-menu)[popovertarget]:focus-visible
+  ) {
   position: sticky;
   top: 0;
 }
