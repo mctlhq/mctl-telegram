@@ -1435,14 +1435,27 @@ func TestRunLoop_ClaimHydratesRecentPhotosAndTaints(t *testing.T) {
 }
 
 type failRecorder struct {
-	mu      sync.Mutex
-	reasons []string
+	mu            sync.Mutex
+	reasons       []string
+	alertFailures int
 }
 
 func (f *failRecorder) CountPAJobFailure(reason string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reasons = append(f.reasons, reason)
+}
+
+func (f *failRecorder) CountPAOperatorAlertFailed() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.alertFailures++
+}
+
+func (f *failRecorder) operatorAlertFailuresCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.alertFailures
 }
 
 func TestPAFailureReasonLabelsAndAlertsComplete(t *testing.T) {
@@ -1501,6 +1514,41 @@ func TestRunLoop_FailReasonNotifiesUserAndAdmins(t *testing.T) {
 	}
 }
 
+// A send to a configured admin that fails counts one operator alert
+// failure, separate from and in addition to the job-failure reason (#1519).
+func TestRunLoop_OperatorAlertSendFailureCountsMetric(t *testing.T) {
+	const adminID = int64(210408407)
+	fc := &failRecorder{}
+	h := newRunLoopHarness(t, func(c *RunLoopConfig, _ *runLoopHarness) {
+		c.Admins = []int64{adminID}
+		c.FailureMetrics = fc
+	})
+	h.consent(aliceID)
+	h.text(aliceID, "hello")
+	c := h.mustClaim()
+	h.setBefore(func(_ context.Context, chat int64, _ int) error {
+		if chat == adminID {
+			return errors.New("telegram: chat not found")
+		}
+		return nil
+	})
+
+	if w := h.post(RouteReply, c.Token, replyRequest{FailReason: string(jobs.FailureProviderRateLimit)}); w.Code != http.StatusOK {
+		t.Fatalf("fail_reason status = %d, want 200 (%s)", w.Code, w.Body.String())
+	}
+	h.loop.WaitDeliveries()
+
+	if !slices.Equal(fc.reasons, []string{string(jobs.FailureProviderRateLimit)}) {
+		t.Fatalf("recorded failure reasons = %v", fc.reasons)
+	}
+	if got := fc.operatorAlertFailuresCount(); got != 1 {
+		t.Fatalf("operator alert failures = %d, want 1", got)
+	}
+	if sentAdmin := h.sender.to(adminID); len(sentAdmin) != 0 {
+		t.Fatalf("admin got %v, want no completed send", sentAdmin)
+	}
+}
+
 func TestRunLoop_FailReasonRejectsInvalidAndMixedBodies(t *testing.T) {
 	h := newRunLoopHarness(t)
 	h.consent(aliceID)
@@ -1508,10 +1556,10 @@ func TestRunLoop_FailReasonRejectsInvalidAndMixedBodies(t *testing.T) {
 	c := h.mustClaim()
 	cost := 0.01
 	for name, body := range map[string]replyRequest{
-		"unknown reason":       {FailReason: "bogus"},
-		"server-only reason":   {FailReason: string(jobs.FailureLeaseExpired)},
-		"with text":            {Text: "answer", FailReason: string(jobs.FailureEmptyAnswer)},
-		"with cost":            {CostUSD: &cost, FailReason: string(jobs.FailureEmptyAnswer)},
+		"unknown reason":     {FailReason: "bogus"},
+		"server-only reason": {FailReason: string(jobs.FailureLeaseExpired)},
+		"with text":          {Text: "answer", FailReason: string(jobs.FailureEmptyAnswer)},
+		"with cost":          {CostUSD: &cost, FailReason: string(jobs.FailureEmptyAnswer)},
 	} {
 		if w := h.post(RouteReply, c.Token, body); w.Code != http.StatusBadRequest {
 			t.Errorf("%s: status = %d, want 400", name, w.Code)

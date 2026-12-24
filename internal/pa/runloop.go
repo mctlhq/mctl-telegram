@@ -208,9 +208,11 @@ type PhotoFetcher interface {
 
 // RunLoop serves the run-loop routes and implements RunEnqueuer and
 // Limiter for Conversations.
-// FailureCounter counts PA runs that ended without an answer (*metrics.Registry).
+// FailureCounter counts PA runs that ended without an answer, and operator
+// alerts that failed to send (*metrics.Registry).
 type FailureCounter interface {
 	CountPAJobFailure(reason string)
+	CountPAOperatorAlertFailed()
 }
 
 // UsageObserver records the settled run and its usage report after the
@@ -1518,6 +1520,9 @@ func (l *RunLoop) recordFailure(ctx context.Context, reason jobs.FailureReason, 
 		for _, adminID := range l.admins {
 			if err := l.sender.SendFrom(actx, adminID, msg, nil, 0, nil); err != nil {
 				slog.Warn("pa operator alert failed", "admin", adminID, "reason", string(reason), "job_id", jobID, "err", err)
+				if l.failMetrics != nil {
+					l.failMetrics.CountPAOperatorAlertFailed()
+				}
 			}
 		}
 	}()
