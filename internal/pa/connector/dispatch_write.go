@@ -589,6 +589,14 @@ func (w *WriteExecutor) run(ctx context.Context, a approval.Approval, reason str
 	// Step 4: the pre-dispatch transaction.
 	c := w.consume(sctx, a, dispatchID, low)
 	base.Taint = c.taint
+	if low != nil && c.reason == "" {
+		// consume's own lower() set PermissionID on its local copy of a
+		// (passed by value); finish needs it on this one, to send the
+		// standing-permission wording instead of the approved one
+		// (mctl-telegram#1538). low.PermissionID is the one lower()
+		// just confirmed still covers the call.
+		a.PermissionID = low.PermissionID
+	}
 	if c.reason != "" {
 		if c.unsettled {
 			// The commit's outcome is not known. Nothing was sent, so the
