@@ -254,11 +254,11 @@ func cancelPAJobs(ctx context.Context, tx *sql.Tx, principal, nowMS int64, statu
 	if err != nil {
 		return nil, fmt.Errorf("cancel pa jobs: %w", err)
 	}
+	defer func() { _ = rows.Close() }()
 	var ids []int64
 	for rows.Next() {
 		var id int64
 		if err := rows.Scan(&id); err != nil {
-			_ = rows.Close()
 			return nil, fmt.Errorf("cancel pa jobs: scan: %w", err)
 		}
 		ids = append(ids, id)

@@ -16,6 +16,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -336,6 +337,7 @@ func (s *Store) ClosePAConversations(ctx context.Context, tx *sql.Tx, principal 
 		if err := enqueuePANotice(ctx, tx, jobs.Notice{Principal: principal, JobID: id, Kind: jobs.NoticeDropped}, now.UnixMilli()); err != nil {
 			return fmt.Errorf("close pa conversation: notice: %w", err)
 		}
+		slog.Info("pa job dropped", "job_id", id, "reason", "conversation_closed")
 	}
 	// So do its approvals that were not dispatched yet, with their sealed
 	// arguments (#1320): a card of a closed conversation can no longer be
