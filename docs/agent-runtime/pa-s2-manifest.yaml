@@ -972,7 +972,7 @@ S2-C12:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.486s
     - id: P2S3-C12b
-      guard: internal/pa/connector/dispatch_write.go:1098
+      guard: internal/pa/connector/dispatch_write.go:1107
       guard_text: "for _, d := range moved {\n\t\t// The record keeps hashes"
       mutation: "the stale sweeper appends no audit entry for the records it moved"
       killed_by:
@@ -1084,7 +1084,7 @@ S2-C12:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/db	0.726s
     - id: P2S15A-C12g
-      guard: internal/pa/connector/dispatch_write.go:1103
+      guard: internal/pa/connector/dispatch_write.go:1112
       guard_text: "if d.Status == approval.DispatchRefused {"
       mutation: "the sweeper writes the result entry of a never-sent record as outcome_unknown (dispatch_lease_expired)"
       killed_by:
@@ -1127,7 +1127,7 @@ S2-C13:
     - internal/paserver.TestS2C13_DisconnectDuringAnInFlightWrite
   mutations:
     - id: P2S3-C13a
-      guard: internal/pa/connector/dispatch_write.go:927
+      guard: internal/pa/connector/dispatch_write.go:936
       guard_text: "if fenceErr != nil {\n\t\tstatus, reason = StatusFenced, ReasonFenced\n\t}"
       mutation: "a refused call.Finish (the connection was revoked during the call) no longer fences the result"
       killed_by:
@@ -1139,7 +1139,7 @@ S2-C13:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.491s
     - id: P2S3-C13b
-      guard: internal/pa/connector/dispatch_write.go:944
+      guard: internal/pa/connector/dispatch_write.go:953
       guard_text: "if r := w.principalRefusal(fctx, tx, a, now); r != \"\" {"
       mutation: "the finish transaction no longer re-checks the principal's state before recording the result"
       killed_by:
@@ -1187,7 +1187,7 @@ S2-C13:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.175s
     - id: P2S15A-C13b
-      guard: internal/pa/connector/dispatch_write.go:927
+      guard: internal/pa/connector/dispatch_write.go:936
       guard_text: "if fenceErr != nil {"
       mutation: "the write executor keeps the result of a call whose connection ended while it was on the wire (the connection manager's fence is ignored)"
       killed_by:
@@ -4907,7 +4907,7 @@ S2-A9:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	6.769s
     - id: P2S15A-A9d
-      guard: internal/pa/connector/dispatch_write.go:1132
+      guard: internal/pa/connector/dispatch_write.go:1141
       guard_text: "if d.PermissionID != \"\" {"
       mutation: "the stale sweep's result entry of a lowered call names the principal as approver"
       killed_by:
