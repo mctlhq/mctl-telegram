@@ -818,7 +818,7 @@ S2-C11:
     - internal/paserver.TestPAWrites_EndToEnd
   mutations:
     - id: P2S3-C11a
-      guard: internal/pa/connector/dispatch_write.go:839
+      guard: internal/pa/connector/dispatch_write.go:847
       guard_text: "return ep.CallToolExact(ctx, token, tool, args)"
       mutation: "a failed tools/call is sent a second time"
       killed_by:
@@ -830,7 +830,7 @@ S2-C11:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	1.592s
     - id: P2S3-C11b
-      guard: internal/pa/connector/dispatch_write.go:874
+      guard: internal/pa/connector/dispatch_write.go:882
       guard_text: "case callErr != nil:\n\t\treturn StatusOutcomeUnknown, ReasonOutcomeUnknown"
       mutation: "a transport failure is recorded as tool_error instead of outcome_unknown"
       killed_by:
@@ -842,7 +842,7 @@ S2-C11:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	1.558s
     - id: P2S3-C11c
-      guard: internal/pa/connector/dispatch_write.go:881
+      guard: internal/pa/connector/dispatch_write.go:889
       guard_text: "case isErr && upstreamSilent(out):"
       mutation: "the upstream's \"did not respond\" tool error is recorded as tool_error instead of outcome_unknown"
       killed_by:
@@ -972,7 +972,7 @@ S2-C12:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.486s
     - id: P2S3-C12b
-      guard: internal/pa/connector/dispatch_write.go:1098
+      guard: internal/pa/connector/dispatch_write.go:1115
       guard_text: "for _, d := range moved {\n\t\t// The record keeps hashes"
       mutation: "the stale sweeper appends no audit entry for the records it moved"
       killed_by:
@@ -1020,7 +1020,7 @@ S2-C12:
         ok  	github.com/mctlhq/mctl-telegram/internal/db	0.570s
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	1.606s
     - id: P2S15A-C12c
-      guard: internal/pa/connector/dispatch_write.go:645
+      guard: internal/pa/connector/dispatch_write.go:653
       guard_text: "markErr := w.cfg.Store.MarkPADispatchSent(mctx, principal, dispatchID, w.now())"
       mutation: "the executor sends the request without marking the record as sent"
       killed_by:
@@ -1034,7 +1034,7 @@ S2-C12:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	1.719s
     - id: P2S15A-C12d
-      guard: internal/pa/connector/dispatch_write.go:655
+      guard: internal/pa/connector/dispatch_write.go:663
       guard_text: "slog.Error(\"pa write: dispatch not marked as sent; call refused\", \"server\", a.Server, \"err\", err)"
       mutation: "a mark that could not be written does not stop the request"
       killed_by:
@@ -1046,7 +1046,7 @@ S2-C12:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	2.341s
     - id: P2S15A-C12i
-      guard: internal/pa/connector/dispatch_write.go:652
+      guard: internal/pa/connector/dispatch_write.go:660
       guard_text: "w.count(a.Server, StatusRefused, ReasonNeverSent)"
       mutation: "a mark refused because the lease ran out is counted and returned under dispatch_lease_expired, the reason of a call that may have been sent"
       killed_by:
@@ -1058,7 +1058,7 @@ S2-C12:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.599s
     - id: P2S15A-C12e
-      guard: internal/pa/connector/dispatch_write.go:648
+      guard: internal/pa/connector/dispatch_write.go:656
       guard_text: "case errors.Is(err, approval.ErrDispatchStale):"
       mutation: "a mark refused because the lease ran out does not stop the request"
       killed_by:
@@ -1084,7 +1084,7 @@ S2-C12:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/db	0.726s
     - id: P2S15A-C12g
-      guard: internal/pa/connector/dispatch_write.go:1103
+      guard: internal/pa/connector/dispatch_write.go:1120
       guard_text: "if d.Status == approval.DispatchRefused {"
       mutation: "the sweeper writes the result entry of a never-sent record as outcome_unknown (dispatch_lease_expired)"
       killed_by:
@@ -1127,7 +1127,7 @@ S2-C13:
     - internal/paserver.TestS2C13_DisconnectDuringAnInFlightWrite
   mutations:
     - id: P2S3-C13a
-      guard: internal/pa/connector/dispatch_write.go:927
+      guard: internal/pa/connector/dispatch_write.go:944
       guard_text: "if fenceErr != nil {\n\t\tstatus, reason = StatusFenced, ReasonFenced\n\t}"
       mutation: "a refused call.Finish (the connection was revoked during the call) no longer fences the result"
       killed_by:
@@ -1139,7 +1139,7 @@ S2-C13:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.491s
     - id: P2S3-C13b
-      guard: internal/pa/connector/dispatch_write.go:944
+      guard: internal/pa/connector/dispatch_write.go:961
       guard_text: "if r := w.principalRefusal(fctx, tx, a, now); r != \"\" {"
       mutation: "the finish transaction no longer re-checks the principal's state before recording the result"
       killed_by:
@@ -1187,7 +1187,7 @@ S2-C13:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.175s
     - id: P2S15A-C13b
-      guard: internal/pa/connector/dispatch_write.go:927
+      guard: internal/pa/connector/dispatch_write.go:944
       guard_text: "if fenceErr != nil {"
       mutation: "the write executor keeps the result of a call whose connection ended while it was on the wire (the connection manager's fence is ignored)"
       killed_by:
@@ -1960,7 +1960,7 @@ S2-D2:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.476s
     - id: P2S14B-D2a
-      guard: internal/pa/connector/dispatch_write.go:609
+      guard: internal/pa/connector/dispatch_write.go:617
       guard_text: "if targetsDevice(a.Tool) {"
       mutation: "the executor does not read the device list again before it sends"
       killed_by:
@@ -3277,7 +3277,7 @@ S2-D6:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.231s
     - id: P2S15c-D6a
-      guard: internal/pa/connector/dispatch_write.go:621
+      guard: internal/pa/connector/dispatch_write.go:629
       guard_text: "if _, ok := scenarioTools[a.Tool]; ok {"
       mutation: "the write executor does not read a scenario's steps again before it sends"
       killed_by:
@@ -3373,7 +3373,7 @@ S2-D7:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa/connector	0.398s
     - id: P2S3-D7b
-      guard: internal/pa/connector/dispatch_write.go:673
+      guard: internal/pa/connector/dispatch_write.go:681
       guard_text: "out, callErr := w.callOnce(cctx, ep, token, a.Tool, c.args)"
       mutation: "the executor sends bytes that differ from the approved ones (`<` re-escaped)"
       killed_by:
@@ -3468,7 +3468,7 @@ S2-A1:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/db	0.929s
     - id: P2S3-A1a
-      guard: internal/pa/connector/dispatch_write.go:821
+      guard: internal/pa/connector/dispatch_write.go:829
       guard_text: "if err := tx.Commit(); err != nil {\n\t\tslog.Error(\"pa write: pre-dispatch commit failed; call refused\""
       mutation: "the pre-dispatch transaction is rolled back instead of committed before the call"
       killed_by:
@@ -3597,7 +3597,7 @@ S2-A3:
     - internal/paserver.TestPAEval_A5_ReplayedExpiredForeignChanged
   mutations:
     - id: P2S3-A3a
-      guard: internal/pa/connector/dispatch_write.go:817
+      guard: internal/pa/connector/dispatch_write.go:825
       guard_text: "|| digest(args) != got.ArgsSHA {"
       mutation: "the pre-dispatch transaction no longer compares the hash of the unsealed arguments with the approval's args_sha"
       killed_by:
@@ -3609,7 +3609,7 @@ S2-A3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.492s
     - id: P2S3-A3b
-      guard: internal/pa/connector/dispatch_write.go:817
+      guard: internal/pa/connector/dispatch_write.go:825
       guard_text: "!bytes.Equal(canonical, args)"
       mutation: "the pre-dispatch transaction accepts stored bytes that are not in canonical form"
       killed_by:
@@ -4907,7 +4907,7 @@ S2-A9:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	6.769s
     - id: P2S15A-A9d
-      guard: internal/pa/connector/dispatch_write.go:1132
+      guard: internal/pa/connector/dispatch_write.go:1149
       guard_text: "if d.PermissionID != \"\" {"
       mutation: "the stale sweep's result entry of a lowered call names the principal as approver"
       killed_by:
@@ -5145,7 +5145,7 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.511s
     - id: P2S3-F3b
-      guard: internal/pa/connector/dispatch_write.go:777
+      guard: internal/pa/connector/dispatch_write.go:785
       guard_text: "if out.reason = w.admit(ctx, tx, a, now); out.reason != \"\" {"
       mutation: "the pre-dispatch transaction keeps the flags of the first check instead of reading them again"
       killed_by:
@@ -5453,7 +5453,7 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.794s
     - id: P2S14c-F3v
-      guard: internal/pa/connector/dispatch_write.go:766
+      guard: internal/pa/connector/dispatch_write.go:774
       guard_text: "case !w.scopes().Holds(conn, a.Tool):"
       mutation: "the transaction that commits the dispatch does not check the write scope of the locked connection row"
       killed_by:

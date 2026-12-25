@@ -542,7 +542,9 @@ func TestLowering_PermissionReplacesTheCardOfACleanRun(t *testing.T) {
 		if d := e.dispatches(); !slices.Equal(d, []string{"ok", "ok", "ok", "ok"}) {
 			t.Fatalf("dispatches %v", d)
 		}
-		if n := e.notices(); !slices.Equal(n, []string{"write_done", "write_done", "write_done", "write_done"}) {
+		// Nobody tapped Approve for any of these: the standing-permission
+		// wording, not the approved one (mctl-telegram#1538).
+		if n := e.notices(); !slices.Equal(n, []string{"write_done_standing", "write_done_standing", "write_done_standing", "write_done_standing"}) {
 			t.Fatalf("notices %v", n)
 		}
 		// Every lowered call counted toward the run's call cap.
