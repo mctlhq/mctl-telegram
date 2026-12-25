@@ -900,9 +900,18 @@ func dispatchStatus(s Status) approval.DispatchStatus {
 	return approval.DispatchOutcomeUnknown
 }
 
-func writeNotice(s Status) jobs.OutboxKind {
+// writeNotice picks the outcome notice's kind. standing is true when a
+// standing permission, not a tapped card, covered the call (a.PermissionID
+// != ""): its "done" text must not claim the principal approved anything
+// (mctl-telegram#1538). The other outcomes are unaffected: a failure,
+// refusal or unknown result reads the same regardless of how the call was
+// authorized.
+func writeNotice(s Status, standing bool) jobs.OutboxKind {
 	switch s {
 	case StatusOK:
+		if standing {
+			return jobs.OutboxWriteDoneStanding
+		}
 		return jobs.OutboxWriteDone
 	case StatusToolError:
 		return jobs.OutboxWriteFailed
@@ -953,7 +962,7 @@ func (w *WriteExecutor) finish(ctx context.Context, call *connection.Call, a app
 		return unrecorded
 	}
 	if err := w.cfg.Store.EnqueuePAOutbox(fctx, tx, jobs.OutboxItem{
-		Principal: a.Principal, Kind: writeNotice(status), ApprovalID: a.ID,
+		Principal: a.Principal, Kind: writeNotice(status, a.PermissionID != ""), ApprovalID: a.ID,
 	}, now); err != nil {
 		slog.Error("pa write: outcome notice not queued; left to the stale sweep", "server", a.Server, "err", err)
 		return unrecorded

@@ -71,16 +71,16 @@ const outboxButtonMinLife = 5 * time.Minute
 // outboxTemplates maps every notice kind, job-level and conversation-level
 // (#1348), to its server text.
 var outboxTemplates = map[jobs.OutboxKind]safetext.Template{
-	jobs.OutboxReplyTooLong:     safetext.TextReplyTooLong,
-	jobs.OutboxBudgetHold:       safetext.TextBudgetHold,
+	jobs.OutboxReplyTooLong:       safetext.TextReplyTooLong,
+	jobs.OutboxBudgetHold:         safetext.TextBudgetHold,
 	jobs.OutboxRunFailed:          safetext.TextRunFailed,
 	jobs.OutboxRunFailedRateLimit: safetext.TextRunFailedRateLimit,
 	jobs.OutboxRunFailedProvider:  safetext.TextRunFailedProvider,
 	jobs.OutboxRunFailedContext:   safetext.TextRunFailedContext,
 	jobs.OutboxRunFailedBudget:    safetext.TextRunFailedBudget,
 	jobs.OutboxRunFailedTimeout:   safetext.TextRunFailedTimeout,
-	jobs.OutboxRequestDropped:   safetext.TextRequestDropped,
-	jobs.OutboxPrincipalStopped: safetext.TextAssistantUnavailable,
+	jobs.OutboxRequestDropped:     safetext.TextRequestDropped,
+	jobs.OutboxPrincipalStopped:   safetext.TextAssistantUnavailable,
 	// Refused before any card (#1322 slice P2-S6, S2-D3).
 	jobs.OutboxDisclosureTooLong: safetext.TextDisclosureTooLong,
 
@@ -114,11 +114,12 @@ var outboxTemplates = map[jobs.OutboxKind]safetext.Template{
 	jobs.OutboxActionConsentNeeded: safetext.TextActionConsentNeeded,
 	jobs.OutboxWriteScopeNeeded:    safetext.TextWriteScopeNeeded,
 
-	jobs.OutboxWriteDone:    safetext.TextWriteDone,
-	jobs.OutboxWriteFailed:  safetext.TextWriteFailed,
-	jobs.OutboxWriteNotSent: safetext.TextWriteNotSent,
-	jobs.OutboxWriteFenced:  safetext.TextWriteFenced,
-	jobs.OutboxWriteUnknown: safetext.TextWriteUnknown,
+	jobs.OutboxWriteDone:         safetext.TextWriteDone,
+	jobs.OutboxWriteDoneStanding: safetext.TextWriteDoneStanding,
+	jobs.OutboxWriteFailed:       safetext.TextWriteFailed,
+	jobs.OutboxWriteNotSent:      safetext.TextWriteNotSent,
+	jobs.OutboxWriteFenced:       safetext.TextWriteFenced,
+	jobs.OutboxWriteUnknown:      safetext.TextWriteUnknown,
 	// Approvals cancelled before anything was sent (#1320 slice P2-S12).
 	jobs.OutboxActionsCancelled: safetext.TextActionsCancelled,
 }

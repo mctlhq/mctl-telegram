@@ -158,6 +158,36 @@ func TestCommands_Connect(t *testing.T) {
 	}
 }
 
+// TestCommands_UsageTextListsAllEnabledServers is mctl-telegram#1538: with
+// more than one server enabled, a bare /connect or /disconnect must not
+// answer with text that names only tg -- that reads as if alice were not
+// connectable at all.
+func TestCommands_UsageTextListsAllEnabledServers(t *testing.T) {
+	u := messageUpdate(t)
+	for name, servers := range map[string][]connection.Server{
+		"one server (tg)":        {connection.ServerTG},
+		"two servers (tg+alice)": {connection.ServerTG, connection.ServerAlice},
+	} {
+		want := srv(safetext.TextConnectUsage)
+		if len(servers) > 1 {
+			want = srv(safetext.TextConnectUsageMulti)
+		}
+		s := &cmdSender{}
+		cmd := &linking.Commands{Links: &cmdLinks{}, Connections: &cmdConns{}, Sender: s, Servers: servers}
+		// An unknown argument always misses serverArg's "one enabled
+		// server" default (which only applies to a bare, empty argument),
+		// so this exercises the usage fallback regardless of len(servers).
+		cmd.Run(context.Background(), u, pa.LinkAction{Command: pa.CommandConnect, Arg: "nope"})
+		reply := s.last()
+		if reply != want {
+			t.Errorf("%s: /connect usage = %q, want %q", name, reply, want)
+		}
+		if len(servers) > 1 && !strings.Contains(reply, "alice") {
+			t.Errorf("%s: /connect usage %q does not mention alice", name, reply)
+		}
+	}
+}
+
 func TestCommands_Disconnect(t *testing.T) {
 	u := messageUpdate(t)
 	active := []connection.Connection{
@@ -334,15 +364,21 @@ func TestCommands_BareCommandUsesTheOnlyServer(t *testing.T) {
 	if fmt.Sprint(conns.disconnects) != "[c1]" {
 		t.Fatalf("bare /disconnect disconnected %v", conns.disconnects)
 	}
-	for name, servers := range map[string][]connection.Server{
-		"none":    nil,
-		"several": {connection.ServerAlice, connection.ServerTG},
+	for name, tc := range map[string]struct {
+		servers []connection.Server
+		want    safetext.Template
+	}{
+		"none": {nil, safetext.TextConnectUsage},
+		// With more than one server configured, the bare command's
+		// usage text must name every one of them (mctl-telegram#1538),
+		// not just tg.
+		"several": {[]connection.Server{connection.ServerAlice, connection.ServerTG}, safetext.TextConnectUsageMulti},
 	} {
 		links := &cmdLinks{}
 		s := &cmdSender{}
-		cmd := &linking.Commands{Links: links, Connections: &cmdConns{}, Sender: s, Servers: servers}
+		cmd := &linking.Commands{Links: links, Connections: &cmdConns{}, Sender: s, Servers: tc.servers}
 		cmd.Run(context.Background(), u, pa.LinkAction{Command: pa.CommandConnect})
-		if len(links.started) != 0 || s.last() != srv(safetext.TextConnectUsage) {
+		if len(links.started) != 0 || s.last() != srv(tc.want) {
 			t.Errorf("%s: bare /connect started %v, answered %q", name, links.started, s.last())
 		}
 	}
