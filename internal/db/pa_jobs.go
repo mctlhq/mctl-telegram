@@ -220,7 +220,9 @@ func (s *Store) EnqueuePAJob(ctx context.Context, tx *sql.Tx, req jobs.EnqueueRe
 	case queuedConv == req.ConversationID:
 		return jobs.Coalesced, nil
 	default:
-		if err := cancelPAJobs(ctx, tx, req.Principal, nowMS, jobs.StatusPending, jobs.StatusHeld); err != nil {
+		// The new message answers for this principal instead, so the
+		// cancelled job owes no dropped-request notice.
+		if _, err := cancelPAJobs(ctx, tx, req.Principal, nowMS, jobs.StatusPending, jobs.StatusHeld); err != nil {
 			return 0, err
 		}
 	}
@@ -233,10 +235,11 @@ func (s *Store) EnqueuePAJob(ctx context.Context, tx *sql.Tx, req jobs.EnqueueRe
 	return jobs.Enqueued, nil
 }
 
-// cancelPAJobs cancels the principal's jobs in the given statuses. A
-// cancelled claimed job's reservation moves to held: its token has left the
-// server and the run may already have spent up to the reservation.
-func cancelPAJobs(ctx context.Context, tx *sql.Tx, principal, nowMS int64, statuses ...jobs.Status) error {
+// cancelPAJobs cancels the principal's jobs in the given statuses and
+// returns their ids. A cancelled claimed job's reservation moves to held:
+// its token has left the server and the run may already have spent up to
+// the reservation.
+func cancelPAJobs(ctx context.Context, tx *sql.Tx, principal, nowMS int64, statuses ...jobs.Status) ([]int64, error) {
 	args := []any{string(jobs.StatusCancelled), nowMS, principal}
 	in := ""
 	for i, st := range statuses {
@@ -246,18 +249,31 @@ func cancelPAJobs(ctx context.Context, tx *sql.Tx, principal, nowMS int64, statu
 		args = append(args, string(st))
 		in += fmt.Sprintf("$%d", len(args))
 	}
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE pa_jobs SET status = $1, updated_at_ms = $2 WHERE principal = $3 AND status IN (`+in+`)`, args...); err != nil {
-		return fmt.Errorf("cancel pa jobs: %w", err)
+	rows, err := tx.QueryContext(ctx,
+		`UPDATE pa_jobs SET status = $1, updated_at_ms = $2 WHERE principal = $3 AND status IN (`+in+`) RETURNING id`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("cancel pa jobs: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("cancel pa jobs: scan: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("cancel pa jobs: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE pa_usage SET status = $1, updated_at_ms = $2
 		  WHERE principal = $3 AND status = $4
 		    AND job_id IN (SELECT id FROM pa_jobs WHERE principal = $3 AND status <> $5)`,
 		jobs.UsageHeld, nowMS, principal, jobs.UsageReserved, string(jobs.StatusClaimed)); err != nil {
-		return fmt.Errorf("cancel pa jobs: hold usage: %w", err)
+		return nil, fmt.Errorf("cancel pa jobs: hold usage: %w", err)
 	}
-	return nil
+	return ids, nil
 }
 
 // ExpirePAJobs ends every claimed job whose lease ran out and holds its

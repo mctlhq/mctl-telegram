@@ -767,6 +767,74 @@ func TestRunLoop_S1R3(t *testing.T) {
 	}
 }
 
+// TestRunLoop_NewDropsHeldJobWithNotice is #1520: /new closes the
+// conversation of a held job directly (ClosePAConversations), which did
+// not queue the dropped-request notice that a gate-driven cancellation
+// does (runGate, NoticeFor) — the held request was dropped with nothing
+// sent. ClosePAConversations now queues it itself, the same
+// TextRequestDropped notice a later conversation expiry gives it
+// (TestRunLoop_S1R3). This harness has no reply queue wired, so it
+// checks the dropped notice reaches the sender, not its order against
+// the separate ReplyNewConversation confirmation.
+func TestRunLoop_NewDropsHeldJobWithNotice(t *testing.T) {
+	h := newRunLoopHarness(t, withBudget(jobs.Budget{PerJobUSD: 0.25, PrincipalDayUSD: 0.25, PrincipalMonthUSD: 20, GlobalDayUSD: 20, MinTurnUSD: 0.005}))
+	h.consent(aliceID)
+	h.text(aliceID, "one")
+	c := h.mustClaim()
+	if w := h.post(RouteReply, c.Token, replyRequest{Text: "done"}); w.Code != http.StatusOK {
+		t.Fatalf("reply: %d", w.Code)
+	}
+	h.text(aliceID, "two")
+	if _, code := h.claim(); code != http.StatusNoContent {
+		t.Fatalf("claim over budget: %d, want 204 (no token)", code)
+	}
+	sent := h.sender.to(aliceID)
+	if len(sent) != 2 || sent[1] != safetext.ServerText(safetext.TextBudgetHold).String() {
+		t.Fatalf("sent %q, want the answer then one hold message", sent)
+	}
+
+	h.text(aliceID, "/new")
+	// Production wires the webhook's AfterCommit to RunLoop.DeliverAfter
+	// for every update's principal (pa_wiring.go); this harness's webhook
+	// does not, so the test does what AfterCommit would.
+	h.loop.DeliverAfter(context.Background(), aliceID)
+	h.loop.WaitDeliveries()
+
+	sent = h.sender.to(aliceID)
+	if len(sent) != 3 || sent[2] != safetext.ServerText(safetext.TextRequestDropped).String() {
+		t.Fatalf("sent %q, want the dropped-request notice after /new closed the held job", sent)
+	}
+}
+
+// TestRunLoop_NewDropsClaimedJobWithNotice: /new on a job a worker has
+// already claimed (mid-run, token issued) cancels it, sends the
+// dropped-request notice once, and leaves the worker's own late reply
+// refused as stale (409) instead of accepted or double-notified.
+func TestRunLoop_NewDropsClaimedJobWithNotice(t *testing.T) {
+	h := newRunLoopHarness(t)
+	h.consent(aliceID)
+	h.text(aliceID, "hello")
+	c := h.mustClaim()
+
+	h.text(aliceID, "/new")
+	h.loop.DeliverAfter(context.Background(), aliceID)
+	h.loop.WaitDeliveries()
+
+	sent := h.sender.to(aliceID)
+	if len(sent) != 1 || sent[0] != safetext.ServerText(safetext.TextRequestDropped).String() {
+		t.Fatalf("sent %q, want one dropped-request notice", sent)
+	}
+
+	// The worker, unaware its job was cancelled under it, replies late.
+	if w := h.post(RouteReply, c.Token, replyRequest{Text: "too late"}); w.Code != http.StatusConflict || stopOf(w) != "stale" {
+		t.Fatalf("late reply status = %d %q, want 409 stale", w.Code, stopOf(w))
+	}
+	h.loop.WaitDeliveries()
+	if sent := h.sender.to(aliceID); len(sent) != 1 {
+		t.Fatalf("sent %q after the late reply, want no second notice", sent)
+	}
+}
+
 // TestRunLoop_HeldDroppedBeforeWindowResets: a held job whose conversation
 // expires is dropped (with a notice) when the conversation goes, not when
 // the month window resets.
@@ -1508,10 +1576,10 @@ func TestRunLoop_FailReasonRejectsInvalidAndMixedBodies(t *testing.T) {
 	c := h.mustClaim()
 	cost := 0.01
 	for name, body := range map[string]replyRequest{
-		"unknown reason":       {FailReason: "bogus"},
-		"server-only reason":   {FailReason: string(jobs.FailureLeaseExpired)},
-		"with text":            {Text: "answer", FailReason: string(jobs.FailureEmptyAnswer)},
-		"with cost":            {CostUSD: &cost, FailReason: string(jobs.FailureEmptyAnswer)},
+		"unknown reason":     {FailReason: "bogus"},
+		"server-only reason": {FailReason: string(jobs.FailureLeaseExpired)},
+		"with text":          {Text: "answer", FailReason: string(jobs.FailureEmptyAnswer)},
+		"with cost":          {CostUSD: &cost, FailReason: string(jobs.FailureEmptyAnswer)},
 	} {
 		if w := h.post(RouteReply, c.Token, body); w.Code != http.StatusBadRequest {
 			t.Errorf("%s: status = %d, want 400", name, w.Code)
