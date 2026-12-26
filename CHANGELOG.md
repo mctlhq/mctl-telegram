@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.175.2](https://github.com/mctlhq/mctl-telegram/compare/0.175.1...0.175.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **oauth:** compare the CIMD callback host in its browser ASCII form ([72f401b](https://github.com/mctlhq/mctl-telegram/commit/72f401bc72014b17032c3a23c4dc7cf129399380))
+* **oauth:** refuse a CIMD callback whose host is not ASCII ([dc55fd8](https://github.com/mctlhq/mctl-telegram/commit/dc55fd8a61b677e22d077dc8af554b1c92a42a23))
+* **oauth:** refuse Cloudflare's shared callback for CIMD clients ([4980a26](https://github.com/mctlhq/mctl-telegram/commit/4980a267a4710099645015ea77467ab084ea549b))
+* **oauth:** refuse Cloudflare's shared callback for CIMD clients ([2c586c0](https://github.com/mctlhq/mctl-telegram/commit/2c586c016b0adba9254caad03608e16762e62edd))
+
 ## [0.175.1](https://github.com/mctlhq/mctl-telegram/compare/0.175.0...0.175.1) (2026-12-26)
 
 
