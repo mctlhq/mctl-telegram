@@ -154,8 +154,9 @@ func isSystemicPoolErr(err error) bool {
 // any bytes were requested. That aborts the loop immediately; the caller
 // should treat it the same as the initial fetch's error (via
 // borrowErrResult) rather than folding it into Skipped or auditing the call
-// as successful. All other per-item failures keep the loop going and are
-// logged at DEBUG level.
+// as successful. A flood wait ends the downloads but not the call: the
+// remaining media are counted as skipped. All other per-item failures keep
+// the loop going.
 func (s *Server) fetchMediaInline(ctx context.Context, userID int64, rawMsgs []*tg.Message, msgs []telegram.Message) (FetchMediaSummary, error) {
 	summary := FetchMediaSummary{Cap: BulkMediaFetchCap}
 	n := len(rawMsgs)
