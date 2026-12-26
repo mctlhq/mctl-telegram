@@ -350,40 +350,31 @@ func TestFetchMediaInline_ContextCanceledAbortsLoop(t *testing.T) {
 	}
 }
 
-func TestFetchMediaInline_FloodWait(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		err       error
-		wantAbort bool
-		wantCalls int
-		wantSkip  int
-	}{
-		{"not slept", floodNotSleptError{tgerr.New(420, "FLOOD_WAIT_30")}, true, 1, 0},
-		{"slept and exhausted", tgerr.New(420, "FLOOD_WAIT_3"), false, 3, 3},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			calls := 0
-			flood := tc.err
-			stubDownloader(t, func(context.Context, int64, telegram.MediaFileLocation, int64, int64) ([]byte, int64, error, bool) {
-				calls++
-				return nil, 0, flood, true
-			})
-			var rawMsgs []*tg.Message
-			var msgs []telegram.Message
-			for i := 1; i <= 3; i++ {
-				raw, decoded := newDownloadableMessage(i, 100)
-				rawMsgs = append(rawMsgs, raw)
-				msgs = append(msgs, decoded)
-			}
-			s := &Server{MediaDownloadMaxBytes: 1000}
-			summary, err := s.fetchMediaInline(context.Background(), 1, rawMsgs, msgs)
-			if got := errors.Is(err, flood); got != tc.wantAbort {
-				t.Fatalf("err = %v, want abort %v", err, tc.wantAbort)
-			}
-			if calls != tc.wantCalls || summary.Skipped != tc.wantSkip {
-				t.Errorf("calls = %d, skipped = %d, want %d and %d", calls, summary.Skipped, tc.wantCalls, tc.wantSkip)
-			}
-		})
+// A flood wait ends the downloading, not the call: no further item calls
+// Telegram, and the page still comes back.
+func TestFetchMediaInline_FloodWaitStopsDownloads(t *testing.T) {
+	calls := 0
+	stubDownloader(t, func(context.Context, int64, telegram.MediaFileLocation, int64, int64) ([]byte, int64, error, bool) {
+		calls++
+		if calls == 1 {
+			return []byte("x"), 1, nil, true
+		}
+		return nil, 0, tgerr.New(420, "FLOOD_WAIT_3"), true
+	})
+	var rawMsgs []*tg.Message
+	var msgs []telegram.Message
+	for i := 1; i <= 4; i++ {
+		raw, decoded := newDownloadableMessage(i, 100)
+		rawMsgs = append(rawMsgs, raw)
+		msgs = append(msgs, decoded)
+	}
+	s := &Server{MediaDownloadMaxBytes: 1000}
+	summary, err := s.fetchMediaInline(context.Background(), 1, rawMsgs, msgs)
+	if err != nil {
+		t.Fatalf("err = %v, want nil", err)
+	}
+	if calls != 2 || summary.Fetched != 1 || summary.Skipped != 3 {
+		t.Errorf("calls = %d, summary = %+v, want 2 calls, Fetched=1 Skipped=3", calls, summary)
 	}
 }
 

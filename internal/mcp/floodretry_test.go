@@ -53,9 +53,6 @@ func TestRetryFloodWait_LongWaitFailsFast(t *testing.T) {
 
 	err := srv.retryFloodWait(ctx, "send_message", func() error { calls++; return flood })
 
-	if !errors.As(err, new(floodNotSleptError)) {
-		t.Errorf("err = %v, want it marked as not slept", err)
-	}
 	if !errors.Is(err, flood) || calls != 1 {
 		t.Fatalf("err = %v after %d calls, want the flood wait after 1", err, calls)
 	}
@@ -79,18 +76,5 @@ func TestRetryFloodWait_ShortWaitIsRetried(t *testing.T) {
 
 	if err != nil || calls != 2 {
 		t.Fatalf("err = %v after %d calls, want nil after 2", err, calls)
-	}
-}
-
-// A short wait that does not fit the time left is as final as a long one.
-func TestRetryFloodWait_WaitPastDeadlineIsMarkedNotSlept(t *testing.T) {
-	srv := &Server{}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	err := srv.retryFloodWait(ctx, "get_messages", func() error { return tgerr.New(420, "FLOOD_WAIT_30") })
-
-	if !errors.As(err, new(floodNotSleptError)) {
-		t.Fatalf("err = %v, want it marked as not slept", err)
 	}
 }

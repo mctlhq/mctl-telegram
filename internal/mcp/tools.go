@@ -46,14 +46,6 @@ func retryPolicy(err error) (bool, int) {
 	return false, 0
 }
 
-// floodNotSleptError marks a flood wait returned without sleeping on it
-// because the wait cannot be sat out: a further call to Telegram from the same
-// request would only be refused again. It unwraps to the Telegram error.
-type floodNotSleptError struct{ err error }
-
-func (e floodNotSleptError) Error() string { return e.err.Error() }
-func (e floodNotSleptError) Unwrap() error { return e.err }
-
 // borrowWithRetry wraps Pool.Borrow with up to maxFloodWaitRetries transparent
 // retries when Telegram returns FLOOD_WAIT_X. It sleeps only when the whole
 // wait fits both maxFloodWaitSleep and the time ctx has left; otherwise a
@@ -103,9 +95,6 @@ func (s *Server) retryFloodWait(ctx context.Context, tool string, call func() er
 		if s.Metrics != nil {
 			s.Metrics.TelegramFloodWaitEventsTotal.
 				WithLabelValues(tool, strconv.FormatBool(slept || (willSleep && ctx.Err() == nil))).Inc()
-		}
-		if !fits {
-			return floodNotSleptError{lastErr}
 		}
 		if !willSleep {
 			break
