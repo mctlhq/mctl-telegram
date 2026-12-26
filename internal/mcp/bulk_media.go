@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"log/slog"
-	"time"
 
 	gotdtelegram "github.com/gotd/td/telegram"
 	"github.com/gotd/td/tg"
@@ -118,8 +117,8 @@ func (s *Server) downloadMediaViaPool(ctx context.Context, userID int64, loc tel
 // can't promise the "reconnect and you're set" recovery those imply), or the
 // caller's context being canceled/deadline-exceeded (the client disconnected
 // or the request timed out — continuing to attempt further downloads, or
-// auditing the call as successful, would be wrong). A flood wait longer than
-// maxFloodWaitSleep is systemic as well.
+// auditing the call as successful, would be wrong). A flood wait that could not
+// be slept on (floodNotSleptError) is systemic as well.
 //
 // This covers every *known* systemic error, but ClientPool.Borrow's own
 // preflight (CheckSessionValid), acquire, and client-startup paths can also
@@ -134,10 +133,10 @@ func isSystemicPoolErr(err error) bool {
 		errors.Is(err, telegram.ErrSessionRevokePersistFailed) ||
 		errors.Is(err, context.Canceled) ||
 		errors.Is(err, context.DeadlineExceeded) ||
-		// Too long a flood wait to sleep on: every further item would only
-		// call Telegram again while it is refusing. A short one that ran
-		// out of retries skips just its item.
-		telegram.FloodWaitSeconds(err) > int(maxFloodWaitSleep/time.Second)
+		// A flood wait the request cannot sit out: every further item would
+		// only call Telegram again while it is refusing. One that was slept
+		// on and ran out of retries skips just its item.
+		errors.As(err, new(floodNotSleptError))
 }
 
 // fetchMediaInline attempts to download media bytes for each message in

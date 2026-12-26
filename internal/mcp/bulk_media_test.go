@@ -352,17 +352,18 @@ func TestFetchMediaInline_ContextCanceledAbortsLoop(t *testing.T) {
 
 func TestFetchMediaInline_FloodWait(t *testing.T) {
 	for _, tc := range []struct {
-		code      string
+		name      string
+		err       error
 		wantAbort bool
 		wantCalls int
 		wantSkip  int
 	}{
-		{"FLOOD_WAIT_120", true, 1, 0},
-		{"FLOOD_WAIT_3", false, 3, 3},
+		{"not slept", floodNotSleptError{tgerr.New(420, "FLOOD_WAIT_30")}, true, 1, 0},
+		{"slept and exhausted", tgerr.New(420, "FLOOD_WAIT_3"), false, 3, 3},
 	} {
-		t.Run(tc.code, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
-			flood := tgerr.New(420, tc.code)
+			flood := tc.err
 			stubDownloader(t, func(context.Context, int64, telegram.MediaFileLocation, int64, int64) ([]byte, int64, error, bool) {
 				calls++
 				return nil, 0, flood, true
