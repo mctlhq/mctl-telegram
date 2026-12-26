@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 	"github.com/mctlhq/mctl-telegram/internal/db"
 	"github.com/mctlhq/mctl-telegram/internal/telegram"
 )
@@ -346,6 +347,42 @@ func TestFetchMediaInline_ContextCanceledAbortsLoop(t *testing.T) {
 	}
 	if summary.Fetched != 0 || summary.Skipped != 0 {
 		t.Errorf("summary = %+v, want Fetched=0 Skipped=0 (a canceled download is not a per-item skip)", summary)
+	}
+}
+
+func TestFetchMediaInline_FloodWait(t *testing.T) {
+	for _, tc := range []struct {
+		code      string
+		wantAbort bool
+		wantCalls int
+		wantSkip  int
+	}{
+		{"FLOOD_WAIT_120", true, 1, 0},
+		{"FLOOD_WAIT_3", false, 3, 3},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			calls := 0
+			flood := tgerr.New(420, tc.code)
+			stubDownloader(t, func(context.Context, int64, telegram.MediaFileLocation, int64, int64) ([]byte, int64, error, bool) {
+				calls++
+				return nil, 0, flood, true
+			})
+			var rawMsgs []*tg.Message
+			var msgs []telegram.Message
+			for i := 1; i <= 3; i++ {
+				raw, decoded := newDownloadableMessage(i, 100)
+				rawMsgs = append(rawMsgs, raw)
+				msgs = append(msgs, decoded)
+			}
+			s := &Server{MediaDownloadMaxBytes: 1000}
+			summary, err := s.fetchMediaInline(context.Background(), 1, rawMsgs, msgs)
+			if got := errors.Is(err, flood); got != tc.wantAbort {
+				t.Fatalf("err = %v, want abort %v", err, tc.wantAbort)
+			}
+			if calls != tc.wantCalls || summary.Skipped != tc.wantSkip {
+				t.Errorf("calls = %d, skipped = %d, want %d and %d", calls, summary.Skipped, tc.wantCalls, tc.wantSkip)
+			}
+		})
 	}
 }
 

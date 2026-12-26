@@ -113,9 +113,10 @@ var mtprotoTransientCatalog = map[string]transientEntry{
 	},
 }
 
-// floodWaitSeconds parses a FLOOD_WAIT_N or SLOWMODE_WAIT_N error code and
-// returns the number of seconds to wait. Returns (0, false) if the code does
-// not match either prefix or the suffix is not a valid integer.
+// floodWaitSeconds parses a FLOOD_WAIT_N, FLOOD_PREMIUM_WAIT_N or
+// SLOWMODE_WAIT_N error code and returns the number of seconds to wait.
+// Returns (0, false) if the code matches none of these prefixes or the suffix
+// is not a valid integer.
 func floodWaitSeconds(code string) (int, bool) {
 	var suffix string
 	switch {
