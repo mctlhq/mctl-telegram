@@ -25,6 +25,9 @@ var pinnedConsent = map[string]string{
 	// nobody is held to a text they did not see. Once a consent exists,
 	// a text change needs a new version.
 	"pa-data-flow/v1": "3f17dd0710ee22d18cec23bbf8a35633bf5a9018626b3a07797930792120718f",
+	// v2 names Anthropic next to Nebius: production moved to Claude Sonnet
+	// 5.5 on 2026-12-02 while v1 named Nebius only.
+	"pa-data-flow/v2": "988ebcac18ab402b9473bec1c73ada0a36a2dfed7ed263ea87c86f5d001a146c",
 }
 
 // pinnedConsentRU pins ConsentTextRU the same way. Added to v1 on
@@ -33,6 +36,7 @@ var pinnedConsent = map[string]string{
 // still bound to exactly that text.
 var pinnedConsentRU = map[string]string{
 	"pa-data-flow/v1": "346462f326d6a5a0b4b59376a07ec69cc6f944f97c163d76c7e5f8dcf77c6822",
+	"pa-data-flow/v2": "03223a585e1f014923cce4fb82504a2590ba99175f3d798a09fe2fa903193333",
 }
 
 // TestConsentTextPinnedToVersion_S1N3 is the CI half of S1-N3: changing the
@@ -49,7 +53,7 @@ func TestConsentTextPinnedToVersion_S1N3(t *testing.T) {
 	}
 	// T13: the text names the provider class, the data categories and the
 	// retention.
-	for _, must := range []string{ConsentVersion, "AI model provider", "Nebius", "Cloudflare AI Gateway", "/privacy", "messages you write", "forward", "24 hours", "/consent withdraw", "/forget", "/new"} {
+	for _, must := range []string{ConsentVersion, "AI model provider", "Anthropic", "Nebius", "Cloudflare AI Gateway", "/privacy", "messages you write", "forward", "24 hours", "/consent withdraw", "/forget", "/new"} {
 		if !strings.Contains(ConsentText, must) {
 			t.Errorf("consent text does not mention %q", must)
 		}
@@ -59,7 +63,7 @@ func TestConsentTextPinnedToVersion_S1N3(t *testing.T) {
 	}
 	// The translation names the same recipients, categories, retention
 	// and commands.
-	for _, must := range []string{ConsentVersion, "провайдеру ИИ-модели", "Nebius", "Cloudflare AI Gateway", "/privacy", "сообщения, которые вы пишете", "пересылаете", "24 часов", "/consent withdraw", "/forget", "/new", "только читает"} {
+	for _, must := range []string{ConsentVersion, "провайдеру ИИ-модели", "Anthropic", "Nebius", "Cloudflare AI Gateway", "/privacy", "сообщения, которые вы пишете", "пересылаете", "24 часов", "/consent withdraw", "/forget", "/new", "только читает"} {
 		if !strings.Contains(ConsentTextRU, must) {
 			t.Errorf("Russian consent text does not mention %q", must)
 		}

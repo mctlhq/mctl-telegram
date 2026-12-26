@@ -73,7 +73,7 @@ func TestNew_RegistersAllMetrics(t *testing.T) {
 	reg.TelegramClientPoolSize.Set(0)
 	reg.TelegramPoolCapacity.Set(0)
 	reg.TelegramClientErrorsTotal.Add(0)
-	reg.TelegramFloodWaitEventsTotal.WithLabelValues("list_dialogs").Add(0)
+	reg.TelegramFloodWaitEventsTotal.WithLabelValues("list_dialogs", "true").Add(0)
 	reg.TelegramFloodWaitSeconds.WithLabelValues("messages.getHistory").Observe(0)
 	reg.TelegramSponsoredTotal.WithLabelValues("get_messages", "returned").Add(0)
 	reg.OAuthPendingAuthSize.Set(0)
@@ -757,7 +757,7 @@ var boundedLabelNames = map[string]bool{
 	"op": true, "outcome": true, "phase": true, "returned": true, "usage": true, "problem": true, "provider": true,
 	"reason": true, "result": true, "route": true, "runner": true,
 	"scope": true, "server": true, "stage": true, "status": true, "status_code": true,
-	"surface": true, "tool": true, "traffic": true, "ua_family": true,
+	"surface": true, "tool": true, "traffic": true, "ua_family": true, "waited": true,
 }
 
 // reviewedIdentifierLabels are labels that carry an identifier rather than an

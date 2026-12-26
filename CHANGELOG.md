@@ -1,5 +1,53 @@
 # Changelog
 
+## [0.175.2](https://github.com/mctlhq/mctl-telegram/compare/0.175.1...0.175.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **oauth:** compare the CIMD callback host in its browser ASCII form ([72f401b](https://github.com/mctlhq/mctl-telegram/commit/72f401bc72014b17032c3a23c4dc7cf129399380))
+* **oauth:** refuse a CIMD callback whose host is not ASCII ([dc55fd8](https://github.com/mctlhq/mctl-telegram/commit/dc55fd8a61b677e22d077dc8af554b1c92a42a23))
+* **oauth:** refuse Cloudflare's shared callback for CIMD clients ([4980a26](https://github.com/mctlhq/mctl-telegram/commit/4980a267a4710099645015ea77467ab084ea549b))
+* **oauth:** refuse Cloudflare's shared callback for CIMD clients ([2c586c0](https://github.com/mctlhq/mctl-telegram/commit/2c586c016b0adba9254caad03608e16762e62edd))
+
+## [0.175.1](https://github.com/mctlhq/mctl-telegram/compare/0.175.0...0.175.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **mcp:** return flood_wait at once when the wait cannot be slept ([b407c0f](https://github.com/mctlhq/mctl-telegram/commit/b407c0f307d00b770fb7e22b20ac779c63c2bfc4))
+* **mcp:** return flood_wait at once when the wait cannot be slept ([b423573](https://github.com/mctlhq/mctl-telegram/commit/b4235730bcb6187012069383b52a9ef1797bcb7d))
+* **mcp:** stop bulk media fetch on any flood wait that was not slept ([6a42d1f](https://github.com/mctlhq/mctl-telegram/commit/6a42d1fb3301b43fb681aec892284ae8b1d75861))
+* **mcp:** stop downloading media after a flood wait but keep the page ([5ccd76c](https://github.com/mctlhq/mctl-telegram/commit/5ccd76c26962b5eb14657552d2a051c48f67b04b))
+
+## [0.175.0](https://github.com/mctlhq/mctl-telegram/compare/0.174.1...0.175.0) (2026-12-24)
+
+
+### Features
+
+* **web:** use the shared Apps menu and ink icons from kit 0.29.0 ([f258913](https://github.com/mctlhq/mctl-telegram/commit/f2589130111d0392298db4d5feb2271f72c2a0c8))
+
+
+### Bug Fixes
+
+* **ui:** take the final Apps menu from kit 0.29.0 ([35d8820](https://github.com/mctlhq/mctl-telegram/commit/35d882048e874104f4b0dd7d084e70b4309fe25e))
+
+## [0.174.1](https://github.com/mctlhq/mctl-telegram/compare/0.174.0...0.174.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **pa:** name the real AI providers on /privacy and in the consent ([39bf221](https://github.com/mctlhq/mctl-telegram/commit/39bf221a8b82671a09bdd032e567f77a0393d796))
+* **pa:** name the real AI providers on /privacy and in the consent ([8cac55a](https://github.com/mctlhq/mctl-telegram/commit/8cac55ae5dc56c08ad9a469e0ad96e3cfb8276e8))
+
+## [0.174.0](https://github.com/mctlhq/mctl-telegram/compare/0.173.1...0.174.0) (2026-12-23)
+
+
+### Features
+
+* **web:** move public pages to the 0.28.0 styles without the accent hue ([6a19705](https://github.com/mctlhq/mctl-telegram/commit/6a19705b50b867caa86c16e9756b4ca3ff6ce24e))
+* **web:** move public pages to the 0.28.0 styles without the accent hue ([2eba866](https://github.com/mctlhq/mctl-telegram/commit/2eba866d89680518440ecd0640dbf1f1118c5185))
+
 ## [0.173.1](https://github.com/mctlhq/mctl-telegram/compare/0.173.0...0.173.1) (2026-12-23)
 
 

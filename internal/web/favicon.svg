@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 512 512">
-  <!-- Baked terracotta hex + M badge. Same geometry as brand/hex.svg. -->
-  <!-- Dark #e25a3c / light #b83d28. Readable at 16px via filled hex + cutout. -->
+  <!-- Baked ink hex + M badge (MCTL connector). Same geometry as brand/hex.svg. -->
+  <!-- Dark #f6f5f2 / light #191a1c. Readable at 16px via filled hex + cutout. -->
   <title>MCTL</title>
   <style>
-    .brand { color: #e25a3c; }
+    .brand { color: #f6f5f2; }
     @media (prefers-color-scheme: light) {
-      .brand { color: #b83d28; }
+      .brand { color: #191a1c; }
     }
   </style>
   <defs>

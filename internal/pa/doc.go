@@ -19,7 +19,7 @@
 //   - a getWebhookInfo health helper.
 //
 // and slice (b): Conversations, the update handler for consent
-// (pa-data-flow/v1, T13), the server-side /new, /forget and /consent
+// (pa-data-flow/v2, T13), the server-side /new, /forget and /consent
 // commands, conversation state whose every fragment carries a provenance
 // mark sealed with it (T5), and callback_data resolved as an opaque id
 // under (principal, id) (T4). Types and the store contract live in convo.

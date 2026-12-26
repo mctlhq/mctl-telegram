@@ -11,9 +11,11 @@ import (
 var (
 	pinnedActionConsent = map[string]string{
 		"pa-actions/v1": "dbb8fd57e8b6ef4f171d6645f86b23d7acf1778e55d0da457d78c0f5936226c2",
+		"pa-actions/v2": "1192936e90c4a5c716ebc10d626e9f8723a876945001df753b2496dcd24f7d22",
 	}
 	pinnedActionConsentRU = map[string]string{
 		"pa-actions/v1": "5279977c9da85a91354020d35c8dac71dc9eb8c6f222f29e62bfb1fef8e9c977",
+		"pa-actions/v2": "d7ce8925692a1ed062422b3255cf6baa8bbc16e84beb7f9618c5ed0e41088165",
 	}
 )
 

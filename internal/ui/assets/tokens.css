@@ -3,9 +3,10 @@
    * the CDN stylesheet fails to load, and is the ONLY token source on the
    * strict-CSP (lite) pages, which cannot load external CSS. When mctl.css
    * loads it is sourced AFTER this block and overrides every token (equal
-   * specificity, later wins). Accent is terracotta; there is no accent picker.
+   * specificity, later wins). The accent values below are the design system's
+   * default; components.css maps the accent to the text color on .mx-site pages.
    *
-   * Mirrors @mctlhq/css 0.23.0 (adds the measure, hero rhythm and
+   * Mirrors @mctlhq/css 0.28.0 (adds the measure, hero rhythm and
    * accent-discipline roles). The source of truth for the pinned version is
    * DesignVersion in chrome.go; TestTokensCSSMirrorNamesPinnedVersion fails
    * when this line and the pin disagree. This is a hand-picked subset, not a copy of the whole sheet: only the tokens these pages
@@ -23,8 +24,8 @@
    * Theme: follows the system. Dark is the base, light applies under
    * prefers-color-scheme: light. The full chrome also mirrors the system onto
    * data-theme (prepaint.js) for the CDN sheets; the lite pages have no
-   * attribute and rely on the media query alone. Full-chrome pages without
-   * script keep the CDN sheets' light --mx-* palette.
+   * attribute and rely on the media query alone. Since 0.28.0 the CDN sheets
+   * follow the system too when there is no attribute.
    */
   :root {
     color-scheme: dark;

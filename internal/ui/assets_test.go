@@ -29,11 +29,11 @@ func TestAssetURL_IsContentHashed(t *testing.T) {
 		}
 	}
 	// The hash must follow the content, or a changed script keeps its cached URL.
-	a := scripts["toggle.js"]
-	before := AssetURL("toggle.js")
-	scripts["toggle.js"] = jsAsset{body: a.body + "\n//x", hash: hashOf(a.body + "\n//x")}
-	after := AssetURL("toggle.js")
-	scripts["toggle.js"] = a
+	a := scripts["apps-menu.js"]
+	before := AssetURL("apps-menu.js")
+	scripts["apps-menu.js"] = jsAsset{body: a.body + "\n//x", hash: hashOf(a.body + "\n//x")}
+	after := AssetURL("apps-menu.js")
+	scripts["apps-menu.js"] = a
 	if before == after {
 		t.Error("changing the script body did not change its URL")
 	}
@@ -75,10 +75,10 @@ func TestAssetHandler_RejectsEverythingElse(t *testing.T) {
 			t.Errorf("GET %s = %d, want 404", u, rec.Code)
 		}
 	}
-	if rec := get(t, http.MethodPost, AssetURL("toggle.js")); rec.Code != http.StatusMethodNotAllowed {
+	if rec := get(t, http.MethodPost, AssetURL("apps-menu.js")); rec.Code != http.StatusMethodNotAllowed {
 		t.Errorf("POST = %d, want 405", rec.Code)
 	}
-	if rec := get(t, http.MethodHead, AssetURL("toggle.js")); rec.Code != http.StatusOK || rec.Body.Len() != 0 {
+	if rec := get(t, http.MethodHead, AssetURL("apps-menu.js")); rec.Code != http.StatusOK || rec.Body.Len() != 0 {
 		t.Errorf("HEAD = %d with %d body bytes", rec.Code, rec.Body.Len())
 	}
 }
@@ -95,7 +95,7 @@ func TestFullChrome_ScriptsAreExternal(t *testing.T) {
 	if !strings.Contains(out, `<script src="`+AssetURL("prepaint.js")+`"></script>`) {
 		t.Error("head must load prepaint.js synchronously (no defer/async)")
 	}
-	if !strings.Contains(out, `<script defer src="`+AssetURL("toggle.js")+`"></script>`) {
-		t.Error("toggle.js must be deferred")
+	if !strings.Contains(out, `<script defer src="`+AssetURL("apps-menu.js")+`"></script>`) {
+		t.Error("apps-menu.js must be deferred")
 	}
 }

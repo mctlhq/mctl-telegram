@@ -346,8 +346,8 @@ func TestConversations_S1N3(t *testing.T) {
 	h := newConvoHarness(t)
 	h.consent(aliceID)
 	for name, q := range map[string]string{
-		"older version": `UPDATE pa_consents SET version = 'pa-data-flow/v0' WHERE principal = $1`,
-		"other text":    `UPDATE pa_consents SET version = 'pa-data-flow/v1', text_sha256 = 'deadbeef' WHERE principal = $1`,
+		"older version": `UPDATE pa_consents SET version = 'pa-data-flow/v1' WHERE principal = $1`,
+		"other text":    `UPDATE pa_consents SET version = 'pa-data-flow/v2', text_sha256 = 'deadbeef' WHERE principal = $1`,
 	} {
 		if _, err := h.store.DB.Exec(q, aliceID); err != nil {
 			t.Fatal(err)

@@ -23,6 +23,12 @@ var faviconICO []byte
 //go:embed apple-touch-icon.png
 var appleTouchIconPNG []byte
 
+// ogPNG is the 1200x630 share card drawn by mctl-design
+// (scripts/build-brand-images.mjs, together with the icons above). It says
+// MCTL Assistant and "unofficial client": Telegram API ToS 2.3 keeps
+// "Telegram" out of a third-party app's name and asks that it not look
+// official.
+//
 //go:embed og.png
 var ogPNG []byte
 

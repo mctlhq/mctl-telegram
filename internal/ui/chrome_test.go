@@ -53,9 +53,9 @@ func TestFullChrome(t *testing.T) {
 		`<a href="https://academy.mctl.ai/">Academy</a>`,
 		`<a href="https://alice.mctl.ai/en/">Alice</a>`,
 		`<a href="https://jf.mctl.ai/">Job Feed</a>`,
-		`<link rel="apple-touch-icon" href="/apple-touch-icon.png">`,
-		`<link rel="icon" href="/favicon.ico" sizes="any">`,
-		"og.png?v=3",
+		`<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3">`,
+		`<link rel="icon" href="/favicon.ico?v=3" sizes="any">`,
+		"og.png?v=4",
 		`type="application/ld+json"`,
 		`"https://mctl.ai/#organization"`,
 	} {
@@ -170,7 +170,7 @@ func TestThemeFollowsSystemOnly(t *testing.T) {
 			t.Errorf("prepaint.js missing %q", s)
 		}
 	}
-	for name, js := range map[string]string{"prepaint.js": prepaintJS, "toggle.js": toggleJS} {
+	for name, js := range map[string]string{"prepaint.js": prepaintJS, "apps-menu.js": appsMenuJS} {
 		for _, bad := range []string{"mctl-theme'", "getItem", "setItem", "data-mx-theme"} {
 			if strings.Contains(js, bad) {
 				t.Errorf("%s must not keep a theme choice: found %q", name, bad)
@@ -466,6 +466,9 @@ func TestJSONLDWithoutCanonicalPathIsNotTheHomeBlock(t *testing.T) {
 func TestEcosystemMirrorMatchesPinnedVersion(t *testing.T) {
 	if want := "/* @mctlhq/css " + PublicKitVersion + " — ecosystem.css. */"; !strings.HasPrefix(ecosystemCSS, want) {
 		t.Fatalf("assets/ecosystem.css must start with %q (refresh the mirror with the pin)", want)
+	}
+	if want := "/* @mctlhq/css " + PublicKitVersion + " — apps-menu.js. */"; !strings.HasPrefix(appsMenuJS, want) {
+		t.Errorf("assets/apps-menu.js must start with %q", want)
 	}
 	urls := regexp.MustCompile(`url\(([^)]*)\)`).FindAllStringSubmatch(withFontURLs(onestCSS+ecosystemCSS), -1)
 	if len(urls) != 5 {
