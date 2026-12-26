@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.175.1](https://github.com/mctlhq/mctl-telegram/compare/0.175.0...0.175.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **mcp:** return flood_wait at once when the wait cannot be slept ([b407c0f](https://github.com/mctlhq/mctl-telegram/commit/b407c0f307d00b770fb7e22b20ac779c63c2bfc4))
+* **mcp:** return flood_wait at once when the wait cannot be slept ([b423573](https://github.com/mctlhq/mctl-telegram/commit/b4235730bcb6187012069383b52a9ef1797bcb7d))
+* **mcp:** stop bulk media fetch on any flood wait that was not slept ([6a42d1f](https://github.com/mctlhq/mctl-telegram/commit/6a42d1fb3301b43fb681aec892284ae8b1d75861))
+* **mcp:** stop downloading media after a flood wait but keep the page ([5ccd76c](https://github.com/mctlhq/mctl-telegram/commit/5ccd76c26962b5eb14657552d2a051c48f67b04b))
+
 ## [0.175.0](https://github.com/mctlhq/mctl-telegram/compare/0.174.1...0.175.0) (2026-12-24)
 
 
