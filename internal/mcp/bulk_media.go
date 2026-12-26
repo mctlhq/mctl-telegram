@@ -154,8 +154,9 @@ func isSystemicPoolErr(err error) bool {
 // any bytes were requested. That aborts the loop immediately; the caller
 // should treat it the same as the initial fetch's error (via
 // borrowErrResult) rather than folding it into Skipped or auditing the call
-// as successful. All other per-item failures keep the loop going and are
-// logged at DEBUG level.
+// as successful. A flood wait ends the downloads but not the call: the
+// remaining media are counted as skipped. All other per-item failures keep
+// the loop going.
 func (s *Server) fetchMediaInline(ctx context.Context, userID int64, rawMsgs []*tg.Message, msgs []telegram.Message) (FetchMediaSummary, error) {
 	summary := FetchMediaSummary{Cap: BulkMediaFetchCap}
 	n := len(rawMsgs)
@@ -163,6 +164,9 @@ func (s *Server) fetchMediaInline(ctx context.Context, userID int64, rawMsgs []*
 		n = len(msgs)
 	}
 	attempted := 0
+	// flooded stops further downloads once Telegram has asked to wait: the
+	// page is still returned, with the remaining media counted as skipped.
+	flooded := false
 	var totalBytes int64
 	for i := 0; i < n; i++ {
 		loc, err := telegram.ExtractMediaLocation(rawMsgs[i])
@@ -182,7 +186,7 @@ func (s *Server) fetchMediaInline(ctx context.Context, userID int64, rawMsgs []*
 			// was never anything to skip.
 			continue
 		}
-		if attempted >= BulkMediaFetchCap {
+		if flooded || attempted >= BulkMediaFetchCap {
 			summary.Skipped++
 			continue
 		}
@@ -217,6 +221,13 @@ func (s *Server) fetchMediaInline(ctx context.Context, userID int64, rawMsgs []*
 		attempted++
 		data, consumed, dlErr, attemptedFn := mediaDownloader(s, ctx, userID, *loc, perItemCap, sizeHint)
 		if dlErr != nil {
+			// borrowWithRetry gave up on a flood wait, slept on or not.
+			if telegram.FloodWaitSeconds(dlErr) > 0 {
+				flooded = true
+				summary.Skipped++
+				slog.Warn("fetch_media: flood wait, skipping the remaining media", "message_id", rawMsgs[i].ID, "err", dlErr)
+				continue
+			}
 			if isSystemicPoolErr(dlErr) || !attemptedFn {
 				return summary, dlErr
 			}

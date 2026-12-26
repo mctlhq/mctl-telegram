@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gotd/td/tgerr"
 	mcplib "github.com/mark3labs/mcp-go/mcp"
 	"github.com/mctlhq/mctl-telegram/internal/auth"
 	"github.com/mctlhq/mctl-telegram/internal/db"
@@ -194,5 +195,50 @@ func TestMediaGateRefused_PerToolLabels(t *testing.T) {
 				t.Errorf("MediaGateRejectionsTotal{%s} after cancel = %v, want still 1", tool, got)
 			}
 		})
+	}
+}
+
+// A flood wait is not a failed download: the same confirmation_id must work
+// once the wait is over.
+func TestGetMedia_FloodWaitPreservesConfirmation(t *testing.T) {
+	s, uid := newGetMediaGateTestServer(t)
+	orig := getMediaDownloader
+	getMediaDownloader = func(*Server, context.Context, int64, *MediaDownloadRef) ([]byte, error) {
+		return nil, tgerr.New(420, "FLOOD_WAIT_120")
+	}
+	t.Cleanup(func() { getMediaDownloader = orig })
+
+	const peer = "user:12345"
+	const messageID = 42
+	conf, cerr := s.Confirms.Issue(uid, "media", HashMediaPayload(peer, int64(messageID)))
+	if cerr != nil {
+		t.Fatalf("Confirms.Issue: %v", cerr)
+	}
+	s.MediaStore.Set(conf.ID, &MediaDownloadRef{
+		Peer:      peer,
+		MessageID: messageID,
+		MediaType: "document",
+		Size:      100,
+		Location:  telegram.MediaFileLocation{IsDocument: true, DocID: 1, AccessHash: 1},
+	})
+
+	id := &auth.Identity{UserID: uid, TelegramID: getMediaGateTestTGID, Scopes: []string{"telegram:messages:read"}}
+	tool, handler := s.toolGetMedia()
+	res, err := handler(auth.With(context.Background(), id), mcplib.CallToolRequest{Params: mcplib.CallToolParams{Name: tool.Name, Arguments: map[string]any{
+		"peer":            peer,
+		"message_id":      float64(messageID),
+		"confirmation_id": conf.ID,
+	}}})
+	if err != nil {
+		t.Fatalf("handler returned a Go error: %v", err)
+	}
+	if text := resultText(res); !strings.Contains(text, `"retry_after_seconds":120`) {
+		t.Errorf("result text = %q, want the flood_wait envelope", text)
+	}
+	if _, cerr := s.Confirms.Claim(conf.ID, uid, HashMediaPayload(peer, int64(messageID))); cerr != nil {
+		t.Errorf("retry Claim after flood wait = %v, want nil", cerr)
+	}
+	if s.MediaStore.Get(conf.ID) == nil {
+		t.Error("MediaStore ref was deleted on a flood wait; it must survive for a retry")
 	}
 }

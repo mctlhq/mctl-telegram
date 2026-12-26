@@ -840,8 +840,8 @@ func New() *Registry {
 
 	r.TelegramFloodWaitEventsTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "mctl_telegram_flood_wait_events_total",
-		Help: "Total Telegram FLOOD_WAIT_X errors observed, labeled by MCP tool name. Incremented on each FloodWait event whether or not the retry succeeds.",
-	}, []string{"tool"})
+		Help: "Total Telegram FLOOD_WAIT_X errors observed, labeled by MCP tool name. Incremented on each FloodWait event whether or not the retry succeeds; waited is false when the call was refused without sleeping on any flood wait.",
+	}, []string{"tool", "waited"})
 
 	r.TelegramFloodWaitSeconds = prometheus.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "mctl_telegram_flood_wait_seconds",

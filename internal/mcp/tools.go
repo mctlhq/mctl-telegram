@@ -26,8 +26,9 @@ import (
 	"github.com/mctlhq/mctl-telegram/internal/workertoken"
 )
 
-// FloodWait retry policy constants. Matching the design: up to 3 retries with
-// a per-sleep cap of 60 s. Context cancellation exits each sleep early.
+// FloodWait retry policy constants. Matching the design: up to 3 retries, and
+// only of waits no longer than 60 s. Context cancellation exits each sleep
+// early.
 const (
 	maxFloodWaitRetries = 3
 	maxFloodWaitSleep   = 60 * time.Second
@@ -46,10 +47,13 @@ func retryPolicy(err error) (bool, int) {
 }
 
 // borrowWithRetry wraps Pool.Borrow with up to maxFloodWaitRetries transparent
-// retries when Telegram returns FLOOD_WAIT_X. Each wait is capped
-// at maxFloodWaitSleep. Context cancellation during a sleep causes an immediate
-// return with ctx.Err(). The flood-wait counter is incremented on every
-// observed transient error (including the one on the final attempt).
+// retries when Telegram returns FLOOD_WAIT_X. It sleeps only when the whole
+// wait fits both maxFloodWaitSleep and the time ctx has left; otherwise a
+// retry is certain to fail, so the flood-wait error is returned at once and
+// the caller learns how long to wait. Context cancellation during a sleep
+// causes an immediate return with ctx.Err(). The flood-wait counter is
+// incremented on every observed transient error (including the one on the
+// final attempt), with waited="false" when the call never slept on one.
 //
 // beforeAttempt, if given, runs immediately before every Pool.Borrow call
 // (including the first). Callers that need to know whether fn actually ran
@@ -66,28 +70,36 @@ func (s *Server) borrowWithRetry(
 	fn func(context.Context, *gotdtelegram.Client) error,
 	beforeAttempt ...func(),
 ) error {
-	var lastErr error
-	for attempt := 0; attempt <= maxFloodWaitRetries; attempt++ {
+	return s.retryFloodWait(ctx, tool, func() error {
 		for _, hook := range beforeAttempt {
 			hook()
 		}
-		lastErr = s.Pool.Borrow(ctx, userID, fn)
+		return s.Pool.Borrow(ctx, userID, fn)
+	})
+}
+
+// retryFloodWait is the retry loop of borrowWithRetry around any call.
+func (s *Server) retryFloodWait(ctx context.Context, tool string, call func() error) error {
+	var lastErr error
+	slept := false
+	for attempt := 0; attempt <= maxFloodWaitRetries; attempt++ {
+		lastErr = call()
 		shouldRetry, wait := retryPolicy(lastErr)
 		if !shouldRetry {
 			// Not a retryable error — return immediately (success or other error).
 			return lastErr
 		}
+		sleep, fits := floodSleep(ctx, wait)
+		willSleep := fits && attempt < maxFloodWaitRetries
 		// Record every transient event so operators can observe total pressure.
 		if s.Metrics != nil {
-			s.Metrics.TelegramFloodWaitEventsTotal.WithLabelValues(tool).Inc()
+			s.Metrics.TelegramFloodWaitEventsTotal.
+				WithLabelValues(tool, strconv.FormatBool(slept || (willSleep && ctx.Err() == nil))).Inc()
 		}
-		if attempt == maxFloodWaitRetries {
+		if !willSleep {
 			break
 		}
-		sleep := time.Duration(wait) * time.Second
-		if sleep > maxFloodWaitSleep {
-			sleep = maxFloodWaitSleep
-		}
+		slept = true
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -95,6 +107,20 @@ func (s *Server) borrowWithRetry(
 		}
 	}
 	return lastErr
+}
+
+// floodSleep returns how long to sleep for a flood wait of wait seconds, and
+// whether sleeping is worth it at all.
+func floodSleep(ctx context.Context, wait int) (time.Duration, bool) {
+	// Compared in seconds so a huge wait cannot overflow time.Duration.
+	if wait > int(maxFloodWaitSleep/time.Second) {
+		return 0, false
+	}
+	sleep := time.Duration(wait) * time.Second
+	if deadline, ok := ctx.Deadline(); ok && sleep >= time.Until(deadline) {
+		return 0, false
+	}
+	return sleep, true
 }
 
 // bridgeResultErr converts a CallToolResult to an error for audit logging.
