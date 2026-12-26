@@ -121,6 +121,8 @@ func floodWaitSeconds(code string) (int, bool) {
 	switch {
 	case strings.HasPrefix(code, "FLOOD_WAIT_"):
 		suffix = strings.TrimPrefix(code, "FLOOD_WAIT_")
+	case strings.HasPrefix(code, "FLOOD_PREMIUM_WAIT_"):
+		suffix = strings.TrimPrefix(code, "FLOOD_PREMIUM_WAIT_")
 	case strings.HasPrefix(code, "SLOWMODE_WAIT_"):
 		suffix = strings.TrimPrefix(code, "SLOWMODE_WAIT_")
 	default:
@@ -149,7 +151,7 @@ func mtprotoErrResult(tool string, err error) *mcplib.CallToolResult {
 
 	if n, ok := floodWaitSeconds(rpcErr.Message); ok {
 		var errKey, msg string
-		if strings.HasPrefix(rpcErr.Message, "FLOOD_WAIT_") {
+		if strings.HasPrefix(rpcErr.Message, "FLOOD_") {
 			errKey = "flood_wait"
 			msg = fmt.Sprintf("Telegram rate limit reached. Wait %d seconds before retrying.", n)
 		} else {

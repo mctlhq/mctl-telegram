@@ -355,6 +355,13 @@ Output: {media_type, mime_type, file_name, size, data}.`),
 				released = true
 				return mcplib.NewToolResultError("download did not complete in time — retry with the same confirmation_id"), nil
 			}
+			if telegram.FloodWaitSeconds(dlErr) > 0 {
+				// Telegram asked to wait, so nothing about the download
+				// failed for good: keep the confirmation for the retry.
+				s.Confirms.Unclaim(confID)
+				released = true
+				return borrowErrResult(ctx, "get_media", dlErr), nil
+			}
 			if errors.Is(dlErr, telegram.ErrPoolFull) {
 				return mcplib.NewToolResultError("server at session capacity — try again later"), nil
 			}
