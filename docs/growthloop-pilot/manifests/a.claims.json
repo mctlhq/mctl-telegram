@@ -1,0 +1,160 @@
+{
+  "article": "A",
+  "evidence_date": "2026-12-13",
+  "evidence_revision": "mctlhq/mctl-telegram@6577e14a27f72fb79644b1b3b0d98bfa015001f2",
+  "claims": [
+    {
+      "id": "A1",
+      "claim": "MCTL is an independent unofficial connector, not affiliated with Telegram, Anthropic or OpenAI",
+      "status": "supported",
+      "source": "https://tg.mctl.ai/privacy",
+      "locator": "section 'Claude, ChatGPT, and other MCP users'",
+      "retrieved": "2026-12-13"
+    },
+    {
+      "id": "A2",
+      "claim": "Hosted MCP endpoint is https://tg.mctl.ai/mcp",
+      "status": "supported",
+      "source": "mctlhq/mctl-telegram@6577e14a27f72fb79644b1b3b0d98bfa015001f2:README.md",
+      "locator": "'Connecting a client' > Hosted endpoint",
+      "retrieved": "2026-12-13"
+    },
+    {
+      "id": "A3",
+      "claim": "Unauthenticated /mcp is refused (HTTP 401); OAuth discovery metadata is published; PKCE S256",
+      "status": "qualified",
+      "source": "https://tg.mctl.ai (anonymous GET, 2026-12-13T20:40Z)",
+      "locator": "GET /mcp -> 401; /.well-known/oauth-authorization-server code_challenge_methods_supported=[S256]",
+      "retrieved": "2026-12-13",
+      "qualification": "HTTP 401 is from the dated audit probe (2026-12-13T20:40Z), not a standing guarantee."
+    },
+    {
+      "id": "A4",
+      "claim": "User signs in with Telegram when the browser opens",
+      "status": "supported",
+      "source": "mctlhq/mctl-telegram@6577e14a27f72fb79644b1b3b0d98bfa015001f2:README.md; SECURITY.md",
+      "locator": "Claude bullet; 'Telegram-native OAuth'",
+      "retrieved": "2026-12-13"
+    },
+    {
+      "id": "A5",
+      "claim": "Menu names may differ from README",
+      "status": "qualified",
+      "source": "mctlhq/mctl-telegram@6577e14a27f72fb79644b1b3b0d98bfa015001f2:README.md",
+      "locator": "Connecting a client",
+      "retrieved": "2026-12-13",
+      "qualification": "Menus not re-verified live; README is a dated snapshot. Reviewer must re-verify in current Claude and ChatGPT before publication."
+    },
+    {
+      "id": "A6",
+      "claim": "Claude: Customize > Connectors > Add custom connector, URL https://tg.mctl.ai/mcp",
+      "status": "qualified",
+      "source": "mctlhq/mctl-telegram@6577e14a27f72fb79644b1b3b0d98bfa015001f2:README.md",
+      "locator": "Claude bullet",
+      "retrieved": "2026-12-13",
+      "qualification": "Not re-verified live on a current Claude build."
+    },
+    {
+      "id": "A7",
+      "claim": "ChatGPT web: Plugins > Personal > Add custom MCP server; not in public directory",
+      "status": "qualified",
+      "source": "mctlhq/mctl-telegram@6577e14a27f72fb79644b1b3b0d98bfa015001f2:README.md",
+      "locator": "ChatGPT bullet",
+      "retrieved": "2026-12-13",
+      "qualification": "Directory status is the README snapshot; plan/workspace eligibility not verified."
+    },
+    {
+      "id": "A8",
+      "claim": "Claude and ChatGPT sign-in, token issuance and tool calls observed by owner 2026-11-22",
+      "status": "qualified",
+      "source": "mctlhq/mctl-telegram@6577e14a27f72fb79644b1b3b0d98bfa015001f2:docs/platforms/compatibility.md (blob bef9a84a)",
+      "locator": "Claude, ChatGPT rows; PR mctlhq/mctl-telegram#1393",
+      "retrieved": "2026-12-13",
+      "qualification": "Owner observation without run IDs; historical, not a new live test."
+    },
+    {
+      "id": "A9",
+      "claim": "First connection asks permissions; Read only is default",
+      "status": "qualified",
+      "source": "mctlhq/mctl-telegram@6577e14a27f72fb79644b1b3b0d98bfa015001f2:README.md",
+      "locator": "paragraph after Connecting a client",
+      "retrieved": "2026-12-13",
+      "qualification": "README statement; external-client consent screen not exercised live. Send opt-in (A10) is distinct from the token scope grant (A13)."
+    },
+    {
+      "id": "A10",
+      "claim": "Send choice renders unchecked; new account starts read-only",
+      "status": "supported",
+      "source": "mctlhq/mctl-telegram@6577e14a27f72fb79644b1b3b0d98bfa015001f2:internal/oauth/server.go",
+      "locator": "~L2285 comment and renderEnablePhone call",
+      "retrieved": "2026-12-13"
+    },
+    {
+      "id": "A11",
+      "claim": "Real send needs ALLOW_SEND, telegram:messages:send scope and per-account send_enabled; missing scope can refuse the call; account flag off => dry-run preview",
+      "status": "supported",
+      "source": "mctlhq/mctl-telegram@6577e14:README.md (send_message row); internal/mcp/tools.go; internal/mcp/toolscopes.go",
+      "locator": "send_message description ~L455-470",
+      "retrieved": "2026-12-13"
+    },
+    {
+      "id": "A12",
+      "claim": "Owner enables sending on the account page; client-facing set_send_consent can only turn it off; set_account_send (admin:users) is operator-only and can enable it",
+      "status": "supported",
+      "source": "mctlhq/mctl-telegram@6577e14:README.md; internal/mcp/toolscopes.go (set_send_consent -> account:manage; set_account_send -> admin:users)",
+      "locator": "README paragraph after Connecting a client; set_send_consent -> account:manage",
+      "retrieved": "2026-12-13"
+    },
+    {
+      "id": "A13",
+      "claim": "No scope requested => request not narrowed (full entitled set, subject to client ceilings)",
+      "status": "qualified",
+      "source": "mctlhq/mctl-telegram@6577e14a27f72fb79644b1b3b0d98bfa015001f2:internal/oauth/scopes.go; SECURITY.md",
+      "locator": "narrowGrant comment; scope bullet",
+      "retrieved": "2026-12-13",
+      "qualification": "Ceilings (scope_ceiling bindings) can still cut the grant; membership scopes are outside negotiation."
+    },
+    {
+      "id": "A14",
+      "claim": "list_dialogs, get_unread_messages, get_messages are annotated readOnlyHint",
+      "status": "supported",
+      "source": "mctlhq/mctl-telegram@6577e14a27f72fb79644b1b3b0d98bfa015001f2:docs/tool-descriptors.json",
+      "locator": "annotations of those tools",
+      "retrieved": "2026-12-13"
+    },
+    {
+      "id": "A15",
+      "claim": "Prompts, tool args and results pass through the MCP client provider under its own policy",
+      "status": "supported",
+      "source": "https://tg.mctl.ai/privacy",
+      "locator": "'Through your MCP client'",
+      "retrieved": "2026-12-13"
+    },
+    {
+      "id": "A16",
+      "claim": "Ordinary calls: message bodies not copied into audit log; server stores encrypted session blob, user id/name, audit metadata",
+      "status": "qualified",
+      "source": "https://tg.mctl.ai/privacy",
+      "locator": "'Stored by this server for ordinary MCP calls'",
+      "retrieved": "2026-12-13",
+      "qualification": "Ordinary calls on a hosted account; Communication Agent stores encrypted message content (out of scope); Local Bridge accounts have no stored session blob."
+    },
+    {
+      "id": "A17",
+      "claim": "Hidden chats: one account-wide list on the account page for every connected client",
+      "status": "supported",
+      "source": "mctlhq/mctl-telegram@6577e14a27f72fb79644b1b3b0d98bfa015001f2:docs/troubleshooting.md; internal/web/manage_hidden.go",
+      "locator": "section 11; owner decision 2026-11-07 in mctl-telegram#1152",
+      "retrieved": "2026-12-13"
+    },
+    {
+      "id": "A18",
+      "claim": "Disconnect and delete are available; MCP tools need account:manage; deletion concerns the MCTL account record",
+      "status": "qualified",
+      "source": "https://tg.mctl.ai/privacy",
+      "locator": "'Revoke access'",
+      "retrieved": "2026-12-13",
+      "qualification": "Telegram-side session termination is best effort per privacy page."
+    }
+  ]
+}
