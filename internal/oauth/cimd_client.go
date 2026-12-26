@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/mctlhq/mctl-telegram/internal/oauth/cimd"
+	"golang.org/x/net/idna"
 )
 
 // CIMDResolver resolves an https URL client_id to its validated Client ID
@@ -240,10 +243,47 @@ func (s *Server) sweepJTIs(now time.Time) {
 	}
 }
 
+// sharedTenantCallbackHost serves one OAuth callback for all Cloudflare
+// accounts (MCP server portals). The MCP portal's client metadata document
+// lists it, but anyone with a Cloudflare account can configure their own
+// portal to send this server's users there under that client_id. Portal users
+// sign in through the portal's own /servers-callback, which is per hostname.
+const sharedTenantCallbackHost = "oauth-callbacks.cloudflareaccess.com"
+
+// callbackHostProfile maps a host name the way a browser does before looking
+// it up (UTS 46). Underscores and the like stay allowed, as browsers allow
+// them.
+var callbackHostProfile = idna.New(idna.MapForLookup(), idna.StrictDomainName(false))
+
+// isSharedTenantCallback reports whether uri is on sharedTenantCallbackHost,
+// however the host is spelled: it is compared in the ASCII form a browser
+// would visit, which maps U+3002 to "." and fullwidth letters to ASCII ones.
+// An unparsable uri, or a host with no such form, counts as shared: it must
+// not be accepted on the strength of this check.
+func isSharedTenantCallback(uri string) bool {
+	u, err := url.Parse(uri)
+	if err != nil {
+		return true
+	}
+	host, err := callbackHostProfile.ToASCII(u.Hostname())
+	if err != nil {
+		return true
+	}
+	return strings.EqualFold(strings.TrimRight(host, "."), sharedTenantCallbackHost)
+}
+
 // validateCIMDRedirect checks redirectURI against a resolved document. The
 // match is exact, except for an http redirect on 127.0.0.1, [::1] or
 // localhost, where any port is accepted (RFC 8252 section 7.3).
 func (s *Server) validateCIMDRedirect(doc cimd.Document, redirectURI string) error {
+	// A document can name a callback every account of a hosting provider
+	// shares, so the document vouching for it says nothing about who
+	// receives the code.
+	if isSharedTenantCallback(redirectURI) {
+		s.logger().Warn("oauth: cimd redirect_uri is a callback shared between tenants",
+			"client_id", doc.ClientID, "shared_host", sharedTenantCallbackHost)
+		return errCIMDRefused
+	}
 	if cimd.RedirectAllowed(doc.RedirectURIs, redirectURI) {
 		return nil
 	}
