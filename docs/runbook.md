@@ -1591,7 +1591,8 @@ Open a postmortem if:
 - Alert fires with severity **critical** when the rate exceeds **2 events/s**
   for 2 minutes.
 - Each FLOOD_WAIT_X event from Telegram is counted even if the subsequent
-  retry succeeds.
+  retry succeeds. The `waited` label is `false` when the call was refused at
+  once because the wait was too long to sleep on.
 
 ### Likely causes
 
@@ -1651,7 +1652,9 @@ Telegram's rate limit, not slowness in this service.
 ### Mitigation
 
 1. **Warning severity.** The `borrowWithRetry()` function retries up to 3
-   times with up to 60 seconds sleep per attempt. Warning-level events may
+   times, sleeping only on waits of 60 seconds or less that also fit the time
+   the request has left. A longer wait is returned to the client at once as
+   `flood_wait` with `retry_after_seconds`. Warning-level events may
    self-resolve without intervention.
 
 2. **Identify the offending tool and user** using the queries above. If a

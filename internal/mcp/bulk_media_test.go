@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 	"github.com/mctlhq/mctl-telegram/internal/db"
 	"github.com/mctlhq/mctl-telegram/internal/telegram"
 )
@@ -346,6 +347,34 @@ func TestFetchMediaInline_ContextCanceledAbortsLoop(t *testing.T) {
 	}
 	if summary.Fetched != 0 || summary.Skipped != 0 {
 		t.Errorf("summary = %+v, want Fetched=0 Skipped=0 (a canceled download is not a per-item skip)", summary)
+	}
+}
+
+// A flood wait ends the downloading, not the call: no further item calls
+// Telegram, and the page still comes back.
+func TestFetchMediaInline_FloodWaitStopsDownloads(t *testing.T) {
+	calls := 0
+	stubDownloader(t, func(context.Context, int64, telegram.MediaFileLocation, int64, int64) ([]byte, int64, error, bool) {
+		calls++
+		if calls == 1 {
+			return []byte("x"), 1, nil, true
+		}
+		return nil, 0, tgerr.New(420, "FLOOD_WAIT_3"), true
+	})
+	var rawMsgs []*tg.Message
+	var msgs []telegram.Message
+	for i := 1; i <= 4; i++ {
+		raw, decoded := newDownloadableMessage(i, 100)
+		rawMsgs = append(rawMsgs, raw)
+		msgs = append(msgs, decoded)
+	}
+	s := &Server{MediaDownloadMaxBytes: 1000}
+	summary, err := s.fetchMediaInline(context.Background(), 1, rawMsgs, msgs)
+	if err != nil {
+		t.Fatalf("err = %v, want nil", err)
+	}
+	if calls != 2 || summary.Fetched != 1 || summary.Skipped != 3 {
+		t.Errorf("calls = %d, summary = %+v, want 2 calls, Fetched=1 Skipped=3", calls, summary)
 	}
 }
 

@@ -196,6 +196,18 @@ func (s *Server) bridgeMediaLookup(ctx context.Context, id *auth.Identity, peer 
 	return out.ConfirmationID, nil
 }
 
+// getMediaDownloader is get_media's Telegram download, a variable so tests can
+// make it fail without a Telegram client.
+var getMediaDownloader = func(s *Server, ctx context.Context, userID int64, ref *MediaDownloadRef) ([]byte, error) {
+	var buf []byte
+	err := s.borrowWithRetry(ctx, "get_media", userID, func(ctx context.Context, c *gotdtelegram.Client) error {
+		var derr error
+		buf, _, derr = telegram.DownloadMediaSized(ctx, c, ref.Location, s.MediaDownloadMaxBytes, ref.Size)
+		return derr
+	})
+	return buf, err
+}
+
 func (s *Server) toolGetMedia() (mcplib.Tool, mcpserver.ToolHandlerFunc) {
 	tool := mcplib.NewTool("get_media",
 		mcplib.WithTitleAnnotation("Download media from a Telegram message"),
@@ -333,14 +345,9 @@ Output: {media_type, mime_type, file_name, size, data}.`),
 		}
 		defer s.mediaGate.release()
 
-		var buf []byte
 		downloadCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		defer cancel()
-		dlErr := s.borrowWithRetry(downloadCtx, "get_media", id.UserID, func(ctx context.Context, c *gotdtelegram.Client) error {
-			var err error
-			buf, _, err = telegram.DownloadMediaSized(ctx, c, ref.Location, s.MediaDownloadMaxBytes, ref.Size)
-			return err
-		})
+		buf, dlErr := getMediaDownloader(s, downloadCtx, id.UserID, ref)
 		s.audit(ctx, id, "get_media", telegram.RedactPeer(peer), dlErr, startedAt)
 		if dlErr != nil {
 			if errors.Is(dlErr, context.Canceled) || errors.Is(dlErr, context.DeadlineExceeded) {
@@ -354,6 +361,13 @@ Output: {media_type, mime_type, file_name, size, data}.`),
 				s.Confirms.Unclaim(confID)
 				released = true
 				return mcplib.NewToolResultError("download did not complete in time — retry with the same confirmation_id"), nil
+			}
+			if telegram.FloodWaitSeconds(dlErr) > 0 {
+				// Telegram asked to wait, so nothing about the download
+				// failed for good: keep the confirmation for the retry.
+				s.Confirms.Unclaim(confID)
+				released = true
+				return borrowErrResult(ctx, "get_media", dlErr), nil
 			}
 			if errors.Is(dlErr, telegram.ErrPoolFull) {
 				return mcplib.NewToolResultError("server at session capacity — try again later"), nil

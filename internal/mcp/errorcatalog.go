@@ -113,14 +113,17 @@ var mtprotoTransientCatalog = map[string]transientEntry{
 	},
 }
 
-// floodWaitSeconds parses a FLOOD_WAIT_N or SLOWMODE_WAIT_N error code and
-// returns the number of seconds to wait. Returns (0, false) if the code does
-// not match either prefix or the suffix is not a valid integer.
+// floodWaitSeconds parses a FLOOD_WAIT_N, FLOOD_PREMIUM_WAIT_N or
+// SLOWMODE_WAIT_N error code and returns the number of seconds to wait.
+// Returns (0, false) if the code matches none of these prefixes or the suffix
+// is not a valid integer.
 func floodWaitSeconds(code string) (int, bool) {
 	var suffix string
 	switch {
 	case strings.HasPrefix(code, "FLOOD_WAIT_"):
 		suffix = strings.TrimPrefix(code, "FLOOD_WAIT_")
+	case strings.HasPrefix(code, "FLOOD_PREMIUM_WAIT_"):
+		suffix = strings.TrimPrefix(code, "FLOOD_PREMIUM_WAIT_")
 	case strings.HasPrefix(code, "SLOWMODE_WAIT_"):
 		suffix = strings.TrimPrefix(code, "SLOWMODE_WAIT_")
 	default:
@@ -149,7 +152,7 @@ func mtprotoErrResult(tool string, err error) *mcplib.CallToolResult {
 
 	if n, ok := floodWaitSeconds(rpcErr.Message); ok {
 		var errKey, msg string
-		if strings.HasPrefix(rpcErr.Message, "FLOOD_WAIT_") {
+		if strings.HasPrefix(rpcErr.Message, "FLOOD_") {
 			errKey = "flood_wait"
 			msg = fmt.Sprintf("Telegram rate limit reached. Wait %d seconds before retrying.", n)
 		} else {

@@ -402,15 +402,6 @@ literal MTProto code (`TestMtprotoErrResultCatalog` in
 `internal/mcp/errorcatalog_test.go` only asserts catalog entries strip it;
 uncataloged codes like this one are exempt by construction).
 
-There is also a related, narrower known gap worth flagging here: the
-FLOOD_WAIT handling in `internal/mcp/errorcatalog.go`'s `floodWaitSeconds`
-only recognizes the `FLOOD_WAIT_N` / `SLOWMODE_WAIT_N` prefixes, while
-`telegram.FloodWaitSeconds` (`internal/telegram/floodwait.go`) also handles
-`FLOOD_PREMIUM_WAIT_N`. A premium-account flood wait hitting an MCP tool
-therefore falls through past `floodWaitSeconds` to the generic handler
-instead of getting the structured `flood_wait` envelope — recorded here as a
-known gap tracked under issue #669, not fixed by this page.
-
 ### What the client or agent should do
 
 Retry the same call once or twice with a short backoff. This is a transient

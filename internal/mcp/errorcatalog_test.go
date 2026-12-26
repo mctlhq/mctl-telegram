@@ -23,6 +23,7 @@ func TestFloodWaitSeconds(t *testing.T) {
 		{"FLOOD_WAIT_30", 30, true},
 		{"FLOOD_WAIT_3600", 3600, true},
 		{"SLOWMODE_WAIT_45", 45, true},
+		{"FLOOD_PREMIUM_WAIT_90", 90, true},
 		{"PEER_ID_INVALID", 0, false},
 		{"", 0, false},
 		{"FLOOD_WAIT_", 0, false},
@@ -33,6 +34,19 @@ func TestFloodWaitSeconds(t *testing.T) {
 		if ok != tc.wantOK || n != tc.wantN {
 			t.Errorf("floodWaitSeconds(%q) = (%d, %v), want (%d, %v)",
 				tc.code, n, ok, tc.wantN, tc.wantOK)
+		}
+	}
+}
+
+func TestMtprotoErrResultPremiumFloodWait(t *testing.T) {
+	res := mtprotoErrResult("send_message", tgerr.New(420, "FLOOD_PREMIUM_WAIT_90"))
+	if res == nil {
+		t.Fatal("expected a result for FLOOD_PREMIUM_WAIT_90")
+	}
+	text := contentText(res)
+	for _, want := range []string{`"error":"flood_wait"`, `"retry_after_seconds":90`} {
+		if !strings.Contains(text, want) {
+			t.Errorf("result %q lacks %s", text, want)
 		}
 	}
 }
