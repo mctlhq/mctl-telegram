@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/mctlhq/mctl-telegram/internal/oauth/cimd"
 )
@@ -251,13 +252,19 @@ const sharedTenantCallbackHost = "oauth-callbacks.cloudflareaccess.com"
 
 // isSharedTenantCallback reports whether uri is on sharedTenantCallbackHost,
 // however the host is spelled. An unparsable uri counts as shared: it must
-// not be accepted on the strength of this check.
+// not be accepted on the strength of this check. So does a host with any
+// non-ASCII character: a browser maps U+3002 and other lookalikes to ".",
+// or to ASCII letters, so the string here would not be the host it visits.
 func isSharedTenantCallback(uri string) bool {
 	u, err := url.Parse(uri)
 	if err != nil {
 		return true
 	}
-	return strings.EqualFold(strings.TrimSuffix(u.Hostname(), "."), sharedTenantCallbackHost)
+	host := u.Hostname()
+	if strings.IndexFunc(host, func(r rune) bool { return r > unicode.MaxASCII }) >= 0 {
+		return true
+	}
+	return strings.EqualFold(strings.TrimRight(host, "."), sharedTenantCallbackHost)
 }
 
 // validateCIMDRedirect checks redirectURI against a resolved document. The

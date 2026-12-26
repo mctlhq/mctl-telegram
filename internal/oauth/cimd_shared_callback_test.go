@@ -26,6 +26,11 @@ func TestCIMDClientCannotUseSharedTenantCallback(t *testing.T) {
 func TestIsSharedTenantCallback(t *testing.T) {
 	for uri, want := range map[string]bool{
 		"https://OAuth-Callbacks.CloudflareAccess.com./cdn-cgi/access/x": true,
+		"https://oauth-callbacks\u3002cloudflareaccess.com/cb":           true,
+		"https://oauth-callbacks%E3%80%82cloudflareaccess.com/cb":        true,
+		"https://oauth-callbacks\uff0ecloudflareaccess\uff61com/cb":      true,
+		"https://\uff4fauth-callbacks.cloudflareaccess.com/cb":           true,
+		"https://oauth-callbacks.cloudflareaccess.com../cb":              true,
 		"https://oauth-callbacks.cloudflareaccess.com:443/other":         true,
 		"https://oauth-callbacks.cloudflareaccess.com.example.org/cb":    false,
 		"http://127.0.0.1:1234/callback":                                 false,
