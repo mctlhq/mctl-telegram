@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
 	"time"
 
@@ -31,7 +32,7 @@ func TestFloodSleep(t *testing.T) {
 		{"hours, long deadline", long, 24000, 0, false},
 		{"fits the deadline", short, 5, 5 * time.Second, true},
 		{"outlasts the deadline", short, 30, 0, false},
-		{"would overflow a Duration", context.Background(), 1 << 62, 0, false},
+		{"would overflow a Duration", context.Background(), math.MaxInt, 0, false},
 	} {
 		got, fits := floodSleep(tc.ctx, tc.wait)
 		if got != tc.want || fits != tc.fits {
