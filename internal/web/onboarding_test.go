@@ -320,3 +320,116 @@ func TestManagePage_BotLinkForUnobservedUser(t *testing.T) {
 		t.Errorf("start link missing for an unobserved user")
 	}
 }
+
+// The choice prompt at the top of the page is only for a client who never
+// decided about product_updates, and showing it records nothing.
+func TestManagePage_ChooseNotificationsBlock(t *testing.T) {
+	const marker = `id="choose-notifications"`
+	ctx := context.Background()
+	countPrefs := func(t *testing.T, store *db.Store) int {
+		t.Helper()
+		var n int
+		if err := store.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM client_notification_prefs`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	t.Run("never chose", func(t *testing.T) {
+		srv, store := newIsolatedManageServer(t)
+		uid := seedManageUser(t, store, 5601)
+		// A decision about another category is not a product_updates choice.
+		if err := store.SetNotificationPrefs(ctx, uid, map[string]string{string(db.CategoryMaintenance): db.PrefUnsubscribed}, "test"); err != nil {
+			t.Fatal(err)
+		}
+		body := getManage(t, srv, uid)
+		if !strings.Contains(body, marker) || !strings.Contains(body, "product news stays off until you save a choice") {
+			t.Fatalf("block missing: %s", body)
+		}
+		if strings.Index(body, marker) > strings.Index(body, `id="notifications"`) {
+			t.Error("block is not ahead of the notifications form")
+		}
+		if productUpdatesChecked(body) {
+			t.Error("product_updates preselected")
+		}
+		if n := countPrefs(t, store); n != 1 {
+			t.Errorf("viewing changed preference rows: %d, want the 1 seeded", n)
+		}
+		// ?onboarding=1 already leads with its own callout.
+		if strings.Contains(getManagePath(t, srv, uid, "/telegram/connect/manage?onboarding=1"), marker) {
+			t.Error("block duplicates the onboarding callout")
+		}
+	})
+
+	for name, state := range map[string]string{"subscribed": db.PrefSubscribed, "unsubscribed": db.PrefUnsubscribed} {
+		t.Run(name, func(t *testing.T) {
+			srv, store := newIsolatedManageServer(t)
+			uid := seedManageUser(t, store, 5602)
+			if err := store.SetNotificationPrefs(ctx, uid, map[string]string{string(db.CategoryProductUpdates): state}, "test"); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(getManage(t, srv, uid), marker) {
+				t.Errorf("block shown after an explicit %s", state)
+			}
+		})
+	}
+
+	t.Run("read error", func(t *testing.T) {
+		srv, store := newIsolatedManageServer(t)
+		uid := seedManageUser(t, store, 5603)
+		if _, err := store.DB.Exec(`DROP TABLE client_notification_prefs`); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(getManage(t, srv, uid), marker) {
+			t.Error("block shown although the preference could not be read")
+		}
+	})
+
+	// Without account:manage the form cannot turn anything on, so there is
+	// no choice to invite.
+	t.Run("cannot opt in", func(t *testing.T) {
+		srv, store := newIsolatedManageServer(t)
+		srv.connectClient = "browser"
+		uid := seedManageUser(t, store, 5604)
+		req := httptest.NewRequest(http.MethodGet, "/telegram/connect/manage", nil)
+		req = req.WithContext(auth.With(req.Context(), &auth.Identity{UserID: uid, ClientID: "browser"}))
+		rec := httptest.NewRecorder()
+		srv.HandleManage(rec, req)
+		if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), marker) {
+			t.Errorf("status %d, or block shown to a reduce-only sign-in", rec.Code)
+		}
+	})
+}
+
+// The block's bot hint follows the reachability the page reports.
+func TestManagePage_ChooseNotificationsBotHint(t *testing.T) {
+	ctx := context.Background()
+	srv, store := newIsolatedManageServer(t)
+	srv.loginBotUsername = "mctl_demo_bot"
+	uid := seedManageUser(t, store, 5605)
+	block := func() string {
+		t.Helper()
+		body := getManage(t, srv, uid)
+		start := strings.Index(body, `id="choose-notifications"`)
+		if start < 0 {
+			t.Fatalf("block missing: %s", body)
+		}
+		return body[start : start+strings.Index(body[start:], "</div>")]
+	}
+
+	if b := block(); !strings.Contains(b, "We have not yet seen your login bot respond") || !strings.Contains(b, "?start=onboarding") {
+		t.Errorf("unobserved hint wrong: %s", b)
+	}
+	for state, want := range map[string]bool{notify.StateBlocked: true, notify.StateReachable: false} {
+		if err := store.RecordBotReachability(ctx, uid, notify.DeliveryOutcome{State: state, ReasonCode: "x", Conclusive: true}, "digest"); err != nil {
+			t.Fatal(err)
+		}
+		b := block()
+		if got := strings.Contains(b, "?start=onboarding"); got != want {
+			t.Errorf("%s: start link=%v, want %v: %s", state, got, want, b)
+		}
+		if got := strings.Contains(b, "cannot deliver"); got != want {
+			t.Errorf("%s: delivery note=%v, want %v: %s", state, got, want, b)
+		}
+	}
+}

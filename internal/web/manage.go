@@ -526,6 +526,10 @@ var manageFoot = `    </div>
 
 var manageTemplate = newManageTemplate("manage", manageHead+`    <h1>Manage your Telegram session</h1>
     {{if .Onboarding}}{{if .NotChosen}}<p id="onboarding"><strong>One more step: choose your notifications.</strong> Connecting your account did not subscribe you to anything; product updates stay off until you save your choice. <a href="#notifications">Choose notifications</a></p>{{else if .Chosen}}<p id="onboarding" class="meta">Your notification choices are saved. <a href="#notifications">Review them</a></p>{{else}}<p id="onboarding" class="meta">We could not load your notification choices right now.</p>{{end}}{{end}}
+    {{if and .NotChosen .CanManage (not .Onboarding)}}<div class="mx-callout" id="choose-notifications">
+      <p><strong>Bot notifications:</strong> product news stays off until you save a choice. <a href="#notifications">Choose notifications</a></p>
+      {{with .Bot}}{{if .NotReachable}}<p>{{if .Unobserved}}We have not yet seen your login bot respond; start it to confirm delivery.{{else}}The login bot cannot deliver the categories you enable until you start it.{{end}} {{if .StartURL}}<a href="{{.StartURL}}">Let the bot message you</a>{{else}}Open it in Telegram and press Start.{{end}}</p>{{end}}{{end}}
+    </div>{{end}}
     {{if .SignedIn}}<div class="field-row" id="signed-in"><span class="field-label">Signed in to this page as</span><span class="field-value">{{if .SignedIn.DisplayName}}{{.SignedIn.DisplayName}}{{end}}{{if .SignedIn.Username}}{{if .SignedIn.DisplayName}} {{end}}(@{{.SignedIn.Username}}){{end}}{{if .SignedIn.TelegramID}}Telegram id {{.SignedIn.TelegramID}}{{end}}</span></div>{{end}}
     {{if .Connected}}
     <div class="field-row"><span class="field-label">Connected Telegram account</span><span class="field-value">{{if .DisplayName}}{{.DisplayName}}{{else}}(unknown){{end}}{{if .Username}} (@{{.Username}}){{end}}</span></div>
