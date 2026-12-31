@@ -227,6 +227,15 @@ func (b *BroadcastServer) HandleList(w http.ResponseWriter, r *http.Request) {
 	renderManage(w, http.StatusOK, broadcastTemplate, data)
 }
 
+// EmailOff and EmailOn bracket the message an operator is about to approve, so
+// that Cloudflare Email Obfuscation leaves addresses in it readable: the page
+// would otherwise show "[email protected]" in place of what is actually sent.
+// They are methods because html/template drops comments written in a template.
+func (broadcastRow) EmailOff() template.HTML { return "<!--email_off-->" }
+
+// EmailOn closes the region opened by EmailOff.
+func (broadcastRow) EmailOn() template.HTML { return "<!--/email_off-->" }
+
 // describeContent reads the campaign's format and, for html, rebuilds the
 // preview from the parsed document. An unreadable format is "unknown", never
 // "plain": the page must not show a message as plain that the worker would
@@ -557,6 +566,7 @@ var broadcastTemplate = newManageTemplate("broadcasts", strings.Replace(manageHe
     {{range .Pending}}
     <div class="bc">
       <div><strong>{{.Category}}</strong> · <code>{{.ID}}</code> · prepared by user {{.CreatedBy}} via <code>{{.Surface}}</code> at {{.CreatedAt}} · expires {{.ExpiresAt}}</div>
+      {{.EmailOff}}
       {{if eq .Format "html"}}
         <div class="meta">Format <strong>html</strong>: recipients see this formatted message.</div>
         {{if .RenderOK}}
@@ -571,6 +581,7 @@ var broadcastTemplate = newManageTemplate("broadcasts", strings.Replace(manageHe
         <div class="error">The stored message format could not be read; do not approve.</div>
         <details><summary>Stored text</summary><pre>{{.Text}}</pre></details>
       {{end}}
+      {{.EmailOn}}
       <div class="who"><strong>Audience:</strong> {{if .AudienceOK}}{{.Audience}}{{else}}Could not read the stored audience; do not approve. See technical details.{{end}}</div>
       <div class="result"><strong>Result:</strong> {{if .OutcomeOK}}{{.Outcome}}{{else}}Could not read the stored preview counts; do not approve. See technical details.{{end}}</div>
       <details><summary>Technical details</summary>
