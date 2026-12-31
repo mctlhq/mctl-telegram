@@ -641,6 +641,31 @@ func TestBroadcastPage_HTMLCampaignShowsRenderedMessageAndLinks(t *testing.T) {
 	}
 }
 
+// Cloudflare rewrites addresses in served HTML, so the message an operator
+// approves must sit inside an email_off region in both formats.
+func TestBroadcastPage_MessageAddressesAreNotObfuscated(t *testing.T) {
+	const addr = "help@example.com"
+	for name, prepare := range map[string]func(*bcEnv){
+		"html":  func(e *bcEnv) { e.preparedHTML("<b>Write</b> to " + addr) },
+		"plain": func(e *bcEnv) { e.prepared("Write to " + addr) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newBroadcastEnv(t)
+			prepare(e)
+			body := e.listBody()
+			start := strings.Index(body, "<!--email_off-->")
+			end := strings.Index(body, "<!--/email_off-->")
+			if start < 0 || end < start {
+				t.Fatalf("no email_off region:\n%s", body)
+			}
+			// Every occurrence of the address must be inside the region.
+			if strings.Count(body[start:end], addr) == 0 || strings.Count(body, addr) != strings.Count(body[start:end], addr) {
+				t.Fatalf("address shown outside the email_off region:\n%s", body)
+			}
+		})
+	}
+}
+
 // Plain campaigns keep their old rendering: text in a pre block, no format
 // banner, and markup-looking text is escaped, not rendered.
 func TestBroadcastPage_PlainCampaignNeverRendersMarkup(t *testing.T) {
