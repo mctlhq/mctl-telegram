@@ -47,6 +47,11 @@ type Dialog struct {
 // messages.getDialogs call, which Telegram rate-limits (issue #995).
 const dialogQueryScan = 500
 
+// maxDialogPages bounds the getDialogs calls of one listing. Hidden chats do
+// not use up the budget, so without it an account with very many of them would
+// have no bound short of the whole list.
+const maxDialogPages = 10
+
 // ListDialogs returns up to `limit` dialogs from the operator's main dialog
 // list, optionally filtered (case-insensitive substring) by `query`.
 //
@@ -89,11 +94,11 @@ func listDialogsPaged(ctx context.Context, fetch func(*tg.MessagesGetDialogsRequ
 	scan := FolderScan{}
 	scanCap := func() int { return budget + hidden }
 	req := &tg.MessagesGetDialogsRequest{OffsetPeer: &tg.InputPeerEmpty{}}
-	for first := true; len(out) < limit && len(counted) < scanCap(); first = false {
+	for pages := 0; pages < maxDialogPages && len(out) < limit && len(counted) < scanCap(); pages++ {
 		req.Limit = min(folderPageSize, scanCap()-len(counted))
 		res, err := fetch(req)
 		if err != nil {
-			if first {
+			if pages == 0 {
 				return nil, FolderScan{}, err
 			}
 			// The caller only sees complete=false, so say why here. The
@@ -134,7 +139,9 @@ func listDialogsPaged(ctx context.Context, fetch func(*tg.MessagesGetDialogsRequ
 		out = append(out, dialogEntries(unread, users, chats, dialogsTopMessages(res), query)...)
 		scan.Scanned = len(counted) - hidden
 		if _, whole := res.(*tg.MessagesDialogs); !cut && (whole || len(counted) >= total) {
-			scan.Complete = true
+			// One page is one answer. Across several the list can have
+			// changed, which only a second look at its top shows.
+			scan.Complete = pages == 0 || len(out) > limit || !unreadOnTop(fetch, counted)
 			break
 		}
 		// A page with nothing new means the cursor does not move. Message ids
@@ -150,6 +157,29 @@ func listDialogsPaged(ctx context.Context, fetch func(*tg.MessagesGetDialogsRequ
 		scan.Complete = false
 	}
 	return out, scan, nil
+}
+
+// unreadOnTop reports whether the top of the list now holds a dialog the pages
+// did not: one created, or moved up by a new message, while they were read.
+// Telegram gives no snapshot, and without this a deleted chat could make up the
+// count for it. A failed or unusable answer counts as unread, since the listing
+// cannot then be called complete.
+func unreadOnTop(fetch func(*tg.MessagesGetDialogsRequest) (tg.MessagesDialogsClass, error), counted map[string]bool) bool {
+	res, err := fetch(&tg.MessagesGetDialogsRequest{OffsetPeer: &tg.InputPeerEmpty{}, Limit: folderPageSize})
+	if err != nil {
+		slog.Warn("telegram: dialog listing not confirmed", "error_class", dialogPageErrorClass(err), "read", len(counted))
+		return true
+	}
+	_, _, dialogs := decodeDialogsResult(res)
+	if len(dialogs) == 0 {
+		return true
+	}
+	for _, dc := range dialogs {
+		if d, ok := dc.(*tg.Dialog); ok && !counted[peerClassKey(d.Peer)] {
+			return true
+		}
+	}
+	return false
 }
 
 // dialogPageErrorClass names why a dialog page failed: the MTProto error type,

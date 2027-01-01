@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/gotd/td/tg"
@@ -39,8 +40,8 @@ func TestListDialogsPaged(t *testing.T) {
 		complete    bool
 	}{
 		{name: "one page is enough", limit: 50, want: 50, calls: 1},
-		{name: "limit past the first page", limit: 200, want: 150, calls: 2, complete: true},
-		{name: "query past the first page", limit: 10, query: "bob", want: 2, calls: 2, complete: true},
+		{name: "limit past the first page", limit: 200, want: 150, calls: 3, complete: true},
+		{name: "query past the first page", limit: 10, query: "bob", want: 2, calls: 3, complete: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			calls = 0
@@ -120,7 +121,7 @@ func TestListDialogsPagedShrinkingTotal(t *testing.T) {
 		return dialogPage(201, 201, 200), nil
 	}
 	got, scan, err := listDialogsPaged(t.Context(), fetch, 10, "bob")
-	if err != nil || calls != 3 || len(got) != 3 || !scan.Complete {
+	if err != nil || calls != 4 || len(got) != 3 || !scan.Complete {
 		t.Errorf("got %d dialogs in %d calls, %+v, %v", len(got), calls, scan, err)
 	}
 }
@@ -159,7 +160,7 @@ func TestListDialogsPagedCursor(t *testing.T) {
 		return dialogPage(201, 250, 250), nil
 	}
 	_, scan, err := listDialogsPaged(t.Context(), fetch, 10, "no such chat")
-	if err != nil || calls != 3 || scan.Scanned != 250 || !scan.Complete {
+	if err != nil || calls != 4 || scan.Scanned != 250 || !scan.Complete {
 		t.Errorf("%+v, %v after %d calls, want all 250", scan, err, calls)
 	}
 	calls = 0
@@ -169,5 +170,62 @@ func TestListDialogsPagedCursor(t *testing.T) {
 	}
 	if _, scan, err := listDialogsPaged(t.Context(), stalled, 200, ""); err != nil || calls != 2 || scan.Complete {
 		t.Errorf("%+v, %v after %d calls, want a stop at the repeated page", scan, err, calls)
+	}
+}
+
+// A chat that appears while the pages are read can be made up for in the count
+// by a deleted one. The second look at the top catches it.
+func TestListDialogsPagedListChanged(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		top  func() (tg.MessagesDialogsClass, error)
+	}{
+		{name: "new chat on top", top: func() (tg.MessagesDialogsClass, error) { return dialogPage(900, 900, 150), nil }},
+		{name: "second look fails", top: func() (tg.MessagesDialogsClass, error) { return nil, errors.New("FLOOD_WAIT") }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var calls int
+			fetch := func(*tg.MessagesGetDialogsRequest) (tg.MessagesDialogsClass, error) {
+				switch calls++; calls {
+				case 1:
+					return dialogPage(1, 100, 150), nil
+				case 2:
+					return dialogPage(101, 150, 150), nil
+				}
+				return tt.top()
+			}
+			got, scan, err := listDialogsPaged(t.Context(), fetch, 200, "")
+			if err != nil || len(got) != 150 || scan.Complete {
+				t.Errorf("got %d dialogs, %+v, %v, want 150 marked incomplete", len(got), scan, err)
+			}
+		})
+	}
+}
+
+func TestListDialogsPagedCallBound(t *testing.T) {
+	var calls int
+	fetch := func(*tg.MessagesGetDialogsRequest) (tg.MessagesDialogsClass, error) {
+		calls++
+		return dialogPage((calls-1)*100+1, calls*100, 5000), nil
+	}
+	hidden := make([]string, 0, 2000)
+	for i := 1; i <= 2000; i++ {
+		hidden = append(hidden, fmt.Sprintf("user:%d", i))
+	}
+	got, scan, err := listDialogsPaged(hiddenCtx(hidden...), fetch, 50, "")
+	if err != nil || calls != maxDialogPages || len(got) != 0 || scan.Complete {
+		t.Errorf("got %d dialogs in %d calls, %+v, %v", len(got), calls, scan, err)
+	}
+}
+
+// Telegram can answer with no dialogs while reporting some: not an error, and
+// not a complete listing.
+func TestListDialogsPagedEmptyFirstPage(t *testing.T) {
+	fetch := func(*tg.MessagesGetDialogsRequest) (tg.MessagesDialogsClass, error) {
+		return &tg.MessagesDialogsSlice{Count: 150}, nil
+	}
+	got, scan, err := listDialogsPaged(t.Context(), fetch, 50, "")
+	if err != nil || len(got) != 0 || scan.Complete {
+		t.Errorf("got %d dialogs, %+v, %v", len(got), scan, err)
 	}
 }
