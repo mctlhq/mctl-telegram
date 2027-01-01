@@ -221,6 +221,7 @@ func decodeGlobalSearchMessages(r tg.MessagesMessagesClass, users map[int64]*tg.
 			Peer:             peerID,
 			PeerTitle:        peerTitle,
 			From:             resolveSender(msg.FromID, users, chats),
+			FromID:           senderID(msg.FromID),
 			Text:             msg.Message,
 			Date:             time.Unix(int64(msg.Date), 0).UTC(),
 			Links:            messageLinks(msg),

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"strings"
 	"time"
 
@@ -29,14 +30,17 @@ type MediaInfo struct {
 }
 
 type Message struct {
-	ID               int        `json:"id"`
-	ReplyToMessageID int        `json:"reply_to_message_id,omitempty"`
-	Peer             string     `json:"peer"`
-	PeerTitle        string     `json:"peer_title,omitempty"`
-	From             string     `json:"from,omitempty"`
-	Text             string     `json:"text"`
-	Date             time.Time  `json:"date"`
-	MediaInfo        *MediaInfo `json:"media_info,omitempty"`
+	ID               int    `json:"id"`
+	ReplyToMessageID int    `json:"reply_to_message_id,omitempty"`
+	Peer             string `json:"peer"`
+	PeerTitle        string `json:"peer_title,omitempty"`
+	From             string `json:"from,omitempty"`
+	// FromID is the sender as a peer id ("user:<id>", "channel:<id>"). It is
+	// set whenever Telegram names a sender, also when From stays empty.
+	FromID    string     `json:"from_id,omitempty"`
+	Text      string     `json:"text"`
+	Date      time.Time  `json:"date"`
+	MediaInfo *MediaInfo `json:"media_info,omitempty"`
 	// Links are the text-URL entities of the message (see DecodeLinks).
 	Links []Link `json:"links,omitempty"`
 	// MediaData holds the raw bytes of the message's media as a
@@ -507,6 +511,7 @@ func decodeMessagesRaw(r tg.MessagesMessagesClass, hint *Dialog, users map[int64
 	case *tg.MessagesChannelMessages:
 		raw = v.Messages
 	}
+	users, chats = withReplyEntities(r, users, chats)
 	out := make([]Message, 0, len(raw))
 	rawOut := make([]*tg.Message, 0, len(raw))
 	for _, m := range raw {
@@ -520,6 +525,7 @@ func decodeMessagesRaw(r tg.MessagesMessagesClass, hint *Dialog, users map[int64
 			Peer:             hint.ID,
 			PeerTitle:        hint.Title,
 			From:             resolveSender(msg.FromID, users, chats),
+			FromID:           senderID(msg.FromID),
 			Text:             msg.Message,
 			Date:             time.Unix(int64(msg.Date), 0).UTC(),
 			MediaInfo:        DecodeMediaInfo(msg.Media),
@@ -567,6 +573,32 @@ func historyCursor(r tg.MessagesMessagesClass) int {
 		}
 	}
 	return minID
+}
+
+// senderID is the peer id of a message's sender, or "" when Telegram names
+// none.
+func senderID(from tg.PeerClass) string {
+	id, _ := resolvePeerIDCanonical(from, nil, nil)
+	return id
+}
+
+// withReplyEntities adds the users and chats a history reply carries to the
+// ones the caller already has. A sender is often in no dialog, so the dialog
+// list alone cannot name them. A min entity does not replace a full one. The
+// maps passed in are not modified.
+func withReplyEntities(r tg.MessagesMessagesClass, users map[int64]*tg.User, chats map[int64]tg.ChatClass) (map[int64]*tg.User, map[int64]tg.ChatClass) {
+	replyUsers, replyChats := extractSearchMaps(r)
+	outUsers := make(map[int64]*tg.User, len(users)+len(replyUsers))
+	maps.Copy(outUsers, users)
+	for id, u := range replyUsers {
+		if outUsers[id] == nil || !u.Min {
+			outUsers[id] = u
+		}
+	}
+	outChats := make(map[int64]tg.ChatClass, len(chats)+len(replyChats))
+	maps.Copy(outChats, replyChats)
+	maps.Copy(outChats, chats)
+	return outUsers, outChats
 }
 
 func resolveSender(from tg.PeerClass, users map[int64]*tg.User, chats map[int64]tg.ChatClass) string {
