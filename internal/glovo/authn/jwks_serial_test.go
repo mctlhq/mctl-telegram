@@ -88,7 +88,7 @@ func TestJWKSCancelMidRead(t *testing.T) {
 		if shared {
 			select {
 			case err := <-done:
-				t.Errorf("shared read cut short: %v", err)
+				t.Fatalf("shared read cut short: %v", err)
 			case <-time.After(100 * time.Millisecond):
 			}
 			close(release)
