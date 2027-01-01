@@ -321,3 +321,20 @@ func TestSearchGlobal_SwitchOn_KeepsBroadcastHits(t *testing.T) {
 		t.Errorf("ids = %v, want all four hits with the switch on", ids)
 	}
 }
+
+// A global search remembers the access_hash of the chats it hits, so the peer
+// it returns can be read even when the chat is in no dialog list.
+func TestSearchGlobal_SeedsPeerCache(t *testing.T) {
+	f := &fakeSearchInvoker{result: &tg.MessagesMessages{
+		Messages: []tg.MessageClass{&tg.Message{ID: 1, Message: "hit", PeerID: &tg.PeerChannel{ChannelID: 8522}}},
+		Chats:    []tg.ChatClass{&tg.Channel{ID: 8522, Title: "Team", Megagroup: true, AccessHash: 7}},
+	}}
+	cache := NewPeerCache()
+	if _, err := searchGlobalWith(context.Background(), f, SearchParams{Query: "q", Limit: 10}, cache, 1); err != nil {
+		t.Fatalf("err: %v", err)
+	}
+	peer, ok := cache.Get(1, "channel:8522")
+	if ch, isChannel := peer.(*tg.InputPeerChannel); !ok || !isChannel || ch.AccessHash != 7 {
+		t.Errorf("cached peer = %v, %t, want the channel with its access hash", peer, ok)
+	}
+}

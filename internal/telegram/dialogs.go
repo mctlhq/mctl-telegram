@@ -3,11 +3,13 @@ package telegram
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 )
 
 type Dialog struct {
@@ -86,6 +88,9 @@ func listDialogsPaged(ctx context.Context, fetch func(*tg.MessagesGetDialogsRequ
 			if first {
 				return nil, FolderScan{}, err
 			}
+			// The caller only sees complete=false, so say why here. The
+			// class carries no peer data.
+			slog.Warn("telegram: dialog listing cut short", "error_class", dialogPageErrorClass(err), "read", len(counted))
 			break
 		}
 		page := folderPageOf(res, folderSpec{}, false, time.Time{}, "")
@@ -122,6 +127,15 @@ func listDialogsPaged(ctx context.Context, fetch func(*tg.MessagesGetDialogsRequ
 		scan.Complete = false
 	}
 	return out, scan, nil
+}
+
+// dialogPageErrorClass names why a dialog page failed: the MTProto error type,
+// such as FLOOD_WAIT, or "other".
+func dialogPageErrorClass(err error) string {
+	if rpcErr, ok := tgerr.As(err); ok {
+		return rpcErr.Type
+	}
+	return "other"
 }
 
 func matchesQuery(d Dialog, query string) bool {
