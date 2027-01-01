@@ -8,6 +8,7 @@ import (
 
 	"github.com/gotd/td/bin"
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 )
 
 type messageContextRPC struct {
@@ -164,5 +165,25 @@ func TestGetMessageContextAtTheEdgeOfHistoryIsComplete(t *testing.T) {
 	got, err := getMessageContext(t.Context(), tg.NewClient(fake), "user:8511", peer, 3, 2, 0, false)
 	if err != nil || got.Incomplete || len(got.Before) != 0 {
 		t.Fatalf("got %+v, %v", got, err)
+	}
+}
+
+// A peer without an access_hash is tried rather than refused up front, and a
+// refusal from Telegram comes back as "peer not accessible".
+func TestGetMessageContextTriesPeerWithoutAccessHash(t *testing.T) {
+	peer := &tg.InputPeerUser{UserID: bcAliceID}
+	target := &tg.Message{ID: 3, PeerID: peerOf(peer), Message: "Hello"}
+	var historyErr error
+	fake := &messageContextRPC{target: &tg.MessagesMessages{Messages: []tg.MessageClass{target}}}
+	fake.history = func(*tg.MessagesGetHistoryRequest) (tg.MessagesMessagesClass, error) {
+		return &tg.MessagesMessages{}, historyErr
+	}
+	got, err := getMessageContext(t.Context(), tg.NewClient(fake), "user:8511", peer, 3, 1, 1, false)
+	if err != nil || got.Message.ID != 3 {
+		t.Fatalf("got %+v, %v, want message 3", got, err)
+	}
+	historyErr = tgerr.New(400, "PEER_ID_INVALID")
+	if _, err := getMessageContext(t.Context(), tg.NewClient(fake), "user:8511", peer, 3, 1, 1, false); !errors.Is(err, ErrPeerNotAccessible) {
+		t.Fatalf("err = %v, want ErrPeerNotAccessible", err)
 	}
 }

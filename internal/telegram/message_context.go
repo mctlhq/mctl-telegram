@@ -2,11 +2,13 @@ package telegram
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 )
 
 // MaxMessageContext bounds each side of the requested message.
@@ -31,13 +33,23 @@ func GetMessageContext(ctx context.Context, c *telegram.Client, peer string, id,
 			return MessageContext{}, fmt.Errorf("message link must name a channel or supergroup")
 		}
 	}
-	if lacksAccessHash(input) {
-		return MessageContext{}, newCallerFault(ErrMessageNotInPeer, "peer is unavailable; use an id from list_dialogs")
-	}
 	return getMessageContext(ctx, c.API(), peer, input, id, before, after, bc)
 }
 
+// getMessageContext reads the context of a resolved peer. A peer whose
+// access_hash is unknown is still tried, as get_messages does: Telegram accepts
+// some of them. When it refuses one, the error says how to recover.
 func getMessageContext(ctx context.Context, api *tg.Client, peer string, input tg.InputPeerClass, id, before, after int, bc BroadcastContent) (MessageContext, error) {
+	out, err := readMessageContext(ctx, api, peer, input, id, before, after, bc)
+	var rpcErr *tgerr.Error
+	if lacksAccessHash(input) && errors.As(err, &rpcErr) &&
+		(rpcErr.Message == "PEER_ID_INVALID" || rpcErr.Message == "CHANNEL_INVALID") {
+		return MessageContext{}, &peerNotAccessibleError{peer: peer, code: rpcErr.Message}
+	}
+	return out, err
+}
+
+func readMessageContext(ctx context.Context, api *tg.Client, peer string, input tg.InputPeerClass, id, before, after int, bc BroadcastContent) (MessageContext, error) {
 	if id <= 0 || before < 0 || before > MaxMessageContext || after < 0 || after > MaxMessageContext {
 		return MessageContext{}, fmt.Errorf("invalid message id or context size")
 	}
