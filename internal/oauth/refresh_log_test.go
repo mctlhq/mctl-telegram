@@ -55,9 +55,17 @@ func TestToken_RefreshRefusalIsLogged(t *testing.T) {
 			t.Fatalf("log carries the refresh token: %s", out)
 		}
 	}
-	want(refresh("no-such-token", strings.Repeat("x", 4*refreshLogClientIDMax)), "unknown_token")
-	if !strings.Contains(buf.String(), "client_id=unrecognized") {
-		t.Errorf("log = %q, want an unknown client_id withheld", buf.String())
+	// A known prefix does not make free text loggable.
+	for _, id := range []string{"tgdcr_12025550123", "tgmcp_12025550123", strings.Repeat("x", 4*refreshLogClientIDMax)} {
+		out := refresh("no-such-token", id)
+		want(out, "unknown_token")
+		if strings.Contains(out, id) || !strings.Contains(out, "client_id=unrecognized") {
+			t.Errorf("log = %q, want an unknown client_id withheld", out)
+		}
+	}
+	// A client this server knows is named.
+	if out := refresh("no-such-token", ConnectClientID); !strings.Contains(out, "client_id="+ConnectClientID) {
+		t.Errorf("log = %q, want the known client named", out)
 	}
 
 	base := time.Now()

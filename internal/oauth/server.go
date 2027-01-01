@@ -2839,11 +2839,11 @@ func (s *Server) attemptGraceRecovery(w http.ResponseWriter, r *http.Request, re
 			// A transient failure verifying the candidate must not be
 			// mistaken for "no match" — that would let a DB blip fall
 			// through to family revocation in the caller.
-			s.logRefreshFailed("grace_lookup_failed", presentedClientID(clientID, refreshTok), familyID, 0, lookupErr)
+			s.logRefreshFailed("grace_lookup_failed", s.presentedClientID(r.Context(), clientID, false), familyID, 0, lookupErr)
 			writeTokenError(w, "server_error", "could not verify grace-window replay", http.StatusInternalServerError)
 			return graceServerError
 		}
-		s.logRefreshRefused("grace_no_successor", presentedClientID(clientID, refreshTok), familyID, 0)
+		s.logRefreshRefused("grace_no_successor", s.presentedClientID(r.Context(), clientID, false), familyID, 0)
 		writeTokenError(w, "invalid_grant", "refresh token already used", http.StatusBadRequest)
 		return graceRejectedSoft
 	}
@@ -2914,7 +2914,7 @@ func (s *Server) handleTokenRefresh(w http.ResponseWriter, r *http.Request) {
 	refreshTok := r.FormValue("refresh_token")
 	clientID := r.FormValue("client_id")
 	if refreshTok == "" || clientID == "" {
-		s.logRefreshRefused("missing_parameters", presentedClientID(clientID, refreshTok), "", 0)
+		s.logRefreshRefused("missing_parameters", s.presentedClientID(r.Context(), clientID, false), "", 0)
 		writeTokenError(w, "invalid_request", "refresh_token and client_id are required", http.StatusBadRequest)
 		return
 	}
@@ -2923,7 +2923,7 @@ func (s *Server) handleTokenRefresh(w http.ResponseWriter, r *http.Request) {
 	// no legitimate refresh for it exists; refuse one outright rather than
 	// mint a self-connect access token from it.
 	if clientID == ConnectClientID {
-		s.logRefreshRefused("client_cannot_refresh", presentedClientID(clientID, refreshTok), "", 0)
+		s.logRefreshRefused("client_cannot_refresh", s.presentedClientID(r.Context(), clientID, false), "", 0)
 		writeTokenError(w, "unauthorized_client", "this client cannot refresh", http.StatusBadRequest)
 		return
 	}
@@ -2940,20 +2940,21 @@ func (s *Server) handleTokenRefresh(w http.ResponseWriter, r *http.Request) {
 	// dropped response therefore replays its own assertion and is refused;
 	// RFC 7523 requires a fresh jti per assertion, and a conformant client
 	// that mints one per attempt still reaches the grace path.
-	if _, isCIMD, err := s.authenticateCIMDClient(r, clientID, "token_refresh"); isCIMD && err != nil {
-		s.logRefreshRefused("client_authentication_failed", presentedClientID(clientID, refreshTok), "", 0)
+	_, isCIMD, err := s.authenticateCIMDClient(r, clientID, "token_refresh")
+	if isCIMD && err != nil {
+		s.logRefreshRefused("client_authentication_failed", s.presentedClientID(r.Context(), clientID, false), "", 0)
 		s.writeCIMDTokenError(w, err)
 		return
 	}
 	rt, err := s.store.LookupRefreshToken(r.Context(), refreshTok)
 	if errors.Is(err, db.ErrRefreshTokenNotFound) {
 		// An expired family is swept from the table, so it lands here too.
-		s.logRefreshRefused("unknown_token", presentedClientID(clientID, refreshTok), "", 0)
+		s.logRefreshRefused("unknown_token", s.presentedClientID(r.Context(), clientID, isCIMD), "", 0)
 		writeTokenError(w, "invalid_grant", "refresh token not found, expired, or already used", http.StatusBadRequest)
 		return
 	}
 	if err != nil {
-		s.logRefreshFailed("lookup_failed", presentedClientID(clientID, refreshTok), "", 0, err)
+		s.logRefreshFailed("lookup_failed", s.presentedClientID(r.Context(), clientID, isCIMD), "", 0, err)
 		writeTokenError(w, "server_error", "could not look up refresh token", http.StatusInternalServerError)
 		return
 	}
@@ -2999,7 +3000,7 @@ func (s *Server) handleTokenRefresh(w http.ResponseWriter, r *http.Request) {
 	}
 	if rt.ClientID != clientID {
 		s.logRefreshRefused("client_id_mismatch", rt.ClientID, rt.FamilyID, rt.UserID,
-			"presented_client_id", presentedClientID(clientID, refreshTok))
+			"presented_client_id", s.presentedClientID(r.Context(), clientID, isCIMD))
 		writeTokenError(w, "invalid_grant", "client_id mismatch", http.StatusBadRequest)
 		return
 	}
@@ -3151,24 +3152,29 @@ func (s *Server) handleTokenRefresh(w http.ResponseWriter, r *http.Request) {
 const refreshLogClientIDMax = 256
 
 // presentedClientID makes a caller-supplied client_id safe to log. The token
-// endpoint is unauthenticated and a confused client can send its refresh token
-// in this field, so only the shapes of client_id this server knows pass through.
-func presentedClientID(clientID, refreshTok string) string {
-	switch {
-	case clientID == "":
+// endpoint is unauthenticated and a confused client can send its refresh token,
+// or anything else, in this field. So the text is written only when this server
+// knows the client itself: it is registered, or its metadata document was just
+// verified. Everything else is "unrecognized".
+func (s *Server) presentedClientID(ctx context.Context, clientID string, cimdVerified bool) string {
+	if clientID == "" {
 		return ""
-	case refreshTok != "" && strings.Contains(clientID, refreshTok):
-		return "unrecognized"
-	case strings.HasPrefix(clientID, "https://"):
-		// A CIMD client_id is a URL; drop its query and fragment.
+	}
+	if cimdVerified {
+		// A URL; drop its query and fragment.
 		return redirectForLog(clientID)
-	case clientID == ConnectClientID, clientID == "claude.ai",
-		strings.HasPrefix(clientID, dynamicClientIDPrefix) && len(clientID) <= 64,
-		strings.HasPrefix(clientID, "tgdcr_") && len(clientID) <= 80:
-		return clientID
-	default:
+	}
+	s.mu.Lock()
+	_, known := s.clients[clientID]
+	s.mu.Unlock()
+	if !known && s.useDB {
+		_, err := s.store.GetClientReg(ctx, clientID)
+		known = err == nil
+	}
+	if !known {
 		return "unrecognized"
 	}
+	return clientID
 }
 
 // logRefreshRefused records why a refresh_token grant was turned down. The
