@@ -74,11 +74,12 @@ func listDialogsPaged(ctx context.Context, fetch func(*tg.MessagesGetDialogsRequ
 		budget = dialogQueryScan
 	}
 	out := make([]Dialog, 0, limit)
-	seen := map[string]bool{}
+	// counted holds the peers already read. A pinned dialog can come back on
+	// a later page and must not count twice towards Telegram's total.
+	counted := map[string]bool{}
 	scan := FolderScan{}
 	req := &tg.MessagesGetDialogsRequest{OffsetPeer: &tg.InputPeerEmpty{}}
-	read := 0
-	for first := true; len(out) < limit && (first || read < budget); first = false {
+	for first := true; len(out) < limit && (first || len(counted) < budget); first = false {
 		req.Limit = folderPageSize
 		res, err := fetch(req)
 		if err != nil {
@@ -92,28 +93,26 @@ func listDialogsPaged(ctx context.Context, fetch func(*tg.MessagesGetDialogsRequ
 			break
 		}
 		users, chats, dialogs := decodeDialogsResult(res)
-		fresh := 0
-		var entries []Dialog
-		for _, d := range dialogEntries(dialogs, users, chats, dialogsTopMessages(res), "") {
-			// Pinned dialogs can come back on a later page.
-			if seen[d.ID] {
+		var unread []tg.DialogClass
+		for _, dc := range dialogs {
+			d, ok := dc.(*tg.Dialog)
+			if !ok {
 				continue
 			}
-			seen[d.ID] = true
-			fresh++
-			if matchesQuery(d, query) {
-				entries = append(entries, d)
+			if key := peerClassKey(d.Peer); !counted[key] {
+				counted[key] = true
+				unread = append(unread, d)
 			}
 		}
+		entries := dialogEntries(unread, users, chats, dialogsTopMessages(res), query)
 		out = append(out, dropHiddenDialogs(ctx, entries)...)
-		read += page.scanned
-		scan.Scanned += fresh
-		if _, whole := res.(*tg.MessagesDialogs); whole || read >= page.total {
+		scan.Scanned = len(counted)
+		if _, whole := res.(*tg.MessagesDialogs); whole || len(counted) >= page.total {
 			scan.Complete = true
 			break
 		}
 		next, ok := page.next()
-		if !ok || fresh == 0 {
+		if !ok || len(unread) == 0 {
 			break
 		}
 		req = next

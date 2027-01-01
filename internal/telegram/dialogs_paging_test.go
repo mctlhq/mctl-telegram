@@ -73,3 +73,21 @@ func TestListDialogsPagedLaterPageFailure(t *testing.T) {
 		t.Errorf("first page failure: err = %v", err)
 	}
 }
+
+// A dialog repeated on the next page does not count towards the total twice.
+func TestListDialogsPagedRepeatedDialog(t *testing.T) {
+	var calls int
+	fetch := func(*tg.MessagesGetDialogsRequest) (tg.MessagesDialogsClass, error) {
+		switch calls++; calls {
+		case 1:
+			return dialogPage(1, 100, 200), nil
+		case 2:
+			return dialogPage(100, 199, 200), nil
+		}
+		return dialogPage(200, 200, 200), nil
+	}
+	got, scan, err := listDialogsPaged(t.Context(), fetch, 200, "")
+	if err != nil || len(got) != 200 || scan.Scanned != 200 || !scan.Complete {
+		t.Errorf("got %d dialogs, %+v, %v, want all 200", len(got), scan, err)
+	}
+}
