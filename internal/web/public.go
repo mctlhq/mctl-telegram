@@ -18,6 +18,8 @@ import (
 const (
 	PathLanding        = "/"
 	PathDocs           = "/docs"
+	PathClaude         = "/docs/claude"
+	PathChatGPT        = "/docs/chatgpt"
 	PathPlatforms      = "/platforms"
 	PathAssistants     = "/assistants"
 	PathExamples       = "/examples"
@@ -85,6 +87,8 @@ func publicPages(d PublicDeps) []publicPage {
 	pages := []publicPage{
 		{Path: PathLanding, Handler: landing, Index: true, ChangeFreq: "weekly", Priority: 1.0},
 		{Path: PathDocs, Handler: Docs(base, d.MCPPath, d.AuthServer, show, d.DocsBotAccess), Index: true, ChangeFreq: "weekly", Priority: 0.8},
+		{Path: PathClaude, Handler: clientGuide(d, PathClaude), Index: true, ChangeFreq: "weekly", Priority: 0.8},
+		{Path: PathChatGPT, Handler: clientGuide(d, PathChatGPT), Index: true, ChangeFreq: "weekly", Priority: 0.8},
 		{Path: PathPlatforms, Handler: Platforms(base, d.MCPPath, d.AuthServer, show, d.Platform), Index: true, ChangeFreq: "weekly", Priority: 0.8},
 	}
 	if d.Assistants != nil {

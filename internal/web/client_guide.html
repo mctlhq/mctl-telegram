@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en" class="mx-site">
+<head>
+{{template "ui_head" .}}
+</head>
+<body>
+{{template "ui_topbar" .}}
+<main class="mctl-site-container mx-doc">
+  <header>
+    <p><a href="/docs">Developer reference</a> / {{.Client}}</p>
+    <h1>Connect Telegram to <em>{{.Client}}</em> with MCP</h1>
+    <p class="mx-hero-lead">Use MCTL Assistant to find conversations in your own Telegram account. Start with read access and leave sending off.</p>
+    <p>Telegram MCP server URL</p>
+    <div><code class="url">{{.MCPURL}}</code>
+      <button type="button" class="mx-button" id="copy-mcp-url" data-url="{{.MCPURL}}" aria-label="Copy MCP URL">Copy</button>
+    </div>
+  </header>
+  {{if eq .Client "Claude"}}
+  <section>
+    <h2>1. Add a custom connector in Claude</h2>
+    <ol class="mx-steps">
+      <li>Open <a href="https://claude.ai/new#customize/connectors/yours" target="_blank" rel="noopener">Claude connectors</a> on the web. Add a custom web connector. If your organization manages connectors, ask an owner to add it first.</li>
+      <li>Name it <strong>MCTL Assistant</strong> and paste the server URL above. Keep the default OAuth settings.</li>
+      <li>Save and select <strong>Connect</strong>. Keep the sign-in tab open until you return to Claude.</li>
+    </ol>
+    <p>Using a terminal? Follow the <a href="/#code">Claude Code setup</a> instead.</p>
+  </section>
+  {{else}}
+  <section>
+    <h2>1. Add a custom app in ChatGPT</h2>
+    <ol class="mx-steps">
+      <li>Use ChatGPT on the web. Check that your plan and workspace allow custom MCP servers. If the create option is missing, check developer mode and ask your workspace administrator about access.</li>
+      <li>Open <a href="https://chatgpt.com/plugins?directoryTab=personal" target="_blank" rel="noopener">your personal plugins</a> and add a custom MCP server. In workspaces with an Apps menu, use the custom app creation option.</li>
+      <li>Enter <strong>MCTL Assistant</strong>, paste the URL above and select <strong>OAuth</strong>. Create the app and connect it. Searching the public directory alone will not add this server.</li>
+    </ol>
+    <p><a href="https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt">Check ChatGPT workspace requirements</a></p>
+  </section>
+  {{end}}
+  <section>
+    <h2>2. Connect your chats</h2>
+    <p>The first Telegram sign-in confirms your identity. On <strong>Enable message access</strong>, create a Telegram session for the same account. This session lets MCTL read your chats. Review the <a href="/security">security details</a> before continuing.</p>
+    <ul>
+      <li><strong>Two devices</strong> — if a QR code is offered, open Telegram on your phone and use Settings → Devices → Link Desktop Device to scan it.</li>
+      <li><strong>One phone</strong> — enter your number with country code. Follow the delivery instructions, return to the same tab and enter the code. Complete two-step verification if prompted.</li>
+    </ul>
+    <p>Only enter credentials on the sign-in pages. Never paste a code, password or QR image into a chat. Keep sending unchecked and finish authorization.</p>
+  </section>
+  <section>
+    <h2>3. Check your first tool call</h2>
+    <p>Enable MCTL Assistant in a new {{.Client}} chat. If you are comfortable sharing a chat title with {{.Client}}, try this request.</p>
+    <blockquote>Use MCTL to call <code>list_dialogs</code> with limit 1. Show the first chat title. Do not send anything.</blockquote>
+    <p>A result or an empty list confirms read access. If the tool is missing, check that the connector is enabled in this chat. If the sign-in tab expired, restart Connect from {{.Client}} with the same Telegram account.</p>
+    <p>You can end the session in Telegram under Settings → Devices. See <a href="/docs#scopes">permissions</a> and <a href="/privacy">privacy</a>.</p>
+    {{if eq .Client "Claude"}}<a href="/docs/chatgpt">Connect Telegram to ChatGPT</a>{{else}}<a href="/docs/claude">Connect Telegram to Claude</a>{{end}}
+  </section>
+</main>
+{{template "ui_footer" .}}
+{{template "ui_script" .}}
+<script defer src="{{asset "landing.js"}}"></script>
+</body>
+</html>
