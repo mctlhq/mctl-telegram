@@ -109,7 +109,7 @@ func SearchMessages(ctx context.Context, c *gotdtelegram.Client, p SearchParams,
 	api := c.API()
 
 	if p.Peer == "" {
-		return searchGlobalWith(ctx, api, p)
+		return searchGlobalWith(ctx, api, p, cache, userID)
 	}
 
 	inputPeer, err := ResolvePeerCached(ctx, c, p.Peer, cache, userID)
@@ -133,7 +133,7 @@ func checkTopicScope(p SearchParams) error {
 }
 
 // searchGlobalWith runs a global search_messages query against api.
-func searchGlobalWith(ctx context.Context, api searchInvoker, p SearchParams) ([]Message, error) {
+func searchGlobalWith(ctx context.Context, api searchInvoker, p SearchParams, cache *PeerCache, userID int64) ([]Message, error) {
 	res, err := api.MessagesSearchGlobal(ctx, &tg.MessagesSearchGlobalRequest{
 		Q:          p.Query,
 		Filter:     &tg.InputMessagesFilterEmpty{},
@@ -149,6 +149,9 @@ func searchGlobalWith(ctx context.Context, api searchInvoker, p SearchParams) ([
 	// but cannot exclude broadcasts alone, so with the switch off their hits
 	// are dropped here.
 	users, chats := extractSearchMaps(res)
+	// A hit can come from a chat outside the dialog list. Remember its access
+	// hash, so that the peer returned here can be read afterwards.
+	seedPeerCache(cache, userID, users, chats)
 	// Decode the widened page, drop hidden chats, then trim to the asked
 	// size, so hidden hits do not shrink the page (#1152).
 	out := dropHiddenMessages(ctx, decodeGlobalSearchMessages(res, users, chats, widenForHidden(ctx, p.Limit, 100), !bool(p.BroadcastContent)))
@@ -221,6 +224,7 @@ func decodeGlobalSearchMessages(r tg.MessagesMessagesClass, users map[int64]*tg.
 			Peer:             peerID,
 			PeerTitle:        peerTitle,
 			From:             resolveSender(msg.FromID, users, chats),
+			FromID:           senderID(msg.FromID),
 			Text:             msg.Message,
 			Date:             time.Unix(int64(msg.Date), 0).UTC(),
 			Links:            messageLinks(msg),

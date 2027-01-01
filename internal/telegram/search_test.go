@@ -68,7 +68,7 @@ func TestSearchGlobalWith_SetsDateBounds(t *testing.T) {
 		Limit:   20,
 		MinDate: minDate,
 		MaxDate: maxDate,
-	}); err != nil {
+	}, nil, 0); err != nil {
 		t.Fatalf("searchGlobalWith: %v", err)
 	}
 
@@ -144,7 +144,7 @@ func TestSearchGlobalWith_UnboundedEncodingUnchanged(t *testing.T) {
 	if _, err := searchGlobalWith(context.Background(), fake, SearchParams{
 		Query: "roof rack",
 		Limit: 20,
-	}); err != nil {
+	}, nil, 0); err != nil {
 		t.Fatalf("searchGlobalWith: %v", err)
 	}
 
@@ -294,7 +294,7 @@ func globalSearchMixedResult() *tg.MessagesMessages {
 
 func TestSearchGlobal_SwitchOff_DropsBroadcastHits(t *testing.T) {
 	f := &fakeSearchInvoker{result: globalSearchMixedResult()}
-	msgs, err := searchGlobalWith(context.Background(), f, SearchParams{Query: "q", Limit: 10})
+	msgs, err := searchGlobalWith(context.Background(), f, SearchParams{Query: "q", Limit: 10}, nil, 0)
 	if err != nil {
 		t.Fatalf("err: %v", err)
 	}
@@ -309,7 +309,7 @@ func TestSearchGlobal_SwitchOff_DropsBroadcastHits(t *testing.T) {
 
 func TestSearchGlobal_SwitchOn_KeepsBroadcastHits(t *testing.T) {
 	f := &fakeSearchInvoker{result: globalSearchMixedResult()}
-	msgs, err := searchGlobalWith(context.Background(), f, SearchParams{Query: "q", Limit: 10, BroadcastContent: BroadcastContentAllowed})
+	msgs, err := searchGlobalWith(context.Background(), f, SearchParams{Query: "q", Limit: 10, BroadcastContent: BroadcastContentAllowed}, nil, 0)
 	if err != nil {
 		t.Fatalf("err: %v", err)
 	}
@@ -319,5 +319,22 @@ func TestSearchGlobal_SwitchOn_KeepsBroadcastHits(t *testing.T) {
 	}
 	if len(ids) != 4 {
 		t.Errorf("ids = %v, want all four hits with the switch on", ids)
+	}
+}
+
+// A global search remembers the access_hash of the chats it hits, so the peer
+// it returns can be read even when the chat is in no dialog list.
+func TestSearchGlobal_SeedsPeerCache(t *testing.T) {
+	f := &fakeSearchInvoker{result: &tg.MessagesMessages{
+		Messages: []tg.MessageClass{&tg.Message{ID: 1, Message: "hit", PeerID: &tg.PeerChannel{ChannelID: 8522}}},
+		Chats:    []tg.ChatClass{&tg.Channel{ID: 8522, Title: "Team", Megagroup: true, AccessHash: 7}},
+	}}
+	cache := NewPeerCache()
+	if _, err := searchGlobalWith(context.Background(), f, SearchParams{Query: "q", Limit: 10}, cache, 1); err != nil {
+		t.Fatalf("err: %v", err)
+	}
+	peer, ok := cache.Get(1, "channel:8522")
+	if ch, isChannel := peer.(*tg.InputPeerChannel); !ok || !isChannel || ch.AccessHash != 7 {
+		t.Errorf("cached peer = %v, %t, want the channel with its access hash", peer, ok)
 	}
 }

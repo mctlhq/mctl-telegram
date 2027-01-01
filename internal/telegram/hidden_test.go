@@ -114,7 +114,7 @@ func TestGetMessagesFromDialogs_HiddenChatRefused(t *testing.T) {
 func TestSearchGlobal_HiddenHitsKeepPageSize(t *testing.T) {
 	f := &fakeSearchInvoker{result: globalSearchMixedResult(), broadcastIDs: map[int64]bool{}}
 	ctx := hiddenCtx("user:8511")
-	msgs, err := searchGlobalWith(ctx, f, SearchParams{Query: "q", Limit: 2, BroadcastContent: BroadcastContentAllowed})
+	msgs, err := searchGlobalWith(ctx, f, SearchParams{Query: "q", Limit: 2, BroadcastContent: BroadcastContentAllowed}, nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestSearchGlobal_HiddenHitsKeepPageSize(t *testing.T) {
 // result is trimmed back to the asked size.
 func TestSearchGlobal_WidenedPageTrimmedToLimit(t *testing.T) {
 	f := &fakeSearchInvoker{result: globalSearchMixedResult(), broadcastIDs: map[int64]bool{}}
-	msgs, err := searchGlobalWith(hiddenCtx("user:9999"), f, SearchParams{Query: "q", Limit: 2, BroadcastContent: BroadcastContentAllowed})
+	msgs, err := searchGlobalWith(hiddenCtx("user:9999"), f, SearchParams{Query: "q", Limit: 2, BroadcastContent: BroadcastContentAllowed}, nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -24,8 +24,13 @@ type peerNotAccessibleError struct {
 }
 
 func (e *peerNotAccessibleError) Error() string {
-	return fmt.Sprintf("peer %q could not be accessed (%s): it is not in your dialog list; "+
+	msg := fmt.Sprintf("peer %q could not be accessed (%s): it is not in your dialog list; "+
 		"call list_dialogs and use an id exactly as returned there", e.peer, e.code)
+	// A bare id has no access_hash; a public @username resolves without one.
+	if !strings.HasPrefix(e.peer, "@") {
+		msg += ", or pass the chat's @username if it has one"
+	}
+	return msg
 }
 
 func (e *peerNotAccessibleError) Is(target error) bool {
