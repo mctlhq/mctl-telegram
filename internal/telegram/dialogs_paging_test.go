@@ -138,3 +138,36 @@ func TestListDialogsPagedHiddenChat(t *testing.T) {
 		t.Errorf("got %d dialogs, %+v, %v, want 200 visible", len(got), scan, err)
 	}
 }
+
+// Message ids repeat across channels, so two pages ending on the same id still
+// move the cursor. A page with nothing new ends the listing.
+func TestListDialogsPagedCursor(t *testing.T) {
+	var calls int
+	same := func(page *tg.MessagesDialogsSlice) *tg.MessagesDialogsSlice {
+		last := page.Dialogs[len(page.Dialogs)-1].(*tg.Dialog)
+		last.TopMessage = 42
+		page.Messages[len(page.Messages)-1].(*tg.Message).ID = 42
+		return page
+	}
+	fetch := func(*tg.MessagesGetDialogsRequest) (tg.MessagesDialogsClass, error) {
+		switch calls++; calls {
+		case 1:
+			return same(dialogPage(1, 100, 250)), nil
+		case 2:
+			return same(dialogPage(101, 200, 250)), nil
+		}
+		return dialogPage(201, 250, 250), nil
+	}
+	_, scan, err := listDialogsPaged(t.Context(), fetch, 10, "no such chat")
+	if err != nil || calls != 3 || scan.Scanned != 250 || !scan.Complete {
+		t.Errorf("%+v, %v after %d calls, want all 250", scan, err, calls)
+	}
+	calls = 0
+	stalled := func(*tg.MessagesGetDialogsRequest) (tg.MessagesDialogsClass, error) {
+		calls++
+		return dialogPage(1, 100, 250), nil
+	}
+	if _, scan, err := listDialogsPaged(t.Context(), stalled, 200, ""); err != nil || calls != 2 || scan.Complete {
+		t.Errorf("%+v, %v after %d calls, want a stop at the repeated page", scan, err, calls)
+	}
+}

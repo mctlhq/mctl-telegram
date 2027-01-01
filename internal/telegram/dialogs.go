@@ -80,13 +80,14 @@ func listDialogsPaged(ctx context.Context, fetch func(*tg.MessagesGetDialogsRequ
 	// a later page and must not count twice.
 	counted := map[string]bool{}
 	// hidden is how many of them are hidden from this client. They do not use
-	// up the budget and are not reported in Scanned.
+	// up the budget, which counts visible chats, and are not reported in
+	// Scanned.
 	hidden := 0
 	// total is the largest size Telegram has reported. The list can shrink
 	// between pages, and the latest size would then end the listing early.
 	total := 0
 	scan := FolderScan{}
-	scanCap := func() int { return min(budget+hidden, dialogQueryScan) }
+	scanCap := func() int { return budget + hidden }
 	req := &tg.MessagesGetDialogsRequest{OffsetPeer: &tg.InputPeerEmpty{}}
 	for first := true; len(out) < limit && len(counted) < scanCap(); first = false {
 		req.Limit = min(folderPageSize, scanCap()-len(counted))
@@ -107,6 +108,7 @@ func listDialogsPaged(ctx context.Context, fetch func(*tg.MessagesGetDialogsRequ
 		total = max(total, page.total)
 		users, chats, dialogs := decodeDialogsResult(res)
 		var unread []tg.DialogClass
+		before := len(counted)
 		cut := false
 		for _, dc := range dialogs {
 			d, ok := dc.(*tg.Dialog)
@@ -135,9 +137,10 @@ func listDialogsPaged(ctx context.Context, fetch func(*tg.MessagesGetDialogsRequ
 			scan.Complete = true
 			break
 		}
-		before := req.OffsetID
+		// A page with nothing new means the cursor does not move. Message ids
+		// repeat across channels, so the cursor itself cannot show that.
 		next, ok := page.next()
-		if !ok || next.OffsetID == before {
+		if !ok || len(counted) == before {
 			break
 		}
 		req = next
