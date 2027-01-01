@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mctlhq/mctl-telegram/internal/db"
 )
 
 // A refused refresh must say why in the log: the response is terse and an
@@ -111,5 +113,38 @@ func TestLogClientID_URLKeepsHostOnly(t *testing.T) {
 	}
 	if got := logClientID(strings.Repeat("a", 2*refreshLogClientIDMax)); len(got) != refreshLogClientIDMax {
 		t.Errorf("length = %d, want %d", len(got), refreshLogClientIDMax)
+	}
+}
+
+// The warnings written outside logRefreshRefused shorten a URL client_id too.
+func TestToken_RefreshCeilingRefusalShortensURLClientID(t *testing.T) {
+	const id = "https://client.example/private-segment/c.json"
+	srv := newTestServer(t, func(c *Config) {
+		c.ClientProfiles.ScopeCeilingByClientID = map[string][]string{id: {"admin:users:read"}}
+	})
+	mux := newMockRouter()
+	srv.Register(mux)
+	var buf bytes.Buffer
+	srv.log = slog.New(slog.NewTextHandler(&buf, nil))
+
+	ctx := context.Background()
+	uid, err := srv.store.EnsureUserByTelegramID(ctx, 42, "alice_tg", "Alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.store.SaveRefreshToken(ctx, "synthetic-refresh", db.RefreshToken{
+		FamilyID: "fam", UserID: uid, ClientID: id, TelegramID: 42,
+		Scope: "telegram:dialogs:read", ExpiresAt: time.Now().Add(time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	doTokenRequest(t, mux, url.Values{
+		"grant_type":    {"refresh_token"},
+		"refresh_token": {"synthetic-refresh"},
+		"client_id":     {id},
+	})
+	out := buf.String()
+	if !strings.Contains(out, "reason=scope_ceiling") || strings.Contains(out, "private-segment") {
+		t.Errorf("log = %q, want the ceiling refusal without the client_id path", out)
 	}
 }
