@@ -121,9 +121,9 @@ func TestHiddenChats_PickerListsVisibleChats(t *testing.T) {
 	}
 	browser := &auth.Identity{UserID: carol, TelegramID: 4233, ClientID: hiddenTestConnect}
 	var asked int64
-	srv := NewManageServer(store, nil, "https://tg.test", "", hiddenTestConnect).WithDialogLister(func(_ context.Context, uid int64) ([]ManageDialog, bool, error) {
+	srv := NewManageServer(store, nil, "https://tg.test", "", hiddenTestConnect).WithDialogLister(func(_ context.Context, uid int64) ([]ManageDialog, error) {
 		asked = uid
-		return []ManageDialog{{ID: "user:901", Type: "user", Title: "Dana"}, {ID: "chat:902", Type: "chat", Title: "Book club"}}, true, nil
+		return []ManageDialog{{ID: "user:901", Type: "user", Title: "Dana"}, {ID: "chat:902", Type: "chat", Title: "Book club"}}, nil
 	})
 	rec := getPicker(t, srv, browser)
 	body := rec.Body.String()
@@ -137,21 +137,7 @@ func TestHiddenChats_PickerListsVisibleChats(t *testing.T) {
 		t.Error("a hidden chat is offered for hiding again, or not listed as hidden")
 	}
 
-	if strings.Contains(body, `id="picker-note"`) {
-		t.Error("a complete listing carries a note")
-	}
-
-	srv.WithDialogLister(func(context.Context, int64) ([]ManageDialog, bool, error) {
-		return []ManageDialog{{ID: "chat:902", Type: "chat", Title: "Book club"}}, false, nil
-	})
-	body = getPicker(t, srv, browser).Body.String()
-	if !strings.Contains(body, `id="picker-note"`) || !strings.Contains(body, `value="chat:902"`) {
-		t.Error("a partial listing is not marked, or its chats are not offered")
-	}
-
-	srv.WithDialogLister(func(context.Context, int64) ([]ManageDialog, bool, error) {
-		return nil, false, errors.New("no session")
-	})
+	srv.WithDialogLister(func(context.Context, int64) ([]ManageDialog, error) { return nil, errors.New("no session") })
 	body = getPicker(t, srv, browser).Body.String()
 	if !strings.Contains(body, `id="picker-note"`) || !strings.Contains(body, `name="peer" placeholder`) {
 		t.Error("a failed listing does not leave the id form with a note")

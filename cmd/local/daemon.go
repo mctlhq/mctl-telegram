@@ -796,14 +796,13 @@ func dispatchCall(ctx context.Context, cfg *localConfig, pool *tg.ClientPool, us
 			args.Limit = 50
 		}
 		var dialogs []tg.Dialog
-		var scan tg.FolderScan
 		dispErr = pool.Borrow(ctx, userID, func(ctx context.Context, c *telegram.Client) error {
 			var err error
-			dialogs, scan, err = tg.ListDialogs(ctx, c, args.Limit, args.Query, bridgePeers, userID)
+			dialogs, err = tg.ListDialogs(ctx, c, args.Limit, args.Query, bridgePeers, userID)
 			return err
 		})
 		if dispErr == nil {
-			result, dispErr = json.Marshal(map[string]any{"dialogs": dialogs, "dialog_scan": scan})
+			result, dispErr = json.Marshal(map[string]any{"dialogs": dialogs})
 		}
 
 	case "list_folders":

@@ -3,13 +3,11 @@ package telegram
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/tg"
-	"github.com/gotd/td/tgerr"
 )
 
 type Dialog struct {
@@ -43,128 +41,34 @@ type Dialog struct {
 	IsForum     bool `json:"is_forum,omitempty"`
 }
 
-// dialogQueryScan bounds how many dialogs a query reads. Each page is one
-// messages.getDialogs call, which Telegram rate-limits (issue #995).
-const dialogQueryScan = 500
-
 // ListDialogs returns up to `limit` dialogs from the operator's main dialog
 // list, optionally filtered (case-insensitive substring) by `query`.
 //
-// Telegram returns about a hundred dialogs per call, so the list is paged
-// until limit entries are found or it ends. A query reads up to
-// dialogQueryScan dialogs. The FolderScan says how many were read and whether
-// the result holds every match: Complete is false when the list goes on or
-// matches were cut by limit.
-//
 // When cache and userID are provided it seeds the shared PeerCache with the
-// access_hash for every peer read, so a follow-up get_messages/send_message
+// access_hash for every returned peer, so a follow-up get_messages/send_message
 // for one of these dialogs resolves correctly instead of failing with
 // PEER_ID_INVALID/CHANNEL_INVALID. Pass a nil cache / zero userID to skip seeding.
-func ListDialogs(ctx context.Context, c *telegram.Client, limit int, query string, cache *PeerCache, userID int64) ([]Dialog, FolderScan, error) {
+func ListDialogs(ctx context.Context, c *telegram.Client, limit int, query string, cache *PeerCache, userID int64) ([]Dialog, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	return listDialogsPaged(ctx, folderFetch(ctx, c.API(), cache, userID), limit, query)
-}
+	api := c.API()
+	// Ask for enough to fill the page once hidden chats are dropped.
+	res, err := api.MessagesGetDialogs(ctx, &tg.MessagesGetDialogsRequest{
+		Limit:      widenForHidden(ctx, limit, 200),
+		OffsetPeer: &tg.InputPeerEmpty{},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("MessagesGetDialogs: %w", err)
+	}
 
-// listDialogsPaged is ListDialogs over an explicit page fetcher. A failed
-// first page is an error; a later one ends the listing as incomplete, since
-// what was already read is still right.
-func listDialogsPaged(ctx context.Context, fetch func(*tg.MessagesGetDialogsRequest) (tg.MessagesDialogsClass, error), limit int, query string) ([]Dialog, FolderScan, error) {
-	budget := limit
-	if query != "" {
-		budget = dialogQueryScan
-	}
-	out := make([]Dialog, 0, limit)
-	// counted holds the peers already read. A pinned dialog can come back on
-	// a later page and must not count twice.
-	counted := map[string]bool{}
-	// hidden is how many of them are hidden from this client. They do not use
-	// up the budget, which counts visible chats, and are not reported in
-	// Scanned.
-	hidden := 0
-	// total is the largest size Telegram has reported. The list can shrink
-	// between pages, and the latest size would then end the listing early.
-	total := 0
-	scan := FolderScan{}
-	scanCap := func() int { return budget + hidden }
-	req := &tg.MessagesGetDialogsRequest{OffsetPeer: &tg.InputPeerEmpty{}}
-	for first := true; len(out) < limit && len(counted) < scanCap(); first = false {
-		req.Limit = min(folderPageSize, scanCap()-len(counted))
-		res, err := fetch(req)
-		if err != nil {
-			if first {
-				return nil, FolderScan{}, err
-			}
-			// The caller only sees complete=false, so say why here. The
-			// class carries no peer data.
-			slog.Warn("telegram: dialog listing cut short", "error_class", dialogPageErrorClass(err), "read", len(counted))
-			break
-		}
-		page := folderPageOf(res, folderSpec{}, false, time.Time{}, "")
-		if page.total < 0 {
-			break
-		}
-		total = max(total, page.total)
-		users, chats, dialogs := decodeDialogsResult(res)
-		var unread []tg.DialogClass
-		before := len(counted)
-		cut := false
-		for _, dc := range dialogs {
-			d, ok := dc.(*tg.Dialog)
-			if !ok {
-				continue
-			}
-			key := peerClassKey(d.Peer)
-			if counted[key] {
-				continue
-			}
-			// Telegram can send pinned dialogs on top of the asked size.
-			if len(counted) >= scanCap() {
-				cut = true
-				break
-			}
-			counted[key] = true
-			if isHidden(ctx, key) {
-				hidden++
-				continue
-			}
-			unread = append(unread, d)
-		}
-		out = append(out, dialogEntries(unread, users, chats, dialogsTopMessages(res), query)...)
-		scan.Scanned = len(counted) - hidden
-		if _, whole := res.(*tg.MessagesDialogs); !cut && (whole || len(counted) >= total) {
-			scan.Complete = true
-			break
-		}
-		// A page with nothing new means the cursor does not move. Message ids
-		// repeat across channels, so the cursor itself cannot show that.
-		next, ok := page.next()
-		if !ok || len(counted) == before {
-			break
-		}
-		req = next
-	}
+	users, chats, dialogs := decodeDialogsResult(res)
+	seedPeerCache(cache, userID, users, chats)
+	out := dropHiddenDialogs(ctx, dialogEntries(dialogs, users, chats, dialogsTopMessages(res), query))
 	if len(out) > limit {
 		out = out[:limit]
-		scan.Complete = false
 	}
-	return out, scan, nil
-}
-
-// dialogPageErrorClass names why a dialog page failed: the MTProto error type,
-// such as FLOOD_WAIT, or "other".
-func dialogPageErrorClass(err error) string {
-	if rpcErr, ok := tgerr.As(err); ok {
-		return rpcErr.Type
-	}
-	return "other"
-}
-
-func matchesQuery(d Dialog, query string) bool {
-	q := strings.ToLower(query)
-	return q == "" || strings.Contains(strings.ToLower(d.Title), q) ||
-		strings.Contains(strings.ToLower(d.Username), q)
+	return out, nil
 }
 
 // dialogEntries maps MessagesGetDialogs dialogs (plus the sibling message
@@ -185,7 +89,8 @@ func dialogEntries(dialogs []tg.DialogClass, users map[int64]*tg.User, chats map
 		if ts, ok := lastMessageDateFor(d, dates); ok {
 			entry.LastMessageDate = ts
 		}
-		if !matchesQuery(*entry, query) {
+		if query != "" && !strings.Contains(strings.ToLower(entry.Title), strings.ToLower(query)) &&
+			!strings.Contains(strings.ToLower(entry.Username), strings.ToLower(query)) {
 			continue
 		}
 		out = append(out, *entry)

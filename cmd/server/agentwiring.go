@@ -196,20 +196,18 @@ func (s *poolSelfSender) LocateSelfDelivered(ctx context.Context, userID int64, 
 // lists without a hidden-chat set on ctx, so hidden chats are listed too;
 // the page drops them itself and shows them in the hidden list.
 func manageDialogLister(pool *telegram.ClientPool, cache *telegram.PeerCache) web.DialogLister {
-	return func(ctx context.Context, userID int64) ([]web.ManageDialog, bool, error) {
+	return func(ctx context.Context, userID int64) ([]web.ManageDialog, error) {
 		var out []web.ManageDialog
-		var scan telegram.FolderScan
 		err := pool.Borrow(ctx, userID, func(ctx context.Context, c *gotdtelegram.Client) error {
-			dialogs, read, err := telegram.ListDialogs(ctx, c, 200, "", cache, userID)
+			dialogs, err := telegram.ListDialogs(ctx, c, 200, "", cache, userID)
 			if err != nil {
 				return err
 			}
-			scan = read
 			for _, d := range dialogs {
 				out = append(out, web.ManageDialog{ID: d.ID, Type: d.Type, Title: d.Title})
 			}
 			return nil
 		})
-		return out, scan.Complete, err
+		return out, err
 	}
 }
