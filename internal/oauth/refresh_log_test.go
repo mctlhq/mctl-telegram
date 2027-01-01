@@ -45,9 +45,19 @@ func TestToken_RefreshRefusalIsLogged(t *testing.T) {
 	want(refresh("no-such-token", "claude"), "unknown_token")
 	want(refresh(first, "someone-else"), "client_id_mismatch")
 
-	long := refresh("no-such-token", strings.Repeat("x", 4*refreshLogClientIDMax))
-	if strings.Contains(long, strings.Repeat("x", refreshLogClientIDMax+1)) {
-		t.Error("client_id was not truncated")
+	// A client that puts its refresh token in client_id must not get it logged.
+	for _, out := range []string{
+		refresh(first, first),
+		refresh("claude.ai", first),
+		refresh("no-such-token", "https://client.example/c.json?token="+first),
+	} {
+		if strings.Contains(out, first) {
+			t.Fatalf("log carries the refresh token: %s", out)
+		}
+	}
+	want(refresh("no-such-token", strings.Repeat("x", 4*refreshLogClientIDMax)), "unknown_token")
+	if !strings.Contains(buf.String(), "client_id=unrecognized") {
+		t.Errorf("log = %q, want an unknown client_id withheld", buf.String())
 	}
 
 	base := time.Now()

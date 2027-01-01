@@ -2839,11 +2839,11 @@ func (s *Server) attemptGraceRecovery(w http.ResponseWriter, r *http.Request, re
 			// A transient failure verifying the candidate must not be
 			// mistaken for "no match" — that would let a DB blip fall
 			// through to family revocation in the caller.
-			s.logRefreshFailed("grace_lookup_failed", clientID, familyID, 0, lookupErr)
+			s.logRefreshFailed("grace_lookup_failed", presentedClientID(clientID, refreshTok), familyID, 0, lookupErr)
 			writeTokenError(w, "server_error", "could not verify grace-window replay", http.StatusInternalServerError)
 			return graceServerError
 		}
-		s.logRefreshRefused("grace_no_successor", clientID, familyID, 0)
+		s.logRefreshRefused("grace_no_successor", presentedClientID(clientID, refreshTok), familyID, 0)
 		writeTokenError(w, "invalid_grant", "refresh token already used", http.StatusBadRequest)
 		return graceRejectedSoft
 	}
@@ -2852,13 +2852,13 @@ func (s *Server) attemptGraceRecovery(w http.ResponseWriter, r *http.Request, re
 		// otherwise be recovered and used to mint a fresh access token after
 		// that expiry — the same window that made the original token
 		// unusable must also close this recovery path.
-		s.logRefreshRefused("grace_successor_expired", clientID, familyID, child.UserID)
+		s.logRefreshRefused("grace_successor_expired", child.ClientID, familyID, child.UserID)
 		writeTokenError(w, "invalid_grant", "refresh token already used", http.StatusBadRequest)
 		return graceRejectedSoft
 	}
 	groups, scopes, sErr := s.ResolveScopes(r.Context(), child.TelegramID)
 	if sErr != nil {
-		s.logRefreshFailed("resolve_scopes_failed", clientID, familyID, child.UserID, sErr)
+		s.logRefreshFailed("resolve_scopes_failed", child.ClientID, familyID, child.UserID, sErr)
 		writeTokenError(w, "server_error", "could not resolve scopes", http.StatusInternalServerError)
 		return graceServerError
 	}
@@ -2873,12 +2873,12 @@ func (s *Server) attemptGraceRecovery(w http.ResponseWriter, r *http.Request, re
 	}
 	stillValid, vErr := s.refreshGrantStillValid(r.Context(), scopes, child.FamilyID, child.TelegramID)
 	if vErr != nil {
-		s.logRefreshFailed("authorization_check_failed", clientID, familyID, child.UserID, vErr)
+		s.logRefreshFailed("authorization_check_failed", child.ClientID, familyID, child.UserID, vErr)
 		writeTokenError(w, "server_error", "could not verify refresh authorization", http.StatusInternalServerError)
 		return graceServerError
 	}
 	if !stillValid {
-		s.logRefreshRefused("authorization_unavailable", clientID, familyID, child.UserID)
+		s.logRefreshRefused("authorization_unavailable", child.ClientID, familyID, child.UserID)
 		writeTokenError(w, "invalid_grant", "refresh authorization no longer available", http.StatusBadRequest)
 		return graceRejectedSoft
 	}
@@ -2892,7 +2892,7 @@ func (s *Server) attemptGraceRecovery(w http.ResponseWriter, r *http.Request, re
 		return graceRejectedSoft
 	}
 	if mErr != nil {
-		s.logRefreshFailed("mint_failed", clientID, familyID, child.UserID, mErr)
+		s.logRefreshFailed("mint_failed", child.ClientID, familyID, child.UserID, mErr)
 		writeTokenError(w, "server_error", "could not mint token", http.StatusInternalServerError)
 		return graceServerError
 	}
@@ -2914,7 +2914,7 @@ func (s *Server) handleTokenRefresh(w http.ResponseWriter, r *http.Request) {
 	refreshTok := r.FormValue("refresh_token")
 	clientID := r.FormValue("client_id")
 	if refreshTok == "" || clientID == "" {
-		s.logRefreshRefused("missing_parameters", clientID, "", 0)
+		s.logRefreshRefused("missing_parameters", presentedClientID(clientID, refreshTok), "", 0)
 		writeTokenError(w, "invalid_request", "refresh_token and client_id are required", http.StatusBadRequest)
 		return
 	}
@@ -2923,7 +2923,7 @@ func (s *Server) handleTokenRefresh(w http.ResponseWriter, r *http.Request) {
 	// no legitimate refresh for it exists; refuse one outright rather than
 	// mint a self-connect access token from it.
 	if clientID == ConnectClientID {
-		s.logRefreshRefused("client_cannot_refresh", clientID, "", 0)
+		s.logRefreshRefused("client_cannot_refresh", presentedClientID(clientID, refreshTok), "", 0)
 		writeTokenError(w, "unauthorized_client", "this client cannot refresh", http.StatusBadRequest)
 		return
 	}
@@ -2941,19 +2941,19 @@ func (s *Server) handleTokenRefresh(w http.ResponseWriter, r *http.Request) {
 	// RFC 7523 requires a fresh jti per assertion, and a conformant client
 	// that mints one per attempt still reaches the grace path.
 	if _, isCIMD, err := s.authenticateCIMDClient(r, clientID, "token_refresh"); isCIMD && err != nil {
-		s.logRefreshRefused("client_authentication_failed", clientID, "", 0)
+		s.logRefreshRefused("client_authentication_failed", presentedClientID(clientID, refreshTok), "", 0)
 		s.writeCIMDTokenError(w, err)
 		return
 	}
 	rt, err := s.store.LookupRefreshToken(r.Context(), refreshTok)
 	if errors.Is(err, db.ErrRefreshTokenNotFound) {
 		// An expired family is swept from the table, so it lands here too.
-		s.logRefreshRefused("unknown_token", clientID, "", 0)
+		s.logRefreshRefused("unknown_token", presentedClientID(clientID, refreshTok), "", 0)
 		writeTokenError(w, "invalid_grant", "refresh token not found, expired, or already used", http.StatusBadRequest)
 		return
 	}
 	if err != nil {
-		s.logRefreshFailed("lookup_failed", clientID, "", 0, err)
+		s.logRefreshFailed("lookup_failed", presentedClientID(clientID, refreshTok), "", 0, err)
 		writeTokenError(w, "server_error", "could not look up refresh token", http.StatusInternalServerError)
 		return
 	}
@@ -2984,21 +2984,22 @@ func (s *Server) handleTokenRefresh(w http.ResponseWriter, r *http.Request) {
 		// token usable after a detected theft. Fail closed with a 500 so the
 		// incident surfaces and the caller retries.
 		if _, revErr := s.store.RevokeRefreshTokenFamily(r.Context(), rt.FamilyID, "reuse_detected"); revErr != nil {
-			s.logRefreshFailed("reuse_revoke_failed", clientID, rt.FamilyID, rt.UserID, revErr)
+			s.logRefreshFailed("reuse_revoke_failed", rt.ClientID, rt.FamilyID, rt.UserID, revErr)
 			writeTokenError(w, "server_error", "could not complete reuse detection", http.StatusInternalServerError)
 			return
 		}
-		s.logRefreshRefused("reuse_detected", clientID, rt.FamilyID, rt.UserID)
+		s.logRefreshRefused("reuse_detected", rt.ClientID, rt.FamilyID, rt.UserID)
 		writeTokenError(w, "invalid_grant", "refresh token already used", http.StatusBadRequest)
 		return
 	}
 	if rt.Expired(s.clock()) {
-		s.logRefreshRefused("expired", clientID, rt.FamilyID, rt.UserID)
+		s.logRefreshRefused("expired", rt.ClientID, rt.FamilyID, rt.UserID)
 		writeTokenError(w, "invalid_grant", "refresh token expired", http.StatusBadRequest)
 		return
 	}
 	if rt.ClientID != clientID {
-		s.logRefreshRefused("client_id_mismatch", clientID, rt.FamilyID, rt.UserID)
+		s.logRefreshRefused("client_id_mismatch", rt.ClientID, rt.FamilyID, rt.UserID,
+			"presented_client_id", presentedClientID(clientID, refreshTok))
 		writeTokenError(w, "invalid_grant", "client_id mismatch", http.StatusBadRequest)
 		return
 	}
@@ -3008,7 +3009,7 @@ func (s *Server) handleTokenRefresh(w http.ResponseWriter, r *http.Request) {
 	// silently broadening an existing refresh-token family.
 	groups, scopes, err := s.ResolveScopes(r.Context(), rt.TelegramID)
 	if err != nil {
-		s.logRefreshFailed("resolve_scopes_failed", clientID, rt.FamilyID, rt.UserID, err)
+		s.logRefreshFailed("resolve_scopes_failed", rt.ClientID, rt.FamilyID, rt.UserID, err)
 		writeTokenError(w, "server_error", "could not resolve scopes", http.StatusInternalServerError)
 		return
 	}
@@ -3032,12 +3033,12 @@ func (s *Server) handleTokenRefresh(w http.ResponseWriter, r *http.Request) {
 	}
 	stillValid, err := s.refreshGrantStillValid(r.Context(), scopes, rt.FamilyID, rt.TelegramID)
 	if err != nil {
-		s.logRefreshFailed("authorization_check_failed", clientID, rt.FamilyID, rt.UserID, err)
+		s.logRefreshFailed("authorization_check_failed", rt.ClientID, rt.FamilyID, rt.UserID, err)
 		writeTokenError(w, "server_error", "could not verify refresh authorization", http.StatusInternalServerError)
 		return
 	}
 	if !stillValid {
-		s.logRefreshRefused("authorization_unavailable", clientID, rt.FamilyID, rt.UserID)
+		s.logRefreshRefused("authorization_unavailable", rt.ClientID, rt.FamilyID, rt.UserID)
 		writeTokenError(w, "invalid_grant", "refresh authorization no longer available", http.StatusBadRequest)
 		return
 	}
@@ -3051,7 +3052,7 @@ func (s *Server) handleTokenRefresh(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		s.logRefreshFailed("mint_failed", clientID, rt.FamilyID, rt.UserID, err)
+		s.logRefreshFailed("mint_failed", rt.ClientID, rt.FamilyID, rt.UserID, err)
 		writeTokenError(w, "server_error", "could not mint token", http.StatusInternalServerError)
 		return
 	}
@@ -3091,7 +3092,7 @@ func (s *Server) handleTokenRefresh(w http.ResponseWriter, r *http.Request) {
 				// mistaken for "nothing to recover" — that would let a DB
 				// blip fall through to family revocation, same class of bug
 				// attemptGraceRecovery itself already guards against.
-				s.logRefreshFailed("rotation_race_reread_failed", clientID, rt.FamilyID, rt.UserID, reErr)
+				s.logRefreshFailed("rotation_race_reread_failed", rt.ClientID, rt.FamilyID, rt.UserID, reErr)
 				writeTokenError(w, "server_error", "could not verify rotation race", http.StatusInternalServerError)
 				return
 			}
@@ -3121,11 +3122,11 @@ func (s *Server) handleTokenRefresh(w http.ResponseWriter, r *http.Request) {
 				s.logger().Error("refresh token family revoke failed after rotation race",
 					"err", revErr, "family_id", rt.FamilyID)
 			}
-			s.logRefreshRefused("rotation_race_reuse_detected", clientID, rt.FamilyID, rt.UserID)
+			s.logRefreshRefused("rotation_race_reuse_detected", rt.ClientID, rt.FamilyID, rt.UserID)
 			writeTokenError(w, "invalid_grant", "refresh token already used", http.StatusBadRequest)
 			return
 		}
-		s.logRefreshFailed("rotate_failed", clientID, rt.FamilyID, rt.UserID, err)
+		s.logRefreshFailed("rotate_failed", rt.ClientID, rt.FamilyID, rt.UserID, err)
 		writeTokenError(w, "server_error", "could not rotate refresh token", http.StatusInternalServerError)
 		return
 	}
@@ -3146,16 +3147,37 @@ func (s *Server) handleTokenRefresh(w http.ResponseWriter, r *http.Request) {
 	writeTokenJSON(w, tok, newRefresh, int(s.cfg.AccessTokenTTL.Seconds()), scopes)
 }
 
-// refreshLogClientIDMax bounds the client_id written to a refusal log line. The
-// token endpoint is unauthenticated, so the value is whatever the caller sent.
+// refreshLogClientIDMax bounds a client_id written to a refresh log line.
 const refreshLogClientIDMax = 256
+
+// presentedClientID makes a caller-supplied client_id safe to log. The token
+// endpoint is unauthenticated and a confused client can send its refresh token
+// in this field, so only the shapes of client_id this server knows pass through.
+func presentedClientID(clientID, refreshTok string) string {
+	switch {
+	case clientID == "":
+		return ""
+	case refreshTok != "" && strings.Contains(clientID, refreshTok):
+		return "unrecognized"
+	case strings.HasPrefix(clientID, "https://"):
+		// A CIMD client_id is a URL; drop its query and fragment.
+		return redirectForLog(clientID)
+	case clientID == ConnectClientID, clientID == "claude.ai",
+		strings.HasPrefix(clientID, dynamicClientIDPrefix) && len(clientID) <= 64,
+		strings.HasPrefix(clientID, "tgdcr_") && len(clientID) <= 80:
+		return clientID
+	default:
+		return "unrecognized"
+	}
+}
 
 // logRefreshRefused records why a refresh_token grant was turned down. The
 // response tells the client little and a swept token leaves no row behind, so
 // this line is the only record. It never carries a token or its hash.
-// familyID and userID are empty or zero when no stored token was matched.
-func (s *Server) logRefreshRefused(reason, clientID, familyID string, userID int64) {
-	s.logger().Warn("oauth: refresh refused", refreshLogAttrs(reason, clientID, familyID, userID)...)
+// clientID is the stored value or the result of presentedClientID. familyID and
+// userID are empty or zero when no stored token was matched.
+func (s *Server) logRefreshRefused(reason, clientID, familyID string, userID int64, extra ...any) {
+	s.logger().Warn("oauth: refresh refused", append(refreshLogAttrs(reason, clientID, familyID, userID), extra...)...)
 }
 
 // logRefreshFailed is logRefreshRefused for a fault on the server's side.
