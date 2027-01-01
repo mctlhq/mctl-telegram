@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.177.1](https://github.com/mctlhq/mctl-telegram/compare/0.177.0...0.177.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **auth:** answer 503, not 401, when a credential cannot be verified ([c8a970a](https://github.com/mctlhq/mctl-telegram/commit/c8a970aab4b1a115faaf67641606f051d971321b))
+
+
+### Reverts
+
+* **glovo:** move the JWKS change to its own pull request ([d1d4810](https://github.com/mctlhq/mctl-telegram/commit/d1d481002b1b60ee08fd82f2471bf5b986577f71))
+
 ## [0.177.0](https://github.com/mctlhq/mctl-telegram/compare/0.176.0...0.177.0) (2027-01-01)
 
 
