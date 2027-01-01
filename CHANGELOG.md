@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.176.0](https://github.com/mctlhq/mctl-telegram/compare/0.175.2...0.176.0) (2027-01-01)
+
+
+### Features
+
+* **web:** invite undecided users to choose bot notifications ([818e60a](https://github.com/mctlhq/mctl-telegram/commit/818e60acbafa01ff4ae36a4ddde2d803e7a2eef2))
+* **web:** invite undecided users to choose bot notifications ([daf5b56](https://github.com/mctlhq/mctl-telegram/commit/daf5b5623b4d42211dbdc14e0f6ee7f3ecb7b396))
+
+
+### Bug Fixes
+
+* count each dialog once and mark a partial chat picker ([482267b](https://github.com/mctlhq/mctl-telegram/commit/482267b81071094bc53bd07678da273236a49ac6))
+* **deps:** bump grpc-gateway to 2.30.0 in the Glovo PoC module ([6d242ef](https://github.com/mctlhq/mctl-telegram/commit/6d242efa507467ef8b5f2e7bf0e550a1c382f07f))
+* **oauth:** keep a refresh token sent as client_id out of the log ([c5bcfab](https://github.com/mctlhq/mctl-telegram/commit/c5bcfab7686be5d068d37502fad3c7d378356fc7))
+* **oauth:** log only client ids the server knows on a refused refresh ([2015cf4](https://github.com/mctlhq/mctl-telegram/commit/2015cf499138f34e825afcb5ac8c3280412d3db1))
+* **oauth:** log only the host of a URL client_id on a refused refresh ([d72eda2](https://github.com/mctlhq/mctl-telegram/commit/d72eda2c2eeca382a5b057dfe22f9a714811597a))
+* **oauth:** log why a refresh token grant is refused ([1d2f37f](https://github.com/mctlhq/mctl-telegram/commit/1d2f37fd0d0fcf32567bcdb523249b466794ac4c))
+* **oauth:** log why a refresh token grant is refused ([1fdac45](https://github.com/mctlhq/mctl-telegram/commit/1fdac4519f9e681f2cddd747423583b2f32cc8fb))
+* **oauth:** say unverified when a client registration cannot be read ([f332f50](https://github.com/mctlhq/mctl-telegram/commit/f332f503c44fa998c6e4a32a03a362519170dbb4))
+* **oauth:** shorten URL client_id in the remaining refresh refusals ([239df38](https://github.com/mctlhq/mctl-telegram/commit/239df38e693bfbc0f2fcef51cff51271b4ab83af))
+* **oauth:** shorten URL client_id in the remaining refresh refusals ([ece8639](https://github.com/mctlhq/mctl-telegram/commit/ece8639581c4064cd95d9cd4f6d01962058bbd00))
+* **pa:** repin get_messages and list_dialogs after their descriptions changed ([d20091b](https://github.com/mctlhq/mctl-telegram/commit/d20091bbf4e1e02c2e4ad4ba8192e72bbafda55c))
+* **telegram:** keep the dialog scan within its budget and honest ([532aa4a](https://github.com/mctlhq/mctl-telegram/commit/532aa4a1f9579fcae2e6527edd5a6c4e1cb9c392))
+* **telegram:** let get_message_context try a peer without an access_hash ([5bb75b2](https://github.com/mctlhq/mctl-telegram/commit/5bb75b2603a481d4b733da4f3286eaaf49c2fee7))
+* **telegram:** log a cut dialog listing and test search cache seeding ([d8574c9](https://github.com/mctlhq/mctl-telegram/commit/d8574c939c4e2204ebb77ca3f735423a0571a6ce))
+* **telegram:** name every sender and read chats found by search ([89d020a](https://github.com/mctlhq/mctl-telegram/commit/89d020af3efb53de2e668d6577142664b9b25a97))
+* **telegram:** name the sender from the history reply and return from_id ([3a89c1e](https://github.com/mctlhq/mctl-telegram/commit/3a89c1ed6a200472cb2080959e48f407b43107e6))
+* **telegram:** reach chats beyond the first page of list_dialogs ([bd57bd6](https://github.com/mctlhq/mctl-telegram/commit/bd57bd6442fada06b6fe0ef25c7c3da7cdc80b20))
+* **telegram:** stop the dialog scan on no progress, count only visible chats ([f4c08b1](https://github.com/mctlhq/mctl-telegram/commit/f4c08b1ef4d06d17d0011f4e46704a9fa3bf3cd7))
+* **web:** show addresses as sent on the broadcast approval page ([ce19352](https://github.com/mctlhq/mctl-telegram/commit/ce193525136767dd7bb628d33b375024142689d8))
+* **web:** show addresses as sent on the broadcast approval page ([a497fd7](https://github.com/mctlhq/mctl-telegram/commit/a497fd78bf8cf47885365c8ff11711e2bed7466a))
+
 ## [0.175.2](https://github.com/mctlhq/mctl-telegram/compare/0.175.1...0.175.2) (2026-12-26)
 
 
