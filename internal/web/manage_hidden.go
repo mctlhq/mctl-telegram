@@ -30,8 +30,9 @@ type ManageDialog struct {
 }
 
 // DialogLister lists the account's recent dialogs for the picker, without
-// the hidden-chat filter. It fails for an account without a hosted session.
-type DialogLister func(ctx context.Context, userID int64) ([]ManageDialog, error)
+// the hidden-chat filter. complete is false when the account may have more
+// chats than it returns. It fails for an account without a hosted session.
+type DialogLister func(ctx context.Context, userID int64) (dialogs []ManageDialog, complete bool, err error)
 
 // WithDialogLister sets the picker's dialog source. Without one the picker
 // offers only the chat-id form.
@@ -85,7 +86,7 @@ type hiddenPickerData struct {
 	Hidden []db.HiddenDialog
 	// Dialogs are the visible chats offered for hiding.
 	Dialogs []ManageDialog
-	// ListNote explains why no chat list is shown, when none is.
+	// ListNote explains why no chat list is shown, or that it is partial.
 	ListNote string
 }
 
@@ -121,11 +122,14 @@ func (s *ManageServer) HandleHiddenChats(w http.ResponseWriter, r *http.Request)
 	case s.dialogs == nil:
 		data.ListNote = "This server cannot list your chats here. Hide a chat by its id."
 	default:
-		dialogs, err := s.dialogs(r.Context(), id.UserID)
+		dialogs, complete, err := s.dialogs(r.Context(), id.UserID)
 		if err != nil {
 			slog.Warn("manage: list dialogs for picker", "err", err)
 			data.ListNote = "Your chat list could not be loaded right now (is your Telegram session connected?). You can still hide a chat by its id."
 			break
+		}
+		if !complete {
+			data.ListNote = "This list does not hold all of your chats. You can hide any other chat by its id."
 		}
 		for _, d := range dialogs {
 			if !isHidden[d.ID] {

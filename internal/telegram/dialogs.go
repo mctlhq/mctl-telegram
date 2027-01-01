@@ -3,11 +3,13 @@ package telegram
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 )
 
 type Dialog struct {
@@ -41,34 +43,178 @@ type Dialog struct {
 	IsForum     bool `json:"is_forum,omitempty"`
 }
 
+// dialogQueryScan bounds how many dialogs a query reads. Each page is one
+// messages.getDialogs call, which Telegram rate-limits (issue #995).
+const dialogQueryScan = 500
+
+// maxDialogPages bounds the pages one listing reads. Hidden chats do not use up
+// the budget, so without it an account with very many of them would have no
+// bound short of the whole list. A listing of several pages can make one more
+// getDialogs call, to confirm it (unreadOnTop).
+const maxDialogPages = 10
+
 // ListDialogs returns up to `limit` dialogs from the operator's main dialog
 // list, optionally filtered (case-insensitive substring) by `query`.
 //
+// Telegram returns about a hundred dialogs per call, so the list is paged
+// until limit entries are found or it ends. A query reads up to
+// dialogQueryScan dialogs. The FolderScan says how many were read and whether
+// the result holds every match: Complete is false when the list goes on or
+// matches were cut by limit.
+//
 // When cache and userID are provided it seeds the shared PeerCache with the
-// access_hash for every returned peer, so a follow-up get_messages/send_message
+// access_hash for every peer read, so a follow-up get_messages/send_message
 // for one of these dialogs resolves correctly instead of failing with
 // PEER_ID_INVALID/CHANNEL_INVALID. Pass a nil cache / zero userID to skip seeding.
-func ListDialogs(ctx context.Context, c *telegram.Client, limit int, query string, cache *PeerCache, userID int64) ([]Dialog, error) {
+func ListDialogs(ctx context.Context, c *telegram.Client, limit int, query string, cache *PeerCache, userID int64) ([]Dialog, FolderScan, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	api := c.API()
-	// Ask for enough to fill the page once hidden chats are dropped.
-	res, err := api.MessagesGetDialogs(ctx, &tg.MessagesGetDialogsRequest{
-		Limit:      widenForHidden(ctx, limit, 200),
-		OffsetPeer: &tg.InputPeerEmpty{},
-	})
-	if err != nil {
-		return nil, fmt.Errorf("MessagesGetDialogs: %w", err)
-	}
+	return listDialogsPaged(ctx, folderFetch(ctx, c.API(), cache, userID), limit, query)
+}
 
-	users, chats, dialogs := decodeDialogsResult(res)
-	seedPeerCache(cache, userID, users, chats)
-	out := dropHiddenDialogs(ctx, dialogEntries(dialogs, users, chats, dialogsTopMessages(res), query))
+// listDialogsPaged is ListDialogs over an explicit page fetcher. A failed
+// first page is an error; a later one ends the listing as incomplete, since
+// what was already read is still right.
+func listDialogsPaged(ctx context.Context, fetch func(*tg.MessagesGetDialogsRequest) (tg.MessagesDialogsClass, error), limit int, query string) ([]Dialog, FolderScan, error) {
+	budget := limit
+	if query != "" {
+		budget = dialogQueryScan
+	}
+	out := make([]Dialog, 0, limit)
+	// counted holds the peers already read. A pinned dialog can come back on
+	// a later page and must not count twice.
+	counted := map[string]bool{}
+	// skipped is how many of them can never be listed: hidden from this
+	// client, or named by nothing in the reply. They do not use up the budget,
+	// which counts listable chats, and are not reported in Scanned.
+	skipped := 0
+	// unnamed is set when a chat the caller may see was dropped because the
+	// reply did not name it, so the result cannot hold every chat.
+	unnamed := false
+	// total is the largest size Telegram has reported. The list can shrink
+	// between pages, and the latest size would then end the listing early.
+	total := 0
+	scan := FolderScan{}
+	scanCap := func() int { return budget + skipped }
+	req := &tg.MessagesGetDialogsRequest{OffsetPeer: &tg.InputPeerEmpty{}}
+	for pages := 0; pages < maxDialogPages && len(out) < limit && len(counted) < scanCap(); pages++ {
+		// Always a full page: sizing it to what is left of the budget would
+		// spend the page allowance a few dialogs at a time when many are hidden.
+		// The budget is applied to the dialogs below.
+		req.Limit = folderPageSize
+		res, err := fetch(req)
+		if err != nil {
+			if pages == 0 {
+				return nil, FolderScan{}, err
+			}
+			// The caller only sees complete=false, so say why here. The
+			// class carries no peer data.
+			slog.Warn("telegram: dialog listing cut short", "error_class", dialogPageErrorClass(err), "read", len(counted))
+			break
+		}
+		page := folderPageOf(res, folderSpec{}, false, time.Time{}, "")
+		if page.total < 0 {
+			break
+		}
+		total = max(total, page.total)
+		users, chats, dialogs := decodeDialogsResult(res)
+		var unread []tg.DialogClass
+		before := len(counted)
+		cut := false
+		for _, dc := range dialogs {
+			d, ok := dc.(*tg.Dialog)
+			if !ok {
+				continue
+			}
+			key := peerClassKey(d.Peer)
+			if counted[key] {
+				continue
+			}
+			// Telegram can send pinned dialogs on top of the asked size.
+			if len(counted) >= scanCap() {
+				cut = true
+				break
+			}
+			counted[key] = true
+			if isHidden(ctx, key) {
+				skipped++
+				continue
+			}
+			if dialogFromPeer(d, users, chats) == nil {
+				skipped++
+				unnamed = true
+				continue
+			}
+			unread = append(unread, d)
+		}
+		out = append(out, dialogEntries(unread, users, chats, dialogsTopMessages(res), query)...)
+		scan.Scanned = len(counted) - skipped
+		if _, whole := res.(*tg.MessagesDialogs); !cut && (whole || len(counted) >= total) {
+			// One page is one answer. Across several the list can have
+			// changed, which only a second look at its top shows.
+			scan.Complete = pages == 0 || len(out) > limit || !unreadOnTop(fetch, counted)
+			break
+		}
+		// A page with nothing new means the cursor does not move. Message ids
+		// repeat across channels, so the cursor itself cannot show that.
+		next, ok := page.next()
+		if !ok || len(counted) == before {
+			break
+		}
+		req = next
+	}
 	if len(out) > limit {
 		out = out[:limit]
+		scan.Complete = false
 	}
-	return out, nil
+	if unnamed {
+		scan.Complete = false
+	}
+	return out, scan, nil
+}
+
+// unreadOnTop reports whether the top of the list now holds a dialog the pages
+// did not: one created, or moved up by a new message, while they were read. It
+// also reports a list that now counts more dialogs than were read, wherever in
+// it the new ones are.
+// Telegram gives no snapshot, and without this a deleted chat could make up the
+// count for it. A failed or unusable answer counts as unread, since the listing
+// cannot then be called complete.
+func unreadOnTop(fetch func(*tg.MessagesGetDialogsRequest) (tg.MessagesDialogsClass, error), counted map[string]bool) bool {
+	res, err := fetch(&tg.MessagesGetDialogsRequest{OffsetPeer: &tg.InputPeerEmpty{}, Limit: folderPageSize})
+	if err != nil {
+		slog.Warn("telegram: dialog listing not confirmed", "error_class", dialogPageErrorClass(err), "read", len(counted))
+		return true
+	}
+	_, _, dialogs := decodeDialogsResult(res)
+	if len(dialogs) == 0 {
+		return true
+	}
+	if slice, ok := res.(*tg.MessagesDialogsSlice); ok && slice.Count > len(counted) {
+		return true
+	}
+	for _, dc := range dialogs {
+		if d, ok := dc.(*tg.Dialog); ok && !counted[peerClassKey(d.Peer)] {
+			return true
+		}
+	}
+	return false
+}
+
+// dialogPageErrorClass names why a dialog page failed: the MTProto error type,
+// such as FLOOD_WAIT, or "other".
+func dialogPageErrorClass(err error) string {
+	if rpcErr, ok := tgerr.As(err); ok {
+		return rpcErr.Type
+	}
+	return "other"
+}
+
+func matchesQuery(d Dialog, query string) bool {
+	q := strings.ToLower(query)
+	return q == "" || strings.Contains(strings.ToLower(d.Title), q) ||
+		strings.Contains(strings.ToLower(d.Username), q)
 }
 
 // dialogEntries maps MessagesGetDialogs dialogs (plus the sibling message
@@ -89,8 +235,7 @@ func dialogEntries(dialogs []tg.DialogClass, users map[int64]*tg.User, chats map
 		if ts, ok := lastMessageDateFor(d, dates); ok {
 			entry.LastMessageDate = ts
 		}
-		if query != "" && !strings.Contains(strings.ToLower(entry.Title), strings.ToLower(query)) &&
-			!strings.Contains(strings.ToLower(entry.Username), strings.ToLower(query)) {
+		if !matchesQuery(*entry, query) {
 			continue
 		}
 		out = append(out, *entry)
