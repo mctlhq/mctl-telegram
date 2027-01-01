@@ -122,7 +122,7 @@ func (v *Verifier) Verify(ctx context.Context, token string) (*Principal, error)
 	}
 	key, err := v.jwks.key(ctx, kid)
 	if err != nil {
-		return nil, &Error{ReasonJWKSDown, http.StatusUnauthorized}
+		return nil, &Error{ReasonJWKSDown, http.StatusServiceUnavailable}
 	}
 	if key == nil {
 		return nil, &Error{ReasonUnknownKey, http.StatusUnauthorized}

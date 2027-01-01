@@ -1,9 +1,11 @@
 package authn_test
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/base64"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -173,7 +175,34 @@ func TestJWKSDown(t *testing.T) {
 	r := newRig(t)
 	r.jwks.Close()
 	tok := r.fake.Mint(fakeapi.MintOpts{Sub: fakeapi.Alice})
-	if w := r.do("Bearer "+tok, ""); w.Code != 401 || r.fail[0] != authn.ReasonJWKSDown {
+	w := r.do("Bearer "+tok, "")
+	if w.Code != 503 || r.fail[0] != authn.ReasonJWKSDown {
 		t.Fatalf("%d %v", w.Code, r.fail)
+	}
+	if w.Header().Get("Retry-After") == "" || w.Header().Get("WWW-Authenticate") != "" {
+		t.Fatalf("headers %v", w.Header())
+	}
+}
+
+// A key id that is not in the loaded set, whose refetch fails, was not looked
+// up: retryable, not a bad token.
+func TestUnknownKidDuringJWKSOutage(t *testing.T) {
+	r := newRig(t)
+	now := time.Now()
+	c, err := contract.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := authn.New(authn.Config{Issuer: issuer, Resource: resource, JWKSURL: r.jwks.URL + "/.well-known/jwks.json",
+		GlovoScopes: c.Scopes, Now: func() time.Time { return now }})
+	if err := v.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r.jwks.Close()
+	tok := r.fake.Mint(fakeapi.MintOpts{Sub: fakeapi.Alice, KID: "rotated"})
+	now = now.Add(time.Minute)
+	var e *authn.Error
+	if _, err := v.Verify(context.Background(), tok); !errors.As(err, &e) || e.Status != 503 || e.Reason != authn.ReasonJWKSDown {
+		t.Fatal(err)
 	}
 }
