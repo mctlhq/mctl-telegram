@@ -366,7 +366,12 @@ func (p *Provider) Authenticate(r *http.Request) (*auth.Identity, error) {
 	// authenticated request after schema migration.
 	uid, err := p.Store.EnsureUserByTelegramID(r.Context(), c.TelegramID, c.TelegramUsername, "")
 	if err != nil {
-		return nil, fmt.Errorf("ensure user: %w", err)
+		// A non-positive telegram id is a decided refusal by the store's
+		// own input check; anything else is a failed read or write.
+		if c.TelegramID <= 0 {
+			return nil, fmt.Errorf("ensure user: %w", err)
+		}
+		return nil, fmt.Errorf("ensure user: %w: %w", auth.ErrUnverifiable, err)
 	}
 	return &auth.Identity{
 		UserID:           uid,
