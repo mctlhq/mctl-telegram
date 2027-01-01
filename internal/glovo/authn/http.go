@@ -33,7 +33,7 @@ func Middleware(v *Verifier, metadataURL string, scopes []string, onFailure func
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			fail := func(e *Error) {
-				if onFailure != nil && e != errLeftWaiting {
+				if onFailure != nil {
 					onFailure(e.Reason)
 				}
 				writeChallenge(w, e, metadataURL, scopes)

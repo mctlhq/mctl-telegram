@@ -8,7 +8,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -99,12 +98,6 @@ func (v *Verifier) Refresh(ctx context.Context) error { return v.jwks.refresh(ct
 // JWKSLoaded reports whether a JWKS has been fetched.
 func (v *Verifier) JWKSLoaded() bool { return v.jwks.Loaded() }
 
-// errLeftWaiting is the refusal of a request whose context ended while it
-// waited for the keys. Middleware does not report it: it says nothing about
-// the endpoint. A read that did fail keeps its own *Error and is reported,
-// however late.
-var errLeftWaiting = &Error{ReasonJWKSDown, http.StatusServiceUnavailable}
-
 var allowedAlgs = []jose.SignatureAlgorithm{jose.RS256, jose.ES256}
 
 type claims struct {
@@ -128,9 +121,6 @@ func (v *Verifier) Verify(ctx context.Context, token string) (*Principal, error)
 		return nil, &Error{ReasonUnknownKey, http.StatusUnauthorized}
 	}
 	key, err := v.jwks.key(ctx, kid)
-	if errors.Is(err, errCallerLeft) {
-		return nil, errLeftWaiting
-	}
 	if err != nil {
 		return nil, &Error{ReasonJWKSDown, http.StatusServiceUnavailable}
 	}

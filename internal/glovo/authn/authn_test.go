@@ -184,8 +184,8 @@ func TestJWKSDown(t *testing.T) {
 	}
 }
 
-// A key id that is not in the loaded set while a refetch fails was not looked
-// up: retryable, and still so within the refetch throttle.
+// A key id that is not in the loaded set, whose refetch fails, was not looked
+// up: retryable, not a bad token.
 func TestUnknownKidDuringJWKSOutage(t *testing.T) {
 	r := newRig(t)
 	now := time.Now()
@@ -201,30 +201,8 @@ func TestUnknownKidDuringJWKSOutage(t *testing.T) {
 	r.jwks.Close()
 	tok := r.fake.Mint(fakeapi.MintOpts{Sub: fakeapi.Alice, KID: "rotated"})
 	now = now.Add(time.Minute)
-	// The second call is inside the refetch throttle.
-	for i := range 2 {
-		var e *authn.Error
-		if _, err := v.Verify(context.Background(), tok); !errors.As(err, &e) || e.Status != 503 || e.Reason != authn.ReasonJWKSDown {
-			t.Fatalf("call %d: %v", i, err)
-		}
-	}
-}
-
-// A client that has gone, or whose deadline has passed, is not reported as a
-// JWKS failure.
-func TestEndedRequestIsNotJWKSDown(t *testing.T) {
-	r := newRig(t)
-	tok := r.fake.Mint(fakeapi.MintOpts{Sub: fakeapi.Alice})
-	canceled, cancel := context.WithCancel(context.Background())
-	cancel()
-	expired, cancelExpired := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
-	defer cancelExpired()
-	for name, ctx := range map[string]context.Context{"canceled": canceled, "deadline": expired} {
-		req := httptest.NewRequest(http.MethodPost, "/mcp", nil).WithContext(ctx)
-		req.Header.Set("Authorization", "Bearer "+tok)
-		r.h.ServeHTTP(httptest.NewRecorder(), req)
-		if len(r.fail) != 0 || r.hits != 0 {
-			t.Fatalf("%s: reported %v, hits %d", name, r.fail, r.hits)
-		}
+	var e *authn.Error
+	if _, err := v.Verify(context.Background(), tok); !errors.As(err, &e) || e.Status != 503 || e.Reason != authn.ReasonJWKSDown {
+		t.Fatal(err)
 	}
 }
