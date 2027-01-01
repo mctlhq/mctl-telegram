@@ -2867,7 +2867,7 @@ func (s *Server) attemptGraceRecovery(w http.ResponseWriter, r *http.Request, re
 	if ceilingApplied && len(scopes) == 0 {
 		s.logger().Warn("oauth: refresh refused: nothing within the client's scope ceiling",
 			"reason", "scope_ceiling",
-			"client_id", child.ClientID, "family_id", familyID, "path", "grace_replay")
+			"client_id", logClientID(child.ClientID), "family_id", familyID, "path", "grace_replay")
 		writeTokenError(w, "invalid_grant", ceilingLeavesNoScopeDescription, http.StatusBadRequest)
 		return graceRejectedSoft
 	}
@@ -2887,7 +2887,7 @@ func (s *Server) attemptGraceRecovery(w http.ResponseWriter, r *http.Request, re
 	if errors.Is(mErr, errProfileUnresolvable) {
 		s.logger().Warn("oauth refresh refused: family predates redirect_uri storage and a redirect_uri profile binding may apply",
 			"reason", "profile_unresolvable",
-			"family_id", familyID, "client_id", child.ClientID, "path", "grace_replay")
+			"family_id", familyID, "client_id", logClientID(child.ClientID), "path", "grace_replay")
 		writeTokenError(w, "invalid_grant", profileUnresolvableDescription, http.StatusBadRequest)
 		return graceRejectedSoft
 	}
@@ -3028,7 +3028,7 @@ func (s *Server) handleTokenRefresh(w http.ResponseWriter, r *http.Request) {
 		// fresh sign-in.
 		s.logger().Warn("oauth: refresh refused: nothing within the client's scope ceiling",
 			"reason", "scope_ceiling",
-			"client_id", rt.ClientID, "family_id", rt.FamilyID)
+			"client_id", logClientID(rt.ClientID), "family_id", rt.FamilyID)
 		writeTokenError(w, "invalid_grant", ceilingLeavesNoScopeDescription, http.StatusBadRequest)
 		return
 	}
@@ -3048,7 +3048,7 @@ func (s *Server) handleTokenRefresh(w http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, errProfileUnresolvable) {
 		s.logger().Warn("oauth refresh refused: family predates redirect_uri storage and a redirect_uri profile binding may apply",
 			"reason", "profile_unresolvable",
-			"family_id", rt.FamilyID, "client_id", rt.ClientID)
+			"family_id", rt.FamilyID, "client_id", logClientID(rt.ClientID))
 		writeTokenError(w, "invalid_grant", profileUnresolvableDescription, http.StatusBadRequest)
 		return
 	}
