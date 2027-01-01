@@ -66,7 +66,7 @@ func TestJWKSCanceledCallerSendsNothing(t *testing.T) {
 }
 
 // Cancellation midway: Refresh returns at once and records nothing; a
-// request's shared read runs to its end.
+// request's shared read runs to its end without holding the caller.
 func TestJWKSCancelMidRead(t *testing.T) {
 	for _, shared := range []bool{false, true} {
 		entered, release := make(chan struct{}, 2), make(chan struct{})
@@ -86,14 +86,23 @@ func TestJWKSCancelMidRead(t *testing.T) {
 		<-entered
 		cancel()
 		if shared {
+			// The caller leaves at once; the read it started goes on.
 			select {
 			case err := <-done:
-				t.Fatalf("shared read cut short: %v", err)
-			case <-time.After(100 * time.Millisecond):
+				if !errors.Is(err, context.Canceled) {
+					t.Errorf("departed caller = %v", err)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("departed caller is still waiting")
 			}
 			close(release)
-			if err := <-done; err != nil || !c.Loaded() {
-				t.Errorf("shared read = %v, loaded %v", err, c.Loaded())
+			// Taking the lock waits for that read to end.
+			if err := c.lock(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			c.unlock()
+			if !c.Loaded() {
+				t.Error("the shared read was cut short")
 			}
 		} else {
 			select {
@@ -112,5 +121,27 @@ func TestJWKSCancelMidRead(t *testing.T) {
 			close(release)
 		}
 		srv.Close()
+	}
+}
+
+// Waiting for another read ends with the caller's deadline.
+func TestJWKSWaitingObeysDeadline(t *testing.T) {
+	c := newJWKSCache("http://unused.invalid", nil, time.Now)
+	if err := c.lock(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for name, f := range map[string]func(context.Context) error{"refresh": c.refresh, "throttled": c.refreshThrottled} {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		done := make(chan error, 1)
+		go func() { done <- f(ctx) }()
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("%s = %v", name, err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%s still waits after its deadline", name)
+		}
+		cancel()
 	}
 }

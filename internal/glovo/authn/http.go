@@ -1,6 +1,8 @@
 package authn
 
 import (
+	"errors"
+	"context"
 	"encoding/json"
 	"mime"
 	"net/http"
@@ -33,7 +35,10 @@ func Middleware(v *Verifier, metadataURL string, scopes []string, onFailure func
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			fail := func(e *Error) {
-				if onFailure != nil {
+				// A client that went away while waiting for the keys says
+				// nothing about the endpoint, so it is not counted as one.
+				gone := e.Reason == ReasonJWKSDown && errors.Is(r.Context().Err(), context.Canceled)
+				if onFailure != nil && !gone {
 					onFailure(e.Reason)
 				}
 				writeChallenge(w, e, metadataURL, scopes)

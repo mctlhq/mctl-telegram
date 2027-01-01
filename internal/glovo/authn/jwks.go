@@ -27,9 +27,10 @@ type jwksCache struct {
 	client *http.Client
 	now    func() time.Time
 
-	// flight serializes every fetch, so concurrent callers share one and
-	// lastFailed always describes the latest attempt.
-	flight sync.Mutex
+	// flight is a one-slot lock held for every fetch, so concurrent callers
+	// share one and lastFailed always describes the latest attempt. A channel
+	// rather than a mutex, so waiting for it ends with the caller's context.
+	flight chan struct{}
 
 	mu          sync.Mutex
 	set         jose.JSONWebKeySet
@@ -44,8 +45,28 @@ func newJWKSCache(url string, client *http.Client, now func() time.Time) *jwksCa
 	if client == nil {
 		client = &http.Client{Timeout: jwksFetchTimeout}
 	}
-	return &jwksCache{url: url, client: client, now: now}
+	return &jwksCache{url: url, client: client, now: now, flight: make(chan struct{}, 1)}
 }
+
+// lock takes flight, or gives up when ctx ends.
+func (c *jwksCache) lock(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case c.flight <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	// Both cases may have been ready at once.
+	if err := ctx.Err(); err != nil {
+		c.unlock()
+		return err
+	}
+	return nil
+}
+
+func (c *jwksCache) unlock() { <-c.flight }
 
 // Loaded reports whether a JWKS has been fetched successfully at least once.
 func (c *jwksCache) Loaded() bool {
@@ -58,11 +79,10 @@ func (c *jwksCache) Loaded() bool {
 // caller's context. A canceled caller sends nothing, and a read it cancels
 // midway is not recorded: lastFailed describes the endpoint only.
 func (c *jwksCache) refresh(ctx context.Context) error {
-	c.flight.Lock()
-	defer c.flight.Unlock()
-	if err := ctx.Err(); err != nil {
+	if err := c.lock(ctx); err != nil {
 		return err
 	}
+	defer c.unlock()
 	c.mu.Lock()
 	attempt, failed := c.lastAttempt, c.lastFailed
 	c.mu.Unlock()
@@ -146,8 +166,9 @@ var errJWKSBackoff = errors.New("jwks refresh throttled")
 // one attempt per jwksMinRefetch, successful or not. A caller that waited on
 // another refresh re-checks the cache and does not fetch again.
 func (c *jwksCache) refreshThrottled(ctx context.Context) error {
-	c.flight.Lock()
-	defer c.flight.Unlock()
+	if err := c.lock(ctx); err != nil {
+		return err
+	}
 	c.mu.Lock()
 	now := c.now()
 	fresh := c.loaded && now.Sub(c.fetchedAt) <= jwksTTL
@@ -155,17 +176,27 @@ func (c *jwksCache) refreshThrottled(ctx context.Context) error {
 	failed := c.lastFailed
 	c.mu.Unlock()
 	if recent {
+		c.unlock()
 		if fresh && !failed {
 			return nil
 		}
 		return errJWKSBackoff
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
 	// A request's read is shared with everyone queued behind it, so a client
-	// that goes away midway does not cut it short.
-	return c.fetch(context.WithoutCancel(ctx))
+	// that goes away does not cut it short: it runs on its own, and this
+	// caller waits for it no longer than its context.
+	done := make(chan error, 1)
+	shared := context.WithoutCancel(ctx)
+	go func() {
+		defer c.unlock()
+		done <- c.fetch(shared)
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (c *jwksCache) lookup(kid string) *jose.JSONWebKey {

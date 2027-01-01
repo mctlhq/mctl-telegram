@@ -209,3 +209,17 @@ func TestUnknownKidDuringJWKSOutage(t *testing.T) {
 		}
 	}
 }
+
+// A client that has gone is not reported as a JWKS failure.
+func TestDepartedClientIsNotJWKSDown(t *testing.T) {
+	r := newRig(t)
+	tok := r.fake.Mint(fakeapi.MintOpts{Sub: fakeapi.Alice})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequest(http.MethodPost, "/mcp", nil).WithContext(ctx)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	r.h.ServeHTTP(httptest.NewRecorder(), req)
+	if len(r.fail) != 0 || r.hits != 0 {
+		t.Fatalf("reported %v, hits %d", r.fail, r.hits)
+	}
+}
