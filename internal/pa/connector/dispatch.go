@@ -70,6 +70,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mctlhq/mctl-telegram/internal/auth"
 	"github.com/mctlhq/mctl-telegram/internal/pa"
 	"github.com/mctlhq/mctl-telegram/internal/pa/catalog"
 	"github.com/mctlhq/mctl-telegram/internal/pa/connection"
@@ -415,6 +416,7 @@ func (d *Dispatcher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case ReasonTokenExpired, ReasonTokenRevoked:
 		case ReasonTokenUnverifiable:
 			code = http.StatusServiceUnavailable
+			w.Header().Set("Retry-After", auth.RetryAfterUnverifiable)
 		default:
 			reason = ReasonTokenInvalid
 		}

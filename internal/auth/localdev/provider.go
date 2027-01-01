@@ -5,6 +5,7 @@ package localdev
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 
 	"github.com/mctlhq/mctl-telegram/internal/auth"
@@ -23,7 +24,7 @@ func New(store *db.Store, login string) *Provider {
 func (p *Provider) Authenticate(r *http.Request) (*auth.Identity, error) {
 	uid, err := p.store.EnsureUser(r.Context(), p.Login, "", "local-dev")
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("ensure user: %w: %w", auth.ErrUnverifiable, err)
 	}
 	return &auth.Identity{
 		UserID:      uid,
