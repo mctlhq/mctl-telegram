@@ -59,7 +59,7 @@ func TestPARunLoop_UnreadableRevocationsAreRetryable(t *testing.T) {
 	if _, err := h.loop.Authenticate(r); !errors.Is(err, ErrNoJob) || !errors.Is(err, auth.ErrUnverifiable) {
 		t.Errorf("Authenticate = %v, want ErrNoJob wrapping ErrUnverifiable", err)
 	}
-	if _, refusal, err := h.loop.AuthenticateAttributed(r); err == nil || refusal.Reason != string(localjwt.PAJobRefusedUnverifiable) {
+	if _, refusal, err := h.loop.AuthenticateAttributed(r); !errors.Is(err, auth.ErrUnverifiable) || refusal.Reason != string(localjwt.PAJobRefusedUnverifiable) {
 		t.Errorf("AuthenticateAttributed = %+v, %v", refusal, err)
 	}
 	// A verifier without attribution must say the same.

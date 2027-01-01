@@ -27,7 +27,8 @@ type jwksCache struct {
 	client *http.Client
 	now    func() time.Time
 
-	// flight serializes refreshes so concurrent callers share one fetch.
+	// flight serializes every fetch, so concurrent callers share one and
+	// lastFailed always describes the latest attempt.
 	flight sync.Mutex
 
 	mu          sync.Mutex
@@ -55,6 +56,13 @@ func (c *jwksCache) Loaded() bool {
 
 // refresh fetches unconditionally.
 func (c *jwksCache) refresh(ctx context.Context) error {
+	c.flight.Lock()
+	defer c.flight.Unlock()
+	return c.fetch(ctx)
+}
+
+// fetch reads the key set. The caller holds flight.
+func (c *jwksCache) fetch(ctx context.Context) error {
 	c.mu.Lock()
 	c.lastAttempt = c.now()
 	// Until this attempt succeeds, it counts as failed.
@@ -138,7 +146,7 @@ func (c *jwksCache) refreshThrottled(ctx context.Context) error {
 		}
 		return errJWKSBackoff
 	}
-	return c.refresh(ctx)
+	return c.fetch(ctx)
 }
 
 func (c *jwksCache) lookup(kid string) *jose.JSONWebKey {

@@ -1455,7 +1455,10 @@ func (c chainProvider) Authenticate(r *http.Request) (*auth.Identity, error) {
 	var firstErr error
 	for _, p := range c {
 		id, err := p.Authenticate(r)
-		if err == nil {
+		// A later provider that does not read this kind of credential (a
+		// cookie) answers anonymous: that must not turn "could not verify"
+		// into "no credential".
+		if err == nil && (id != nil || !errors.Is(firstErr, auth.ErrUnverifiable)) {
 			return id, nil
 		}
 		if firstErr == nil || (errors.Is(err, auth.ErrUnverifiable) && !errors.Is(firstErr, auth.ErrUnverifiable)) {

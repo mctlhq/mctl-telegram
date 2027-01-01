@@ -23,4 +23,8 @@ func TestChainProvider_UnverifiableOutranksRefusal(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	anonymous := refusingProvider{}
+	if id, err := (chainProvider{unread, anonymous}).Authenticate(r); id != nil || !errors.Is(err, auth.ErrUnverifiable) {
+		t.Errorf("anonymous after unverifiable: %+v, %v", id, err)
+	}
 }

@@ -1348,6 +1348,9 @@ func (l *RunLoop) AuthenticateAttributed(r *http.Request) (PAJob, TokenRefusal, 
 		return j, TokenRefusal{}, nil
 	}
 	pj, principal, reason, err := av.VerifyRequestAttributed(r)
+	if errors.Is(err, auth.ErrUnverifiable) {
+		return PAJob{}, TokenRefusal{Principal: principal, Reason: string(reason)}, fmt.Errorf("%w: %w", ErrNoJob, err)
+	}
 	if err != nil {
 		return PAJob{}, TokenRefusal{Principal: principal, Reason: string(reason)}, ErrNoJob
 	}
