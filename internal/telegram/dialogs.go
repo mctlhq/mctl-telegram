@@ -47,9 +47,10 @@ type Dialog struct {
 // messages.getDialogs call, which Telegram rate-limits (issue #995).
 const dialogQueryScan = 500
 
-// maxDialogPages bounds the getDialogs calls of one listing. Hidden chats do
-// not use up the budget, so without it an account with very many of them would
-// have no bound short of the whole list.
+// maxDialogPages bounds the pages one listing reads. Hidden chats do not use up
+// the budget, so without it an account with very many of them would have no
+// bound short of the whole list. A listing of several pages can make one more
+// getDialogs call, to confirm it (unreadOnTop).
 const maxDialogPages = 10
 
 // ListDialogs returns up to `limit` dialogs from the operator's main dialog
@@ -84,15 +85,15 @@ func listDialogsPaged(ctx context.Context, fetch func(*tg.MessagesGetDialogsRequ
 	// counted holds the peers already read. A pinned dialog can come back on
 	// a later page and must not count twice.
 	counted := map[string]bool{}
-	// hidden is how many of them are hidden from this client. They do not use
-	// up the budget, which counts visible chats, and are not reported in
-	// Scanned.
-	hidden := 0
+	// skipped is how many of them can never be listed: hidden from this
+	// client, or named by nothing in the reply. They do not use up the budget,
+	// which counts listable chats, and are not reported in Scanned.
+	skipped := 0
 	// total is the largest size Telegram has reported. The list can shrink
 	// between pages, and the latest size would then end the listing early.
 	total := 0
 	scan := FolderScan{}
-	scanCap := func() int { return budget + hidden }
+	scanCap := func() int { return budget + skipped }
 	req := &tg.MessagesGetDialogsRequest{OffsetPeer: &tg.InputPeerEmpty{}}
 	for pages := 0; pages < maxDialogPages && len(out) < limit && len(counted) < scanCap(); pages++ {
 		req.Limit = min(folderPageSize, scanCap()-len(counted))
@@ -130,14 +131,14 @@ func listDialogsPaged(ctx context.Context, fetch func(*tg.MessagesGetDialogsRequ
 				break
 			}
 			counted[key] = true
-			if isHidden(ctx, key) {
-				hidden++
+			if isHidden(ctx, key) || dialogFromPeer(d, users, chats) == nil {
+				skipped++
 				continue
 			}
 			unread = append(unread, d)
 		}
 		out = append(out, dialogEntries(unread, users, chats, dialogsTopMessages(res), query)...)
-		scan.Scanned = len(counted) - hidden
+		scan.Scanned = len(counted) - skipped
 		if _, whole := res.(*tg.MessagesDialogs); !cut && (whole || len(counted) >= total) {
 			// One page is one answer. Across several the list can have
 			// changed, which only a second look at its top shows.

@@ -3,6 +3,7 @@ package telegram
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/gotd/td/tg"
@@ -227,5 +228,68 @@ func TestListDialogsPagedEmptyFirstPage(t *testing.T) {
 	got, scan, err := listDialogsPaged(t.Context(), fetch, 50, "")
 	if err != nil || len(got) != 0 || scan.Complete {
 		t.Errorf("got %d dialogs, %+v, %v", len(got), scan, err)
+	}
+}
+
+// liveList serves a list that can change between calls, paged by the offset peer
+// as Telegram pages it.
+func liveList(ids *[]int) func(*tg.MessagesGetDialogsRequest) (tg.MessagesDialogsClass, error) {
+	return func(req *tg.MessagesGetDialogsRequest) (tg.MessagesDialogsClass, error) {
+		from := 0
+		if p, ok := req.OffsetPeer.(*tg.InputPeerUser); ok {
+			from = slices.Index(*ids, int(p.UserID)) + 1
+		}
+		page := &tg.MessagesDialogsSlice{Count: len(*ids)}
+		for _, id := range (*ids)[from:min(from+req.Limit, len(*ids))] {
+			one := dialogPage(id, id, 0)
+			page.Dialogs = append(page.Dialogs, one.Dialogs...)
+			page.Users = append(page.Users, one.Users...)
+			page.Messages = append(page.Messages, one.Messages...)
+		}
+		return page, nil
+	}
+}
+
+// One chat read on the first page is deleted and a new one appears above the
+// cursor before the second page: the count still matches, the listing is not
+// complete.
+func TestListDialogsPagedDeleteAndCreateBetweenPages(t *testing.T) {
+	ids := make([]int, 150)
+	for i := range ids {
+		ids[i] = i + 1
+	}
+	list := liveList(&ids)
+	var calls int
+	fetch := func(req *tg.MessagesGetDialogsRequest) (tg.MessagesDialogsClass, error) {
+		if calls++; calls == 2 {
+			ids = append([]int{900}, slices.Delete(ids, 4, 5)...)
+		}
+		return list(req)
+	}
+	got, scan, err := listDialogsPaged(t.Context(), fetch, 200, "")
+	if err != nil || len(got) != 150 || scan.Scanned != 150 || calls != 3 {
+		t.Fatalf("got %d dialogs in %d calls, %+v, %v", len(got), calls, scan, err)
+	}
+	if scan.Complete {
+		t.Error("complete, but the new chat was never read")
+	}
+}
+
+// A dialog the reply cannot name takes no place in the result.
+func TestListDialogsPagedUnnamedDialog(t *testing.T) {
+	ids := make([]int, 150)
+	for i := range ids {
+		ids[i] = i + 1
+	}
+	list := liveList(&ids)
+	fetch := func(req *tg.MessagesGetDialogsRequest) (tg.MessagesDialogsClass, error) {
+		res, err := list(req)
+		page := res.(*tg.MessagesDialogsSlice)
+		page.Users = slices.DeleteFunc(page.Users, func(u tg.UserClass) bool { return u.GetID() == 5 })
+		return page, err
+	}
+	got, scan, err := listDialogsPaged(t.Context(), fetch, 120, "")
+	if err != nil || len(got) != 120 || scan.Scanned != 120 {
+		t.Errorf("got %d dialogs, %+v, %v, want 120", len(got), scan, err)
 	}
 }
