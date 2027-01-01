@@ -252,26 +252,28 @@ func liveList(ids *[]int) func(*tg.MessagesGetDialogsRequest) (tg.MessagesDialog
 
 // One chat read on the first page is deleted and a new one appears above the
 // cursor before the second page: the count still matches, the listing is not
-// complete.
+// complete. Tried at every place above the cursor the new chat can take.
 func TestListDialogsPagedDeleteAndCreateBetweenPages(t *testing.T) {
-	ids := make([]int, 150)
-	for i := range ids {
-		ids[i] = i + 1
-	}
-	list := liveList(&ids)
-	var calls int
-	fetch := func(req *tg.MessagesGetDialogsRequest) (tg.MessagesDialogsClass, error) {
-		if calls++; calls == 2 {
-			ids = append([]int{900}, slices.Delete(ids, 4, 5)...)
+	for at := range 99 {
+		ids := make([]int, 150)
+		for i := range ids {
+			ids[i] = i + 1
 		}
-		return list(req)
-	}
-	got, scan, err := listDialogsPaged(t.Context(), fetch, 200, "")
-	if err != nil || len(got) != 150 || scan.Scanned != 150 || calls != 3 {
-		t.Fatalf("got %d dialogs in %d calls, %+v, %v", len(got), calls, scan, err)
-	}
-	if scan.Complete {
-		t.Error("complete, but the new chat was never read")
+		list := liveList(&ids)
+		var calls int
+		fetch := func(req *tg.MessagesGetDialogsRequest) (tg.MessagesDialogsClass, error) {
+			if calls++; calls == 2 {
+				ids = slices.Insert(slices.Delete(ids, 4, 5), at, 900)
+			}
+			return list(req)
+		}
+		got, scan, err := listDialogsPaged(t.Context(), fetch, 200, "")
+		if err != nil || len(got) != 150 || scan.Scanned != 150 || calls != 3 {
+			t.Fatalf("at %d: got %d dialogs in %d calls, %+v, %v", at, len(got), calls, scan, err)
+		}
+		if scan.Complete {
+			t.Fatalf("at %d: complete, but the new chat was never read", at)
+		}
 	}
 }
 
@@ -291,5 +293,11 @@ func TestListDialogsPagedUnnamedDialog(t *testing.T) {
 	got, scan, err := listDialogsPaged(t.Context(), fetch, 120, "")
 	if err != nil || len(got) != 120 || scan.Scanned != 120 {
 		t.Errorf("got %d dialogs, %+v, %v, want 120", len(got), scan, err)
+	}
+	// Asking past the end of the list: the unnamed one is missing, so the
+	// listing is not complete.
+	got, scan, err = listDialogsPaged(t.Context(), fetch, 200, "")
+	if err != nil || len(got) != 149 || scan.Complete {
+		t.Errorf("got %d dialogs, %+v, %v, want 149 incomplete", len(got), scan, err)
 	}
 }

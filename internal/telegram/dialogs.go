@@ -89,6 +89,9 @@ func listDialogsPaged(ctx context.Context, fetch func(*tg.MessagesGetDialogsRequ
 	// client, or named by nothing in the reply. They do not use up the budget,
 	// which counts listable chats, and are not reported in Scanned.
 	skipped := 0
+	// unnamed is set when a chat the caller may see was dropped because the
+	// reply did not name it, so the result cannot hold every chat.
+	unnamed := false
 	// total is the largest size Telegram has reported. The list can shrink
 	// between pages, and the latest size would then end the listing early.
 	total := 0
@@ -131,8 +134,13 @@ func listDialogsPaged(ctx context.Context, fetch func(*tg.MessagesGetDialogsRequ
 				break
 			}
 			counted[key] = true
-			if isHidden(ctx, key) || dialogFromPeer(d, users, chats) == nil {
+			if isHidden(ctx, key) {
 				skipped++
+				continue
+			}
+			if dialogFromPeer(d, users, chats) == nil {
+				skipped++
+				unnamed = true
 				continue
 			}
 			unread = append(unread, d)
@@ -155,6 +163,9 @@ func listDialogsPaged(ctx context.Context, fetch func(*tg.MessagesGetDialogsRequ
 	}
 	if len(out) > limit {
 		out = out[:limit]
+		scan.Complete = false
+	}
+	if unnamed {
 		scan.Complete = false
 	}
 	return out, scan, nil
