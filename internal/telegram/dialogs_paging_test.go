@@ -91,3 +91,50 @@ func TestListDialogsPagedRepeatedDialog(t *testing.T) {
 		t.Errorf("got %d dialogs, %+v, %v, want all 200", len(got), scan, err)
 	}
 }
+
+// A query reads no more than dialogQueryScan dialogs, repeats and extra
+// pinned ones included.
+func TestListDialogsPagedQueryBudget(t *testing.T) {
+	next := 1
+	fetch := func(*tg.MessagesGetDialogsRequest) (tg.MessagesDialogsClass, error) {
+		page := dialogPage(next, next+99, 900)
+		next += 99 // the last dialog comes back on the next page
+		return page, nil
+	}
+	_, scan, err := listDialogsPaged(t.Context(), fetch, 10, "no such chat")
+	if err != nil || scan.Scanned != dialogQueryScan || scan.Complete {
+		t.Errorf("%+v, %v, want %d read and incomplete", scan, err, dialogQueryScan)
+	}
+}
+
+// A chat deleted between pages must not make the shorter total end the listing.
+func TestListDialogsPagedShrinkingTotal(t *testing.T) {
+	var calls int
+	fetch := func(*tg.MessagesGetDialogsRequest) (tg.MessagesDialogsClass, error) {
+		switch calls++; calls {
+		case 1:
+			return dialogPage(1, 100, 201), nil
+		case 2:
+			return dialogPage(101, 200, 200), nil
+		}
+		return dialogPage(201, 201, 200), nil
+	}
+	got, scan, err := listDialogsPaged(t.Context(), fetch, 10, "bob")
+	if err != nil || calls != 3 || len(got) != 3 || !scan.Complete {
+		t.Errorf("got %d dialogs in %d calls, %+v, %v", len(got), calls, scan, err)
+	}
+}
+
+// A hidden chat does not take a place in the result and is not counted.
+func TestListDialogsPagedHiddenChat(t *testing.T) {
+	next := 1
+	fetch := func(req *tg.MessagesGetDialogsRequest) (tg.MessagesDialogsClass, error) {
+		page := dialogPage(next, next+req.Limit-1, 250)
+		next += req.Limit
+		return page, nil
+	}
+	got, scan, err := listDialogsPaged(hiddenCtx("user:5"), fetch, 200, "")
+	if err != nil || len(got) != 200 || scan.Scanned != 200 || scan.Complete {
+		t.Errorf("got %d dialogs, %+v, %v, want 200 visible", len(got), scan, err)
+	}
+}

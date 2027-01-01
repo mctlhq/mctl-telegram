@@ -71,18 +71,25 @@ func ListDialogs(ctx context.Context, c *telegram.Client, limit int, query strin
 // first page is an error; a later one ends the listing as incomplete, since
 // what was already read is still right.
 func listDialogsPaged(ctx context.Context, fetch func(*tg.MessagesGetDialogsRequest) (tg.MessagesDialogsClass, error), limit int, query string) ([]Dialog, FolderScan, error) {
-	budget := widenForHidden(ctx, limit, 200)
+	budget := limit
 	if query != "" {
 		budget = dialogQueryScan
 	}
 	out := make([]Dialog, 0, limit)
 	// counted holds the peers already read. A pinned dialog can come back on
-	// a later page and must not count twice towards Telegram's total.
+	// a later page and must not count twice.
 	counted := map[string]bool{}
+	// hidden is how many of them are hidden from this client. They do not use
+	// up the budget and are not reported in Scanned.
+	hidden := 0
+	// total is the largest size Telegram has reported. The list can shrink
+	// between pages, and the latest size would then end the listing early.
+	total := 0
 	scan := FolderScan{}
+	scanCap := func() int { return min(budget+hidden, dialogQueryScan) }
 	req := &tg.MessagesGetDialogsRequest{OffsetPeer: &tg.InputPeerEmpty{}}
-	for first := true; len(out) < limit && (first || len(counted) < budget); first = false {
-		req.Limit = folderPageSize
+	for first := true; len(out) < limit && len(counted) < scanCap(); first = false {
+		req.Limit = min(folderPageSize, scanCap()-len(counted))
 		res, err := fetch(req)
 		if err != nil {
 			if first {
@@ -97,27 +104,40 @@ func listDialogsPaged(ctx context.Context, fetch func(*tg.MessagesGetDialogsRequ
 		if page.total < 0 {
 			break
 		}
+		total = max(total, page.total)
 		users, chats, dialogs := decodeDialogsResult(res)
 		var unread []tg.DialogClass
+		cut := false
 		for _, dc := range dialogs {
 			d, ok := dc.(*tg.Dialog)
 			if !ok {
 				continue
 			}
-			if key := peerClassKey(d.Peer); !counted[key] {
-				counted[key] = true
-				unread = append(unread, d)
+			key := peerClassKey(d.Peer)
+			if counted[key] {
+				continue
 			}
+			// Telegram can send pinned dialogs on top of the asked size.
+			if len(counted) >= scanCap() {
+				cut = true
+				break
+			}
+			counted[key] = true
+			if isHidden(ctx, key) {
+				hidden++
+				continue
+			}
+			unread = append(unread, d)
 		}
-		entries := dialogEntries(unread, users, chats, dialogsTopMessages(res), query)
-		out = append(out, dropHiddenDialogs(ctx, entries)...)
-		scan.Scanned = len(counted)
-		if _, whole := res.(*tg.MessagesDialogs); whole || len(counted) >= page.total {
+		out = append(out, dialogEntries(unread, users, chats, dialogsTopMessages(res), query)...)
+		scan.Scanned = len(counted) - hidden
+		if _, whole := res.(*tg.MessagesDialogs); !cut && (whole || len(counted) >= total) {
 			scan.Complete = true
 			break
 		}
+		before := req.OffsetID
 		next, ok := page.next()
-		if !ok || len(unread) == 0 {
+		if !ok || next.OffsetID == before {
 			break
 		}
 		req = next
