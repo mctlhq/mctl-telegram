@@ -1,0 +1,65 @@
+package oauth
+
+import (
+	"bytes"
+	"log/slog"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+)
+
+// A refused refresh must say why in the log: the response is terse and an
+// expired family is swept, so nothing else records the cause.
+func TestToken_RefreshRefusalIsLogged(t *testing.T) {
+	srv := newTestServer(t)
+	mux := newMockRouter()
+	srv.Register(mux)
+	var buf bytes.Buffer
+	srv.log = slog.New(slog.NewTextHandler(&buf, nil))
+
+	first := authCodeTokens(t, srv, mux)["refresh_token"].(string)
+
+	refresh := func(token, clientID string) string {
+		t.Helper()
+		buf.Reset()
+		doTokenRequest(t, mux, url.Values{
+			"grant_type":    {"refresh_token"},
+			"refresh_token": {token},
+			"client_id":     {clientID},
+		})
+		out := buf.String()
+		if token != "" && strings.Contains(out, token) {
+			t.Fatalf("log carries the refresh token: %s", out)
+		}
+		return out
+	}
+	want := func(out, reason string) {
+		t.Helper()
+		if !strings.Contains(out, "reason="+reason) {
+			t.Errorf("log = %q, want reason=%s", out, reason)
+		}
+	}
+
+	want(refresh("", "claude"), "missing_parameters")
+	want(refresh("no-such-token", "claude"), "unknown_token")
+	want(refresh(first, "someone-else"), "client_id_mismatch")
+
+	long := refresh("no-such-token", strings.Repeat("x", 4*refreshLogClientIDMax))
+	if strings.Contains(long, strings.Repeat("x", refreshLogClientIDMax+1)) {
+		t.Error("client_id was not truncated")
+	}
+
+	base := time.Now()
+	refresh(first, "claude.ai") // rotates first; its replay past the window is reuse
+	srv.clock = func() time.Time { return base.Add(2 * rotationGraceWindow) }
+	out := refresh(first, "claude.ai")
+	want(out, "reuse_detected")
+	if !strings.Contains(out, "family_id=") || !strings.Contains(out, "user_id=") {
+		t.Errorf("log = %q, want the family and the user of the matched token", out)
+	}
+
+	second := authCodeTokens(t, srv, mux)["refresh_token"].(string)
+	srv.clock = func() time.Time { return base.Add(srv.cfg.RefreshTokenTTL + time.Hour) }
+	want(refresh(second, "claude.ai"), "expired")
+}
