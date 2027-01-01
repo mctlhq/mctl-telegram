@@ -234,9 +234,12 @@ Inputs:
   query — optional substring filter, case-insensitive, matches title or @username.
   folder — optional chat folder id from list_folders; only that folder's dialogs are returned.
 
-Output: {dialogs: [{id, type, title, username, unread_count, last_message_date, top_message_id, unread_mentions_count, pinned, muted, archived, is_broadcast, is_megagroup, is_forum}], folder_scan}.
+Output: {dialogs: [{id, type, title, username, unread_count, last_message_date, top_message_id, unread_mentions_count, pinned, muted, archived, is_broadcast, is_megagroup, is_forum}], dialog_scan, folder_scan}.
 Dialog ids are returned in canonical form ("user:<id>", "chat:<id>", "channel:<id>") usable by the other tools.
 type is "user", "chat", or "channel". A broadcast channel and a supergroup are both type "channel"; is_broadcast and is_megagroup distinguish them, and is_forum marks a forum supergroup. pinned, muted, archived, the mention count and the channel flags are omitted when false or zero. top_message_id is the latest message id (the max_id mark_read accepts).
+Without folder the list is read until limit dialogs are found or it ends; with query up to 500 dialogs
+are searched. dialog_scan says how many were read, and complete=false means there are more dialogs or
+matches than returned.
 With folder, the 200 most recent dialogs and 100 archived ones are checked against the folder's rules,
 and folder_scan says how many were checked and whether that was every dialog (complete=false means a
 member may be missing).`),
@@ -288,7 +291,7 @@ member may be missing).`),
 				dialogs, scan, err = telegram.ListDialogsInFolder(ctx, c, folderID, limit, query, s.PeerCache, id.UserID)
 				return err
 			}
-			dialogs, err = telegram.ListDialogs(ctx, c, limit, query, s.PeerCache, id.UserID)
+			dialogs, scan, err = telegram.ListDialogs(ctx, c, limit, query, s.PeerCache, id.UserID)
 			return err
 		})
 		s.audit(ctx, id, "list_dialogs", "", err, startedAt)
@@ -301,6 +304,8 @@ member may be missing).`),
 		out := listDialogsResult{Dialogs: dialogs}
 		if inFolder {
 			out.FolderScan = &scan
+		} else {
+			out.DialogScan = &scan
 		}
 		return jsonResult(out)
 	}
@@ -2663,6 +2668,8 @@ type listDialogsResult struct {
 	Dialogs []telegram.Dialog `json:"dialogs"`
 	// FolderScan is set only for a folder listing.
 	FolderScan *telegram.FolderScan `json:"folder_scan,omitempty"`
+	// DialogScan is set for a listing without folder.
+	DialogScan *telegram.FolderScan `json:"dialog_scan,omitempty"`
 }
 
 type listFoldersResult struct {

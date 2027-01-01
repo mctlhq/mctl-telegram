@@ -68,7 +68,7 @@ func TestSearchGlobalWith_SetsDateBounds(t *testing.T) {
 		Limit:   20,
 		MinDate: minDate,
 		MaxDate: maxDate,
-	}); err != nil {
+	}, nil, 0); err != nil {
 		t.Fatalf("searchGlobalWith: %v", err)
 	}
 
@@ -144,7 +144,7 @@ func TestSearchGlobalWith_UnboundedEncodingUnchanged(t *testing.T) {
 	if _, err := searchGlobalWith(context.Background(), fake, SearchParams{
 		Query: "roof rack",
 		Limit: 20,
-	}); err != nil {
+	}, nil, 0); err != nil {
 		t.Fatalf("searchGlobalWith: %v", err)
 	}
 
@@ -294,7 +294,7 @@ func globalSearchMixedResult() *tg.MessagesMessages {
 
 func TestSearchGlobal_SwitchOff_DropsBroadcastHits(t *testing.T) {
 	f := &fakeSearchInvoker{result: globalSearchMixedResult()}
-	msgs, err := searchGlobalWith(context.Background(), f, SearchParams{Query: "q", Limit: 10})
+	msgs, err := searchGlobalWith(context.Background(), f, SearchParams{Query: "q", Limit: 10}, nil, 0)
 	if err != nil {
 		t.Fatalf("err: %v", err)
 	}
@@ -309,7 +309,7 @@ func TestSearchGlobal_SwitchOff_DropsBroadcastHits(t *testing.T) {
 
 func TestSearchGlobal_SwitchOn_KeepsBroadcastHits(t *testing.T) {
 	f := &fakeSearchInvoker{result: globalSearchMixedResult()}
-	msgs, err := searchGlobalWith(context.Background(), f, SearchParams{Query: "q", Limit: 10, BroadcastContent: BroadcastContentAllowed})
+	msgs, err := searchGlobalWith(context.Background(), f, SearchParams{Query: "q", Limit: 10, BroadcastContent: BroadcastContentAllowed}, nil, 0)
 	if err != nil {
 		t.Fatalf("err: %v", err)
 	}

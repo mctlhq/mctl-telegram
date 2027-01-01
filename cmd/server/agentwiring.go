@@ -199,7 +199,7 @@ func manageDialogLister(pool *telegram.ClientPool, cache *telegram.PeerCache) we
 	return func(ctx context.Context, userID int64) ([]web.ManageDialog, error) {
 		var out []web.ManageDialog
 		err := pool.Borrow(ctx, userID, func(ctx context.Context, c *gotdtelegram.Client) error {
-			dialogs, err := telegram.ListDialogs(ctx, c, 200, "", cache, userID)
+			dialogs, _, err := telegram.ListDialogs(ctx, c, 200, "", cache, userID)
 			if err != nil {
 				return err
 			}

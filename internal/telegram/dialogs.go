@@ -41,34 +41,94 @@ type Dialog struct {
 	IsForum     bool `json:"is_forum,omitempty"`
 }
 
+// dialogQueryScan bounds how many dialogs a query reads. Each page is one
+// messages.getDialogs call, which Telegram rate-limits (issue #995).
+const dialogQueryScan = 500
+
 // ListDialogs returns up to `limit` dialogs from the operator's main dialog
 // list, optionally filtered (case-insensitive substring) by `query`.
 //
+// Telegram returns about a hundred dialogs per call, so the list is paged
+// until limit entries are found or it ends. A query reads up to
+// dialogQueryScan dialogs. The FolderScan says how many were read and whether
+// the result holds every match: Complete is false when the list goes on or
+// matches were cut by limit.
+//
 // When cache and userID are provided it seeds the shared PeerCache with the
-// access_hash for every returned peer, so a follow-up get_messages/send_message
+// access_hash for every peer read, so a follow-up get_messages/send_message
 // for one of these dialogs resolves correctly instead of failing with
 // PEER_ID_INVALID/CHANNEL_INVALID. Pass a nil cache / zero userID to skip seeding.
-func ListDialogs(ctx context.Context, c *telegram.Client, limit int, query string, cache *PeerCache, userID int64) ([]Dialog, error) {
+func ListDialogs(ctx context.Context, c *telegram.Client, limit int, query string, cache *PeerCache, userID int64) ([]Dialog, FolderScan, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	api := c.API()
-	// Ask for enough to fill the page once hidden chats are dropped.
-	res, err := api.MessagesGetDialogs(ctx, &tg.MessagesGetDialogsRequest{
-		Limit:      widenForHidden(ctx, limit, 200),
-		OffsetPeer: &tg.InputPeerEmpty{},
-	})
-	if err != nil {
-		return nil, fmt.Errorf("MessagesGetDialogs: %w", err)
-	}
+	return listDialogsPaged(ctx, folderFetch(ctx, c.API(), cache, userID), limit, query)
+}
 
-	users, chats, dialogs := decodeDialogsResult(res)
-	seedPeerCache(cache, userID, users, chats)
-	out := dropHiddenDialogs(ctx, dialogEntries(dialogs, users, chats, dialogsTopMessages(res), query))
+// listDialogsPaged is ListDialogs over an explicit page fetcher. A failed
+// first page is an error; a later one ends the listing as incomplete, since
+// what was already read is still right.
+func listDialogsPaged(ctx context.Context, fetch func(*tg.MessagesGetDialogsRequest) (tg.MessagesDialogsClass, error), limit int, query string) ([]Dialog, FolderScan, error) {
+	budget := widenForHidden(ctx, limit, 200)
+	if query != "" {
+		budget = dialogQueryScan
+	}
+	out := make([]Dialog, 0, limit)
+	seen := map[string]bool{}
+	scan := FolderScan{}
+	req := &tg.MessagesGetDialogsRequest{OffsetPeer: &tg.InputPeerEmpty{}}
+	read := 0
+	for first := true; len(out) < limit && (first || read < budget); first = false {
+		req.Limit = folderPageSize
+		res, err := fetch(req)
+		if err != nil {
+			if first {
+				return nil, FolderScan{}, err
+			}
+			break
+		}
+		page := folderPageOf(res, folderSpec{}, false, time.Time{}, "")
+		if page.total < 0 {
+			break
+		}
+		users, chats, dialogs := decodeDialogsResult(res)
+		fresh := 0
+		var entries []Dialog
+		for _, d := range dialogEntries(dialogs, users, chats, dialogsTopMessages(res), "") {
+			// Pinned dialogs can come back on a later page.
+			if seen[d.ID] {
+				continue
+			}
+			seen[d.ID] = true
+			fresh++
+			if matchesQuery(d, query) {
+				entries = append(entries, d)
+			}
+		}
+		out = append(out, dropHiddenDialogs(ctx, entries)...)
+		read += page.scanned
+		scan.Scanned += fresh
+		if _, whole := res.(*tg.MessagesDialogs); whole || read >= page.total {
+			scan.Complete = true
+			break
+		}
+		next, ok := page.next()
+		if !ok || fresh == 0 {
+			break
+		}
+		req = next
+	}
 	if len(out) > limit {
 		out = out[:limit]
+		scan.Complete = false
 	}
-	return out, nil
+	return out, scan, nil
+}
+
+func matchesQuery(d Dialog, query string) bool {
+	q := strings.ToLower(query)
+	return q == "" || strings.Contains(strings.ToLower(d.Title), q) ||
+		strings.Contains(strings.ToLower(d.Username), q)
 }
 
 // dialogEntries maps MessagesGetDialogs dialogs (plus the sibling message
@@ -89,8 +149,7 @@ func dialogEntries(dialogs []tg.DialogClass, users map[int64]*tg.User, chats map
 		if ts, ok := lastMessageDateFor(d, dates); ok {
 			entry.LastMessageDate = ts
 		}
-		if query != "" && !strings.Contains(strings.ToLower(entry.Title), strings.ToLower(query)) &&
-			!strings.Contains(strings.ToLower(entry.Username), strings.ToLower(query)) {
+		if !matchesQuery(*entry, query) {
 			continue
 		}
 		out = append(out, *entry)
