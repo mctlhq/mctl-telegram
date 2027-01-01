@@ -182,6 +182,7 @@ func TestListDialogsPagedListChanged(t *testing.T) {
 		top  func() (tg.MessagesDialogsClass, error)
 	}{
 		{name: "new chat on top", top: func() (tg.MessagesDialogsClass, error) { return dialogPage(900, 900, 150), nil }},
+		{name: "list grew below the top", top: func() (tg.MessagesDialogsClass, error) { return dialogPage(1, 100, 151), nil }},
 		{name: "second look fails", top: func() (tg.MessagesDialogsClass, error) { return nil, errors.New("FLOOD_WAIT") }},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -299,5 +300,29 @@ func TestListDialogsPagedUnnamedDialog(t *testing.T) {
 	got, scan, err = listDialogsPaged(t.Context(), fetch, 200, "")
 	if err != nil || len(got) != 149 || scan.Complete {
 		t.Errorf("got %d dialogs, %+v, %v, want 149 incomplete", len(got), scan, err)
+	}
+}
+
+// On a list of three pages a chat at rank 120 is deleted after page two and one
+// from further down gets a message and moves to the top: the count matches, the
+// listing is not complete.
+func TestListDialogsPagedMoveToTopAfterSecondPage(t *testing.T) {
+	ids := make([]int, 250)
+	for i := range ids {
+		ids[i] = i + 1
+	}
+	list := liveList(&ids)
+	var calls int
+	fetch := func(req *tg.MessagesGetDialogsRequest) (tg.MessagesDialogsClass, error) {
+		if calls++; calls == 3 {
+			ids = slices.Delete(ids, 119, 120)
+			moved := ids[229]
+			ids = slices.Insert(slices.Delete(ids, 229, 230), 0, moved)
+		}
+		return list(req)
+	}
+	_, scan, err := listDialogsPaged(t.Context(), fetch, 10, "no such chat")
+	if err != nil || calls != 4 || scan.Scanned != 249 || scan.Complete {
+		t.Errorf("%+v, %v after %d calls, want 249 read and incomplete", scan, err, calls)
 	}
 }

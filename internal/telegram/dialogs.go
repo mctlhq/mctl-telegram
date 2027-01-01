@@ -172,7 +172,9 @@ func listDialogsPaged(ctx context.Context, fetch func(*tg.MessagesGetDialogsRequ
 }
 
 // unreadOnTop reports whether the top of the list now holds a dialog the pages
-// did not: one created, or moved up by a new message, while they were read.
+// did not: one created, or moved up by a new message, while they were read. It
+// also reports a list that now counts more dialogs than were read, wherever in
+// it the new ones are.
 // Telegram gives no snapshot, and without this a deleted chat could make up the
 // count for it. A failed or unusable answer counts as unread, since the listing
 // cannot then be called complete.
@@ -184,6 +186,9 @@ func unreadOnTop(fetch func(*tg.MessagesGetDialogsRequest) (tg.MessagesDialogsCl
 	}
 	_, _, dialogs := decodeDialogsResult(res)
 	if len(dialogs) == 0 {
+		return true
+	}
+	if slice, ok := res.(*tg.MessagesDialogsSlice); ok && slice.Count > len(counted) {
 		return true
 	}
 	for _, dc := range dialogs {
