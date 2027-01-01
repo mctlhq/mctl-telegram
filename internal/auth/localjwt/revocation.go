@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mctlhq/mctl-telegram/internal/auth"
 	"github.com/mctlhq/mctl-telegram/internal/db"
 )
 
@@ -56,10 +57,9 @@ const RevocationRefreshTimeout = 5 * time.Second
 // RevocationRefreshInterval is how often RunRefresher reloads the denylist,
 // independently of traffic. Two reasons, both from #1346's outage shape:
 //
-//   - Workers exit on their first 401 and come back only through
-//     CrashLoopBackOff (up to 5 minutes apart), so request-driven refreshes
-//     stop almost as soon as an outage starts. A store failure must still be
-//     observed at a rate the server sets: one read per interval.
+//   - Request traffic is no measure of an outage: refused clients back off
+//     or stop. A store failure must still be observed at a rate the server
+//     sets: one read per interval.
 //   - A snapshot kept younger than the TTL means the request path almost
 //     never refreshes inline, so a healthy but slow store adds no latency
 //     to token checks.
@@ -76,6 +76,13 @@ var errRefreshDeadline = errors.New("revocation refresh read exceeded Revocation
 // MaxRevocationSnapshotAge is available: the latest refresh failed, or the
 // read that produced the newest snapshot took longer than the bound.
 var ErrRevocationSnapshotTooOld = errors.New("revocation cache snapshot is older than its bound")
+
+// ErrRevocationUnverifiable is wrapped by every RevocationCache error: the
+// denylist could not be read (never loaded, cold-start refresh failed, or
+// the snapshot is past its bound), so the token is neither "revoked" nor
+// "not revoked". It wraps auth.ErrUnverifiable, which callers answer with a
+// retryable 503 rather than 401.
+var ErrRevocationUnverifiable = fmt.Errorf("%w: revocation state could not be read", auth.ErrUnverifiable)
 
 // RevocationCache is an in-memory, mutex-protected view of
 // worker_token_revocations, lazily refreshed from
@@ -157,7 +164,7 @@ func (c *RevocationCache) SetRefreshErrorHook(f func()) {
 // request instead of treating an unreachable revocation store as "nothing is
 // revoked". Once the cache has populated at least once, a later refresh
 // failure is tolerated and the last good snapshot is served, so a short DB
-// blip does not turn every worker-token request into a 401 — but only while
+// blip does not refuse every worker-token request — but only while
 // that snapshot is younger than MaxRevocationSnapshotAge. An older snapshot
 // is an error, never "not revoked" (#1346).
 func (c *RevocationCache) IsRevoked(ctx context.Context, jti string, telegramID int64, issuedAt time.Time) (bool, error) {
@@ -184,7 +191,7 @@ func (c *RevocationCache) check(ctx context.Context, jti string, checkJti bool, 
 
 	if stale {
 		if err := c.refresh(ctx); err != nil && !wasPopulated {
-			return false, fmt.Errorf("revocation cache cold-start refresh: %w", err)
+			return false, fmt.Errorf("%w: revocation cache cold-start refresh: %w", ErrRevocationUnverifiable, err)
 		}
 	}
 
@@ -225,10 +232,10 @@ func (c *RevocationCache) lookup(jti string, checkJti bool, telegramID int64, is
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.populated {
-		return false, false, errors.New("revocation cache never populated")
+		return false, false, fmt.Errorf("%w: revocation cache never populated", ErrRevocationUnverifiable)
 	}
 	if age := c.now().Sub(c.readStartedAt); age > MaxRevocationSnapshotAge {
-		return false, true, fmt.Errorf("%w: %s old, bound %s", ErrRevocationSnapshotTooOld, age.Round(time.Millisecond), MaxRevocationSnapshotAge)
+		return false, true, fmt.Errorf("%w: %w: %s old, bound %s", ErrRevocationUnverifiable, ErrRevocationSnapshotTooOld, age.Round(time.Millisecond), MaxRevocationSnapshotAge)
 	}
 	if checkJti {
 		if _, ok := c.jtis[jti]; ok {

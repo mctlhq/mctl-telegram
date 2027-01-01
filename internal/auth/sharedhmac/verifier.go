@@ -168,7 +168,12 @@ func (p *Provider) Authenticate(r *http.Request) (*auth.Identity, error) {
 	scopes := deriveScopes(payload.Groups, p.Groups2Scopes)
 	uid, err := p.Store.EnsureUser(r.Context(), payload.Subject, "", "mctl-api")
 	if err != nil {
-		return nil, fmt.Errorf("ensure user: %w", err)
+		// An empty subject is a decided refusal by the store's own input
+		// check; anything else is a failed read or write.
+		if payload.Subject == "" {
+			return nil, fmt.Errorf("ensure user: %w", err)
+		}
+		return nil, fmt.Errorf("ensure user: %w: %w", auth.ErrUnverifiable, err)
 	}
 	return &auth.Identity{
 		UserID:      uid,

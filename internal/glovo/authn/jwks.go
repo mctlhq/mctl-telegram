@@ -35,6 +35,8 @@ type jwksCache struct {
 	loaded      bool
 	fetchedAt   time.Time
 	lastAttempt time.Time
+	// lastFailed: the latest attempt did not yield a key set.
+	lastFailed bool
 }
 
 func newJWKSCache(url string, client *http.Client, now func() time.Time) *jwksCache {
@@ -55,6 +57,8 @@ func (c *jwksCache) Loaded() bool {
 func (c *jwksCache) refresh(ctx context.Context) error {
 	c.mu.Lock()
 	c.lastAttempt = c.now()
+	// Until this attempt succeeds, it counts as failed.
+	c.lastFailed = true
 	c.mu.Unlock()
 
 	ctx, cancel := context.WithTimeout(ctx, jwksFetchTimeout)
@@ -87,12 +91,15 @@ func (c *jwksCache) refresh(ctx context.Context) error {
 	c.set = set
 	c.loaded = true
 	c.fetchedAt = c.now()
+	c.lastFailed = false
 	c.mu.Unlock()
 	return nil
 }
 
 // key returns the public key for kid. An unknown kid triggers at most one
 // refetch per jwksMinRefetch; a stale cache is refreshed after jwksTTL.
+// (nil, nil) means the set was read and does not hold kid; an error means it
+// could not be read.
 func (c *jwksCache) key(ctx context.Context, kid string) (*jose.JSONWebKey, error) {
 	c.mu.Lock()
 	loaded, stale := c.loaded, c.now().Sub(c.fetchedAt) > jwksTTL
@@ -105,12 +112,10 @@ func (c *jwksCache) key(ctx context.Context, kid string) (*jose.JSONWebKey, erro
 	if k := c.lookup(kid); k != nil {
 		return k, nil
 	}
-	if err := c.refreshThrottled(ctx); err == nil {
-		if k := c.lookup(kid); k != nil {
-			return k, nil
-		}
+	if err := c.refreshThrottled(ctx); err != nil {
+		return nil, err
 	}
-	return nil, nil
+	return c.lookup(kid), nil
 }
 
 var errJWKSBackoff = errors.New("jwks refresh throttled")
@@ -125,9 +130,10 @@ func (c *jwksCache) refreshThrottled(ctx context.Context) error {
 	now := c.now()
 	fresh := c.loaded && now.Sub(c.fetchedAt) <= jwksTTL
 	recent := !c.lastAttempt.IsZero() && now.Sub(c.lastAttempt) < jwksMinRefetch
+	failed := c.lastFailed
 	c.mu.Unlock()
 	if recent {
-		if fresh {
+		if fresh && !failed {
 			return nil
 		}
 		return errJWKSBackoff

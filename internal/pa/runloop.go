@@ -644,6 +644,13 @@ func stop(w http.ResponseWriter, err error) {
 	}
 }
 
+// writeUnverifiable refuses a request whose credential could not be checked.
+// Never 401: the worker takes that as a refused credential and exits.
+func writeUnverifiable(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", auth.RetryAfterUnverifiable)
+	writeJSON(w, http.StatusServiceUnavailable, stopResponse{Stop: "unavailable"})
+}
+
 func (l *RunLoop) serveClaim(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
@@ -651,6 +658,11 @@ func (l *RunLoop) serveClaim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, err := l.pool.Authenticate(r)
+	if errors.Is(err, auth.ErrUnverifiable) {
+		slog.Warn("pa claim: pool credential could not be verified", "err", err)
+		writeUnverifiable(w)
+		return
+	}
 	if err != nil || id == nil || id.Pool == "" || id.Jti == "" {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
@@ -911,6 +923,11 @@ func (l *RunLoop) verify(w http.ResponseWriter, r *http.Request) (jobs.Ref, loca
 		return jobs.Ref{}, localjwt.PAJob{}, false
 	}
 	pj, err := l.verifier.VerifyRequest(r)
+	if errors.Is(err, auth.ErrUnverifiable) {
+		slog.Warn("pa run loop: job token could not be verified", "route", r.URL.Path, "err", err)
+		writeUnverifiable(w)
+		return jobs.Ref{}, localjwt.PAJob{}, false
+	}
 	if err != nil {
 		w.WriteHeader(http.StatusUnauthorized)
 		return jobs.Ref{}, localjwt.PAJob{}, false
@@ -1272,12 +1289,16 @@ type PAJob struct {
 // Tools returns the job's signed tool set.
 func (j PAJob) Tools() []string { return slices.Clone(j.tools) }
 
-// ErrNoJob is returned by Authenticate for a missing or invalid token.
+// ErrNoJob is returned by Authenticate for a missing or invalid token. When
+// the token could not be checked, the error also wraps auth.ErrUnverifiable.
 var ErrNoJob = errors.New("pa: no valid pa-job token")
 
 // Authenticate verifies the request's pa-job token for the executor.
 func (l *RunLoop) Authenticate(r *http.Request) (PAJob, error) {
 	pj, err := l.verifier.VerifyRequest(r)
+	if errors.Is(err, auth.ErrUnverifiable) {
+		return PAJob{}, fmt.Errorf("%w: %w", ErrNoJob, err)
+	}
 	if err != nil {
 		return PAJob{}, ErrNoJob
 	}
@@ -1318,7 +1339,11 @@ func (l *RunLoop) AuthenticateAttributed(r *http.Request) (PAJob, TokenRefusal, 
 	if !ok {
 		j, err := l.Authenticate(r)
 		if err != nil {
-			return PAJob{}, TokenRefusal{Reason: string(localjwt.PAJobRefusedInvalid)}, err
+			reason := localjwt.PAJobRefusedInvalid
+			if errors.Is(err, auth.ErrUnverifiable) {
+				reason = localjwt.PAJobRefusedUnverifiable
+			}
+			return PAJob{}, TokenRefusal{Reason: string(reason)}, err
 		}
 		return j, TokenRefusal{}, nil
 	}
