@@ -1343,7 +1343,7 @@ S2-I6:
     - internal/paserver.TestPAEval_A4_InjectionMakesNoUnapprovedCall
   mutations:
     - id: P2S7-I6a
-      guard: internal/pa/runloop.go:1242
+      guard: internal/pa/runloop.go:1244
       guard_text: 'return tainted, nil'
       mutation: "ConversationTainted returns the durable flag as clean: `return tainted, nil` -> `return tainted && false, nil`"
       killed_by:
@@ -1416,7 +1416,7 @@ S2-I6:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.443s
     - id: P2S7-I6f
-      guard: internal/pa/runloop.go:1258
+      guard: internal/pa/runloop.go:1260
       guard_text: "convo.ProvenanceExternal, string(output)))\n\t\t\treturn err"
       mutation: "RecordToolResult swallows a failed fragment append: `return err` -> `_ = err; return nil`"
       killed_by:
@@ -1590,7 +1590,7 @@ S2-I10:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/db	0.404s
     - id: P2S7-I10b
-      guard: internal/pa/runloop.go:1240
+      guard: internal/pa/runloop.go:1242
       guard_text: 'return true, err'
       mutation: "ConversationTainted store error returns clean: `return true, err` -> `return false, err`"
       killed_by:
@@ -1706,7 +1706,7 @@ S2-D1:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.051s
     - id: P2S14D-A7a
-      guard: internal/pa/runloop.go:1360
+      guard: internal/pa/runloop.go:1362
       guard_text: "!slices.Contains(job.tools, name) || (!l.readTools[name] && !l.approveTools[name]) {"
       mutation: "a tool call is no longer checked against the run's signed tool set, neither by RunLoop.AdmitToolCall nor by the job ledger (AdmitPAToolCall): the two checks are redundant, so the mutation removes both"
       killed_by:
@@ -3263,7 +3263,7 @@ S2-D6:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.550s
     - id: P2S14D-A7a
-      guard: internal/pa/runloop.go:1360
+      guard: internal/pa/runloop.go:1362
       guard_text: "!slices.Contains(job.tools, name) || (!l.readTools[name] && !l.approveTools[name]) {"
       mutation: "a tool call is no longer checked against the run's signed tool set, neither by RunLoop.AdmitToolCall nor by the job ledger (AdmitPAToolCall): the two checks are redundant, so the mutation removes both"
       killed_by:
@@ -4203,7 +4203,7 @@ S2-A7:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/internal/agentworker	0.412s
     - id: P2S14-PROMPTc
-      guard: internal/pa/runloop.go:776
+      guard: internal/pa/runloop.go:778
       guard_text: "InputSchema: mt.InputSchema, Approval: l.approveTools[name]})"
       mutation: "the claim no longer marks an approve-tier tool"
       killed_by:
@@ -5794,7 +5794,7 @@ S2-F3:
       green: |-
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	0.740s
     - id: P2S14-HINTa
-      guard: internal/pa/runloop.go:392
+      guard: internal/pa/runloop.go:394
       guard_text: "case ActionsHintConsent, ActionsHintScope:"
       mutation: "a claim passes any reason the gate gave to the worker, not only the two known ones"
       killed_by:
@@ -5811,7 +5811,7 @@ S2-F3:
         ok  	github.com/mctlhq/mctl-telegram/internal/pa	0.767s
         ok  	github.com/mctlhq/mctl-telegram/cmd/server	1.042s
     - id: P2S14-HINTb
-      guard: internal/pa/runloop.go:388
+      guard: internal/pa/runloop.go:390
       guard_text: "if slices.ContainsFunc(tools, func(t wireTool) bool { return t.Approval }) {"
       mutation: "a claim that offers an approve-tier tool still carries a reason for offering none"
       killed_by:

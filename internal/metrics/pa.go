@@ -108,12 +108,13 @@ var PAFailureReasons = []string{
 
 type paCollectors struct {
 	// phases is where a run's time went, per phase (internal/pa/timing.go).
-	phases      *prometheus.HistogramVec
-	unanswered  *prometheus.HistogramVec
-	traceDrops  prometheus.Counter
-	observed    *prometheus.CounterVec
-	workerStage *prometheus.HistogramVec
-	jobFailures *prometheus.CounterVec
+	phases                *prometheus.HistogramVec
+	unanswered            *prometheus.HistogramVec
+	traceDrops            prometheus.Counter
+	observed              *prometheus.CounterVec
+	workerStage           *prometheus.HistogramVec
+	jobFailures           *prometheus.CounterVec
+	operatorAlertFailures prometheus.Counter
 
 	// Usage telemetry (#1446). Observational only.
 	workerAttempts *prometheus.CounterVec
@@ -174,6 +175,10 @@ func newPACollectors() *paCollectors {
 			Name: "mctl_pa_job_failures_total",
 			Help: "Personal Assistant runs that ended without an answer, by closed failure reason.",
 		}, []string{"reason"}),
+		operatorAlertFailures: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "mctl_pa_operator_alert_failures_total",
+			Help: "Failed attempts to send a PA run-failure alert to a configured admin (TG_LOGIN_ADMINS), one per admin per failed send.",
+		}),
 		workerAttempts: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "mctl_pa_worker_model_attempts_total",
 			Help: "PA provider attempts by configured model, returned-model class (same, different or absent: the provider's model field against AGENT_MODEL), outcome and whether the provider reported usage.",
@@ -280,7 +285,7 @@ func newPACollectors() *paCollectors {
 }
 
 func (c *paCollectors) collectors() []prometheus.Collector {
-	return []prometheus.Collector{c.phases, c.unanswered, c.traceDrops, c.observed, c.workerStage, c.jobFailures, c.workerAttempts, c.workerTokens, c.workerCost, c.workerRunUsage, c.settledTotal, c.settledHist, c.usageReports, c.settledTokens, c.updates, c.outbox, c.answers, c.checks, c.problemChecks, c.up, c.ok, c.lastOK, c.problem, c.pending, c.lastErr}
+	return []prometheus.Collector{c.phases, c.unanswered, c.traceDrops, c.observed, c.workerStage, c.jobFailures, c.operatorAlertFailures, c.workerAttempts, c.workerTokens, c.workerCost, c.workerRunUsage, c.settledTotal, c.settledHist, c.usageReports, c.settledTokens, c.updates, c.outbox, c.answers, c.checks, c.problemChecks, c.up, c.ok, c.lastOK, c.problem, c.pending, c.lastErr}
 }
 
 // CountPAJobFailure counts one PA run that ended without an answer. Satisfies
@@ -293,6 +298,12 @@ func (r *Registry) CountPAJobFailure(reason string) {
 		}
 	}
 	r.pa.jobFailures.WithLabelValues("abandoned").Inc()
+}
+
+// CountPAOperatorAlertFailed counts one failed attempt to send a PA
+// run-failure alert to a configured admin. Satisfies pa.FailureCounter.
+func (r *Registry) CountPAOperatorAlertFailed() {
+	r.pa.operatorAlertFailures.Inc()
 }
 
 // CountPAUpdate counts one webhook delivery. Satisfies pa.Counter.

@@ -106,6 +106,29 @@ func TestPACounters_PreCreated(t *testing.T) {
 	}
 }
 
+// TestPAOperatorAlertFailures_Counts: CountPAOperatorAlertFailed exists at
+// zero (so the alert rule can tell "no admin configured" from "never
+// failed") and moves once per call, independently of CountPAJobFailure.
+func TestPAOperatorAlertFailures_Counts(t *testing.T) {
+	r := New()
+	if testutil.ToFloat64(r.pa.operatorAlertFailures) != 0 {
+		t.Fatal("mctl_pa_operator_alert_failures_total not pre-created at 0")
+	}
+	r.CountPAOperatorAlertFailed()
+	if got := testutil.ToFloat64(r.pa.operatorAlertFailures); got != 1 {
+		t.Fatalf("mctl_pa_operator_alert_failures_total = %v, want 1", got)
+	}
+	r.CountPAOperatorAlertFailed()
+	if got := testutil.ToFloat64(r.pa.operatorAlertFailures); got != 2 {
+		t.Fatalf("mctl_pa_operator_alert_failures_total = %v, want 2", got)
+	}
+	// Distinct from mctl_pa_job_failures_total: one failed alert send is
+	// not a job failure.
+	if got := testutil.ToFloat64(r.pa.jobFailures.WithLabelValues("abandoned")); got != 0 {
+		t.Fatalf("job failures moved with the alert counter: %v", got)
+	}
+}
+
 // TestPAWebhookProblemChecks_CountsChecks: the counter moves once per
 // readable check that found the problem, survives an unreadable check, and
 // exists at zero from the monitor start, so MctlPAWebhookMisconfigured can
