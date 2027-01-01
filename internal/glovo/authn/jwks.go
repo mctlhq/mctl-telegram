@@ -75,24 +75,33 @@ func (c *jwksCache) Loaded() bool {
 	return c.loaded
 }
 
-// refresh fetches unconditionally, for startup and readiness. It obeys the
-// caller's context. A caller whose context has ended sends nothing, and a read
-// cut short by it (cancel or deadline; not jwksFetchTimeout) is not recorded: lastFailed describes the endpoint only.
+// refresh fetches unconditionally, for startup and readiness. A caller whose
+// context has already ended sends nothing.
 func (c *jwksCache) refresh(ctx context.Context) error {
 	if err := c.lock(ctx); err != nil {
 		return err
 	}
-	defer c.unlock()
-	c.mu.Lock()
-	attempt, failed := c.lastAttempt, c.lastFailed
-	c.mu.Unlock()
-	err := c.fetch(ctx)
-	if err != nil && ctx.Err() != nil {
-		c.mu.Lock()
-		c.lastAttempt, c.lastFailed = attempt, failed
-		c.mu.Unlock()
+	return c.fetchAndUnlock(ctx)
+}
+
+// fetchAndUnlock runs one read and releases flight when it ends. The read is
+// shared with everyone queued behind it, so it runs on its own, bounded by
+// jwksFetchTimeout: a caller that goes away does not cut it short, and waits
+// for it no longer than its context. What gets recorded is therefore always
+// what the endpoint answered, never why a caller left.
+func (c *jwksCache) fetchAndUnlock(ctx context.Context) error {
+	done := make(chan error, 1)
+	shared := context.WithoutCancel(ctx)
+	go func() {
+		defer c.unlock()
+		done <- c.fetch(shared)
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
 	}
-	return err
 }
 
 // fetch reads the key set within jwksFetchTimeout. The caller holds flight.
@@ -182,21 +191,7 @@ func (c *jwksCache) refreshThrottled(ctx context.Context) error {
 		}
 		return errJWKSBackoff
 	}
-	// A request's read is shared with everyone queued behind it, so a client
-	// that goes away does not cut it short: it runs on its own, and this
-	// caller waits for it no longer than its context.
-	done := make(chan error, 1)
-	shared := context.WithoutCancel(ctx)
-	go func() {
-		defer c.unlock()
-		done <- c.fetch(shared)
-	}()
-	select {
-	case err := <-done:
-		return err
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	return c.fetchAndUnlock(ctx)
 }
 
 func (c *jwksCache) lookup(kid string) *jose.JSONWebKey {

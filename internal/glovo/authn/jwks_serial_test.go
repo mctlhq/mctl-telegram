@@ -65,28 +65,29 @@ func TestJWKSCanceledCallerSendsNothing(t *testing.T) {
 	}
 }
 
-// Cancellation midway: Refresh returns at once and records nothing; a
-// request's shared read runs to its end without holding the caller.
-func TestJWKSCancelMidRead(t *testing.T) {
-	for _, shared := range []bool{false, true} {
-		entered, release := make(chan struct{}, 2), make(chan struct{})
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			entered <- struct{}{}
-			<-release
-			_, _ = w.Write([]byte(`{"keys":[]}`))
-		}))
-		c := newJWKSCache(srv.URL, srv.Client(), time.Now)
-		f := c.refresh
-		if shared {
-			f = c.refreshThrottled
-		}
-		ctx, cancel := context.WithCancel(context.Background())
-		done := make(chan error, 1)
-		go func() { done <- f(ctx) }()
-		<-entered
-		cancel()
-		if shared {
-			// The caller leaves at once; the read it started goes on.
+// A caller that leaves midway, by cancel or deadline, returns at once; the
+// read goes on and what it records is the endpoint's own answer, success or
+// failure.
+func TestJWKSLeavingCallerDoesNotDecideTheOutcome(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusServiceUnavailable} {
+		for _, shared := range []bool{false, true} {
+			entered, release := make(chan struct{}, 2), make(chan struct{})
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				entered <- struct{}{}
+				<-release
+				w.WriteHeader(status)
+				_, _ = w.Write([]byte(`{"keys":[]}`))
+			}))
+			c := newJWKSCache(srv.URL, srv.Client(), time.Now)
+			f := c.refresh
+			if shared {
+				f = c.refreshThrottled
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan error, 1)
+			go func() { done <- f(ctx) }()
+			<-entered
+			cancel()
 			select {
 			case err := <-done:
 				if !errors.Is(err, context.Canceled) {
@@ -101,26 +102,12 @@ func TestJWKSCancelMidRead(t *testing.T) {
 				t.Fatal(err)
 			}
 			c.unlock()
-			if !c.Loaded() {
-				t.Error("the shared read was cut short")
+			ok := status == http.StatusOK
+			if c.Loaded() != ok || c.lastFailed == ok || c.lastAttempt.IsZero() {
+				t.Errorf("status %d: loaded %v, failed %v", status, c.Loaded(), c.lastFailed)
 			}
-		} else {
-			select {
-			case err := <-done:
-				if err == nil {
-					t.Error("canceled Refresh succeeded")
-				}
-			case <-time.After(2 * time.Second):
-				t.Error("canceled Refresh did not return")
-			}
-			c.mu.Lock()
-			if c.lastFailed || !c.lastAttempt.IsZero() {
-				t.Error("canceled Refresh was recorded as an attempt")
-			}
-			c.mu.Unlock()
-			close(release)
+			srv.Close()
 		}
-		srv.Close()
 	}
 }
 
@@ -143,25 +130,5 @@ func TestJWKSWaitingObeysDeadline(t *testing.T) {
 			t.Fatalf("%s still waits after its deadline", name)
 		}
 		cancel()
-	}
-}
-
-// A Refresh cut short by its caller's deadline observed nothing about the
-// endpoint, so it records nothing either.
-func TestJWKSRefreshDeadlineIsNotRecorded(t *testing.T) {
-	release := make(chan struct{})
-	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
-	defer srv.Close()
-	defer close(release)
-	c := newJWKSCache(srv.URL, srv.Client(), time.Now)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	defer cancel()
-	if err := c.refresh(ctx); err == nil {
-		t.Fatal("refresh succeeded past its deadline")
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.lastFailed || !c.lastAttempt.IsZero() {
-		t.Fatal("recorded as a failed attempt")
 	}
 }
