@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.177.0](https://github.com/mctlhq/mctl-telegram/compare/0.176.0...0.177.0) (2027-01-01)
+
+
+### Features
+
+* **telegram:** page list_dialogs and report dialog_scan ([51b50af](https://github.com/mctlhq/mctl-telegram/commit/51b50af12059bfdd49b34a9f3272bceacf5894f7))
+
+
+### Bug Fixes
+
+* **telegram:** always ask for a full dialog page ([82f5eed](https://github.com/mctlhq/mctl-telegram/commit/82f5eedb5b1797e5f635af599288195ec318fcea))
+* **telegram:** compare the count when confirming a paged listing ([a312032](https://github.com/mctlhq/mctl-telegram/commit/a31203275eb2e6b2e608455f7dbb841fe1f8790d))
+* **telegram:** confirm a paged dialog listing and bound its calls ([c667475](https://github.com/mctlhq/mctl-telegram/commit/c667475b10dbddf9bdbf6beba05696f4fe6e3931))
+* **telegram:** do not call a listing complete when a dialog was dropped ([6dc97f5](https://github.com/mctlhq/mctl-telegram/commit/6dc97f5b4f5017dd8bde4643e435fdc8573a87da))
+* **telegram:** do not count unnamed dialogs and state the live-list limit ([3a791c3](https://github.com/mctlhq/mctl-telegram/commit/3a791c3f6094bafdaefe7dbfaec3fc6a3be740de))
+
 ## [0.176.0](https://github.com/mctlhq/mctl-telegram/compare/0.175.2...0.176.0) (2027-01-01)
 
 
