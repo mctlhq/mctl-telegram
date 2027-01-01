@@ -3155,24 +3155,36 @@ const refreshLogClientIDMax = 256
 // endpoint is unauthenticated and a confused client can send its refresh token,
 // or anything else, in this field. So the text is written only when this server
 // knows the client itself: it is registered, or its metadata document was just
-// verified. Everything else is "unrecognized".
+// verified. Everything else is "unrecognized", or "unverified" when the
+// registration could not be read. The result is at most refreshLogClientIDMax.
 func (s *Server) presentedClientID(ctx context.Context, clientID string, cimdVerified bool) string {
 	if clientID == "" {
 		return ""
 	}
 	if cimdVerified {
 		// A URL; drop its query and fragment.
-		return redirectForLog(clientID)
+		return truncateLogClientID(redirectForLog(clientID))
 	}
 	s.mu.Lock()
 	_, known := s.clients[clientID]
 	s.mu.Unlock()
 	if !known && s.useDB {
 		_, err := s.store.GetClientReg(ctx, clientID)
+		if err != nil && !errors.Is(err, db.ErrOAuthNotFound) {
+			// A failed read says nothing about whether the client exists.
+			return "unverified"
+		}
 		known = err == nil
 	}
 	if !known {
 		return "unrecognized"
+	}
+	return truncateLogClientID(clientID)
+}
+
+func truncateLogClientID(clientID string) string {
+	if len(clientID) > refreshLogClientIDMax {
+		return clientID[:refreshLogClientIDMax]
 	}
 	return clientID
 }
@@ -3186,16 +3198,15 @@ func (s *Server) logRefreshRefused(reason, clientID, familyID string, userID int
 	s.logger().Warn("oauth: refresh refused", append(refreshLogAttrs(reason, clientID, familyID, userID), extra...)...)
 }
 
-// logRefreshFailed is logRefreshRefused for a fault on the server's side.
+// logRefreshFailed is logRefreshRefused for a fault on the server's side. err
+// comes from a database call (a pgx message carries no parameter values) or from
+// minting, which returns policy and signing errors; neither holds a credential.
 func (s *Server) logRefreshFailed(reason, clientID, familyID string, userID int64, err error) {
 	s.logger().Error("oauth: refresh failed", append(refreshLogAttrs(reason, clientID, familyID, userID), "err", err)...)
 }
 
 func refreshLogAttrs(reason, clientID, familyID string, userID int64) []any {
-	if len(clientID) > refreshLogClientIDMax {
-		clientID = clientID[:refreshLogClientIDMax]
-	}
-	attrs := []any{"reason", reason, "client_id", clientID}
+	attrs := []any{"reason", reason, "client_id", truncateLogClientID(clientID)}
 	if familyID != "" {
 		attrs = append(attrs, "family_id", familyID)
 	}

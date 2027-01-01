@@ -2,6 +2,7 @@ package oauth
 
 import (
 	"bytes"
+	"context"
 	"log/slog"
 	"net/url"
 	"strings"
@@ -80,4 +81,24 @@ func TestToken_RefreshRefusalIsLogged(t *testing.T) {
 	second := authCodeTokens(t, srv, mux)["refresh_token"].(string)
 	srv.clock = func() time.Time { return base.Add(srv.cfg.RefreshTokenTTL + time.Hour) }
 	want(refresh(second, "claude.ai"), "expired")
+}
+
+// A registration that cannot be read must not be reported as absent.
+func TestPresentedClientID_LookupFailureIsUnverified(t *testing.T) {
+	ctx := context.Background()
+	id := dynamicClientIDPrefix + "not-registered"
+
+	if got := newTestServer(t).presentedClientID(ctx, id, false); got != "unrecognized" {
+		t.Errorf("absent client = %q, want unrecognized", got)
+	}
+	// The SQLite test store has no registration table, so in database mode
+	// every read fails with something other than "not found".
+	srv := newTestServer(t, func(c *Config) { c.UseDBForOAuth = true })
+	if got := srv.presentedClientID(ctx, id, false); got != "unverified" {
+		t.Errorf("failed lookup = %q, want unverified", got)
+	}
+	long := "https://client.example/" + strings.Repeat("a", 2*refreshLogClientIDMax)
+	if got := srv.presentedClientID(ctx, long, true); len(got) != refreshLogClientIDMax {
+		t.Errorf("verified URL client_id length = %d, want %d", len(got), refreshLogClientIDMax)
+	}
 }
