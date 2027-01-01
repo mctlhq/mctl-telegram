@@ -76,8 +76,8 @@ func (c *jwksCache) Loaded() bool {
 }
 
 // refresh fetches unconditionally, for startup and readiness. It obeys the
-// caller's context. A canceled caller sends nothing, and a read it cancels
-// midway is not recorded: lastFailed describes the endpoint only.
+// caller's context. A caller whose context has ended sends nothing, and a read
+// cut short by it (cancel or deadline; not jwksFetchTimeout) is not recorded: lastFailed describes the endpoint only.
 func (c *jwksCache) refresh(ctx context.Context) error {
 	if err := c.lock(ctx); err != nil {
 		return err
@@ -87,7 +87,7 @@ func (c *jwksCache) refresh(ctx context.Context) error {
 	attempt, failed := c.lastAttempt, c.lastFailed
 	c.mu.Unlock()
 	err := c.fetch(ctx)
-	if err != nil && errors.Is(ctx.Err(), context.Canceled) {
+	if err != nil && ctx.Err() != nil {
 		c.mu.Lock()
 		c.lastAttempt, c.lastFailed = attempt, failed
 		c.mu.Unlock()

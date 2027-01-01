@@ -145,3 +145,23 @@ func TestJWKSWaitingObeysDeadline(t *testing.T) {
 		cancel()
 	}
 }
+
+// A Refresh cut short by its caller's deadline observed nothing about the
+// endpoint, so it records nothing either.
+func TestJWKSRefreshDeadlineIsNotRecorded(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	defer srv.Close()
+	defer close(release)
+	c := newJWKSCache(srv.URL, srv.Client(), time.Now)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if err := c.refresh(ctx); err == nil {
+		t.Fatal("refresh succeeded past its deadline")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.lastFailed || !c.lastAttempt.IsZero() {
+		t.Fatal("recorded as a failed attempt")
+	}
+}
