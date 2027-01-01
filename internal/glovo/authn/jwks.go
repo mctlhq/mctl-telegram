@@ -61,7 +61,10 @@ func (c *jwksCache) refresh(ctx context.Context) error {
 	return c.fetch(ctx)
 }
 
-// fetch reads the key set. The caller holds flight.
+// fetch reads the key set. The caller holds flight. The read is bounded by
+// jwksFetchTimeout but not by the caller's cancellation: a client that went
+// away must not leave a "failed" attempt behind, which would throttle and
+// refuse everyone else. lastFailed describes the endpoint only.
 func (c *jwksCache) fetch(ctx context.Context) error {
 	c.mu.Lock()
 	c.lastAttempt = c.now()
@@ -69,7 +72,7 @@ func (c *jwksCache) fetch(ctx context.Context) error {
 	c.lastFailed = true
 	c.mu.Unlock()
 
-	ctx, cancel := context.WithTimeout(ctx, jwksFetchTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), jwksFetchTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url, nil)
 	if err != nil {

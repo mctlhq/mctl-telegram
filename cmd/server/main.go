@@ -1445,7 +1445,7 @@ func selectAgentIssuer(cfg *config.Config) string {
 
 // chainProvider tries each provider in order and returns the first identity.
 // An anonymous result (nil, nil) means no credential was presented and is
-// returned as is; when every provider rejects a presented credential the
+// returned as is, unless an earlier provider could not verify one; when every provider rejects a presented credential the
 // first provider's error is returned, unless a later one could not verify
 // the credential (auth.ErrUnverifiable): that provider may be the one that
 // accepts it, so nothing was decided and the answer must stay retryable.
