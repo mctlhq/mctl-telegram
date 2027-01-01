@@ -97,8 +97,19 @@ func TestPresentedClientID_LookupFailureIsUnverified(t *testing.T) {
 	if got := srv.presentedClientID(ctx, id, false); got != "unverified" {
 		t.Errorf("failed lookup = %q, want unverified", got)
 	}
-	long := "https://client.example/" + strings.Repeat("a", 2*refreshLogClientIDMax)
-	if got := srv.presentedClientID(ctx, long, true); len(got) != refreshLogClientIDMax {
-		t.Errorf("verified URL client_id length = %d, want %d", len(got), refreshLogClientIDMax)
+}
+
+// Neither the path nor the query of a URL client_id reaches the log.
+func TestLogClientID_URLKeepsHostOnly(t *testing.T) {
+	id := "https://client.example/private-segment/c.json?key=private-query"
+	got := logClientID(id)
+	if !strings.HasPrefix(got, "https://client.example#") || strings.Contains(got, "private") {
+		t.Errorf("logClientID = %q, want the host and a fingerprint", got)
+	}
+	if got == logClientID("https://client.example/other.json") {
+		t.Errorf("two clients on one host share %q", got)
+	}
+	if got := logClientID(strings.Repeat("a", 2*refreshLogClientIDMax)); len(got) != refreshLogClientIDMax {
+		t.Errorf("length = %d, want %d", len(got), refreshLogClientIDMax)
 	}
 }

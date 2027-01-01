@@ -3000,7 +3000,7 @@ func (s *Server) handleTokenRefresh(w http.ResponseWriter, r *http.Request) {
 	}
 	if rt.ClientID != clientID {
 		s.logRefreshRefused("client_id_mismatch", rt.ClientID, rt.FamilyID, rt.UserID,
-			"presented_client_id", s.presentedClientID(r.Context(), clientID, isCIMD))
+			"presented_client_id", logClientID(s.presentedClientID(r.Context(), clientID, isCIMD)))
 		writeTokenError(w, "invalid_grant", "client_id mismatch", http.StatusBadRequest)
 		return
 	}
@@ -3156,14 +3156,13 @@ const refreshLogClientIDMax = 256
 // or anything else, in this field. So the text is written only when this server
 // knows the client itself: it is registered, or its metadata document was just
 // verified. Everything else is "unrecognized", or "unverified" when the
-// registration could not be read. The result is at most refreshLogClientIDMax.
+// registration could not be read. The result still goes through logClientID.
 func (s *Server) presentedClientID(ctx context.Context, clientID string, cimdVerified bool) string {
 	if clientID == "" {
 		return ""
 	}
 	if cimdVerified {
-		// A URL; drop its query and fragment.
-		return truncateLogClientID(redirectForLog(clientID))
+		return clientID
 	}
 	s.mu.Lock()
 	_, known := s.clients[clientID]
@@ -3179,10 +3178,23 @@ func (s *Server) presentedClientID(ctx context.Context, clientID string, cimdVer
 	if !known {
 		return "unrecognized"
 	}
-	return truncateLogClientID(clientID)
+	return clientID
 }
 
-func truncateLogClientID(clientID string) string {
+// logClientID is the form of a client_id a refresh log line carries, applied
+// once, where the line is written. A URL client_id keeps its host only: path
+// and query are the client's own text. The fingerprint (the first four bytes of
+// SHA-256 of the whole client_id) still tells two clients on a host apart and
+// matches a line that names the client_id in full.
+func logClientID(clientID string) string {
+	if strings.HasPrefix(clientID, "https://") {
+		sum := sha256.Sum256([]byte(clientID))
+		host := ""
+		if u, err := url.Parse(clientID); err == nil {
+			host = u.Host
+		}
+		clientID = fmt.Sprintf("https://%s#%x", host, sum[:4])
+	}
 	if len(clientID) > refreshLogClientIDMax {
 		return clientID[:refreshLogClientIDMax]
 	}
@@ -3206,7 +3218,7 @@ func (s *Server) logRefreshFailed(reason, clientID, familyID string, userID int6
 }
 
 func refreshLogAttrs(reason, clientID, familyID string, userID int64) []any {
-	attrs := []any{"reason", reason, "client_id", truncateLogClientID(clientID)}
+	attrs := []any{"reason", reason, "client_id", logClientID(clientID)}
 	if familyID != "" {
 		attrs = append(attrs, "family_id", familyID)
 	}
