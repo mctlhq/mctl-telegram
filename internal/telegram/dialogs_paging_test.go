@@ -303,10 +303,10 @@ func TestListDialogsPagedUnnamedDialog(t *testing.T) {
 	}
 }
 
-// On a list of three pages a chat at rank 120 is deleted after page two and one
-// from further down gets a message and moves to the top: the count matches, the
-// listing is not complete.
-func TestListDialogsPagedMoveToTopAfterSecondPage(t *testing.T) {
+// On a list of three pages a chat at rank 120 is deleted after page two and a
+// new one appears on top: the pages still add up to the total, so only the
+// confirming read keeps the empty answer from being called complete.
+func TestListDialogsPagedDeleteAndCreateAfterSecondPage(t *testing.T) {
 	ids := make([]int, 250)
 	for i := range ids {
 		ids[i] = i + 1
@@ -315,14 +315,29 @@ func TestListDialogsPagedMoveToTopAfterSecondPage(t *testing.T) {
 	var calls int
 	fetch := func(req *tg.MessagesGetDialogsRequest) (tg.MessagesDialogsClass, error) {
 		if calls++; calls == 3 {
-			ids = slices.Delete(ids, 119, 120)
-			moved := ids[229]
-			ids = slices.Insert(slices.Delete(ids, 229, 230), 0, moved)
+			ids = slices.Insert(slices.Delete(ids, 119, 120), 0, 900)
 		}
 		return list(req)
 	}
-	_, scan, err := listDialogsPaged(t.Context(), fetch, 10, "no such chat")
-	if err != nil || calls != 4 || scan.Scanned != 249 || scan.Complete {
-		t.Errorf("%+v, %v after %d calls, want 249 read and incomplete", scan, err, calls)
+	got, scan, err := listDialogsPaged(t.Context(), fetch, 10, "no such chat")
+	if err != nil || len(got) != 0 || calls != 4 || scan.Scanned != 250 || scan.Complete {
+		t.Errorf("got %d, %+v, %v after %d calls, want 250 read and incomplete", len(got), scan, err, calls)
+	}
+}
+
+// Hidden chats ahead of the visible one must not shrink the pages and use up
+// the page allowance.
+func TestListDialogsPagedSmallLimitHiddenFirst(t *testing.T) {
+	ids := make([]int, 150)
+	hidden := make([]string, 0, 10)
+	for i := range ids {
+		ids[i] = i + 1
+		if i < 10 {
+			hidden = append(hidden, fmt.Sprintf("user:%d", i+1))
+		}
+	}
+	got, scan, err := listDialogsPaged(hiddenCtx(hidden...), liveList(&ids), 1, "")
+	if err != nil || len(got) != 1 || got[0].ID != "user:11" || scan.Complete {
+		t.Errorf("got %+v, %+v, %v, want user:11 of an incomplete list", got, scan, err)
 	}
 }

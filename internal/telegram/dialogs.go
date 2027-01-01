@@ -99,7 +99,10 @@ func listDialogsPaged(ctx context.Context, fetch func(*tg.MessagesGetDialogsRequ
 	scanCap := func() int { return budget + skipped }
 	req := &tg.MessagesGetDialogsRequest{OffsetPeer: &tg.InputPeerEmpty{}}
 	for pages := 0; pages < maxDialogPages && len(out) < limit && len(counted) < scanCap(); pages++ {
-		req.Limit = min(folderPageSize, scanCap()-len(counted))
+		// Always a full page: sizing it to what is left of the budget would
+		// spend the page allowance a few dialogs at a time when many are hidden.
+		// The budget is applied to the dialogs below.
+		req.Limit = folderPageSize
 		res, err := fetch(req)
 		if err != nil {
 			if pages == 0 {
