@@ -33,13 +33,7 @@ func Middleware(v *Verifier, metadataURL string, scopes []string, onFailure func
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			fail := func(e *Error) {
-				// A request whose context ended (client gone, or its deadline
-				// passed) while waiting for the keys says nothing about the
-				// endpoint, so it is not counted as one. A failing endpoint is
-				// still counted: the shared read records its own failure, and
-				// later requests are refused without waiting.
-				gone := e.Reason == ReasonJWKSDown && r.Context().Err() != nil
-				if onFailure != nil && !gone {
+				if onFailure != nil && e != errLeftWaiting {
 					onFailure(e.Reason)
 				}
 				writeChallenge(w, e, metadataURL, scopes)

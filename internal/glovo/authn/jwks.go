@@ -51,17 +51,17 @@ func newJWKSCache(url string, client *http.Client, now func() time.Time) *jwksCa
 // lock takes flight, or gives up when ctx ends.
 func (c *jwksCache) lock(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
-		return err
+		return fmt.Errorf("%w: %w", errCallerLeft, err)
 	}
 	select {
 	case c.flight <- struct{}{}:
 	case <-ctx.Done():
-		return ctx.Err()
+		return fmt.Errorf("%w: %w", errCallerLeft, ctx.Err())
 	}
 	// Both cases may have been ready at once.
 	if err := ctx.Err(); err != nil {
 		c.unlock()
-		return err
+		return fmt.Errorf("%w: %w", errCallerLeft, err)
 	}
 	return nil
 }
@@ -100,7 +100,7 @@ func (c *jwksCache) fetchAndUnlock(ctx context.Context) error {
 	case err := <-done:
 		return err
 	case <-ctx.Done():
-		return ctx.Err()
+		return fmt.Errorf("%w: %w", errCallerLeft, ctx.Err())
 	}
 }
 
@@ -163,11 +163,18 @@ func (c *jwksCache) key(ctx context.Context, kid string) (*jose.JSONWebKey, erro
 	if k := c.lookup(kid); k != nil {
 		return k, nil
 	}
-	if err := c.refreshThrottled(ctx); err != nil {
-		return nil, err
+	err := c.refreshThrottled(ctx)
+	// Another read may have brought the key since the lookup above, even if
+	// the latest attempt failed.
+	if k := c.lookup(kid); k != nil {
+		return k, nil
 	}
-	return c.lookup(kid), nil
+	return nil, err
 }
+
+// errCallerLeft marks a wait cut short by the caller's own context: nothing
+// was learned about the endpoint.
+var errCallerLeft = errors.New("stopped waiting for the jwks")
 
 var errJWKSBackoff = errors.New("jwks refresh throttled")
 
