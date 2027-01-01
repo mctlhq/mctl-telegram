@@ -2,6 +2,7 @@ package authn
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -40,20 +41,76 @@ func TestJWKSRefreshesNeverOverlap(t *testing.T) {
 	}
 }
 
-// A caller that is already gone, while queued or mid-read, leaves no failed
-// attempt behind.
-func TestJWKSCanceledCallerIsNotAFailedRead(t *testing.T) {
+// A canceled caller sends nothing and leaves no failed attempt behind.
+func TestJWKSCanceledCallerSendsNothing(t *testing.T) {
+	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
 		_, _ = w.Write([]byte(`{"keys":[]}`))
 	}))
 	defer srv.Close()
 	c := newJWKSCache(srv.URL, srv.Client(), time.Now)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := c.refresh(ctx); err != nil {
-		t.Fatalf("refresh = %v", err)
+	for name, f := range map[string]func(context.Context) error{"refresh": c.refresh, "throttled": c.refreshThrottled} {
+		if err := f(ctx); !errors.Is(err, context.Canceled) {
+			t.Errorf("%s = %v", name, err)
+		}
+	}
+	if n := hits.Load(); n != 0 {
+		t.Fatalf("%d requests for a caller that had gone", n)
 	}
 	if k, err := c.key(context.Background(), "unknown"); k != nil || err != nil {
-		t.Fatalf("unknown kid after a canceled caller: %v, %v; want a read set without it", k, err)
+		t.Fatalf("unknown kid afterwards: %v, %v; want a read set without it", k, err)
+	}
+}
+
+// Cancellation midway: Refresh returns at once and records nothing; a
+// request's shared read runs to its end.
+func TestJWKSCancelMidRead(t *testing.T) {
+	for _, shared := range []bool{false, true} {
+		entered, release := make(chan struct{}, 2), make(chan struct{})
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			entered <- struct{}{}
+			<-release
+			_, _ = w.Write([]byte(`{"keys":[]}`))
+		}))
+		c := newJWKSCache(srv.URL, srv.Client(), time.Now)
+		f := c.refresh
+		if shared {
+			f = c.refreshThrottled
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- f(ctx) }()
+		<-entered
+		cancel()
+		if shared {
+			select {
+			case err := <-done:
+				t.Errorf("shared read cut short: %v", err)
+			case <-time.After(100 * time.Millisecond):
+			}
+			close(release)
+			if err := <-done; err != nil || !c.Loaded() {
+				t.Errorf("shared read = %v, loaded %v", err, c.Loaded())
+			}
+		} else {
+			select {
+			case err := <-done:
+				if err == nil {
+					t.Error("canceled Refresh succeeded")
+				}
+			case <-time.After(2 * time.Second):
+				t.Error("canceled Refresh did not return")
+			}
+			c.mu.Lock()
+			if c.lastFailed || !c.lastAttempt.IsZero() {
+				t.Error("canceled Refresh was recorded as an attempt")
+			}
+			c.mu.Unlock()
+			close(release)
+		}
+		srv.Close()
 	}
 }

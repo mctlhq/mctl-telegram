@@ -54,17 +54,28 @@ func (c *jwksCache) Loaded() bool {
 	return c.loaded
 }
 
-// refresh fetches unconditionally.
+// refresh fetches unconditionally, for startup and readiness. It obeys the
+// caller's context. A canceled caller sends nothing, and a read it cancels
+// midway is not recorded: lastFailed describes the endpoint only.
 func (c *jwksCache) refresh(ctx context.Context) error {
 	c.flight.Lock()
 	defer c.flight.Unlock()
-	return c.fetch(ctx)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	attempt, failed := c.lastAttempt, c.lastFailed
+	c.mu.Unlock()
+	err := c.fetch(ctx)
+	if err != nil && errors.Is(ctx.Err(), context.Canceled) {
+		c.mu.Lock()
+		c.lastAttempt, c.lastFailed = attempt, failed
+		c.mu.Unlock()
+	}
+	return err
 }
 
-// fetch reads the key set. The caller holds flight. The read is bounded by
-// jwksFetchTimeout but not by the caller's cancellation: a client that went
-// away must not leave a "failed" attempt behind, which would throttle and
-// refuse everyone else. lastFailed describes the endpoint only.
+// fetch reads the key set within jwksFetchTimeout. The caller holds flight.
 func (c *jwksCache) fetch(ctx context.Context) error {
 	c.mu.Lock()
 	c.lastAttempt = c.now()
@@ -72,7 +83,7 @@ func (c *jwksCache) fetch(ctx context.Context) error {
 	c.lastFailed = true
 	c.mu.Unlock()
 
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), jwksFetchTimeout)
+	ctx, cancel := context.WithTimeout(ctx, jwksFetchTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url, nil)
 	if err != nil {
@@ -149,7 +160,12 @@ func (c *jwksCache) refreshThrottled(ctx context.Context) error {
 		}
 		return errJWKSBackoff
 	}
-	return c.fetch(ctx)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// A request's read is shared with everyone queued behind it, so a client
+	// that goes away midway does not cut it short.
+	return c.fetch(context.WithoutCancel(ctx))
 }
 
 func (c *jwksCache) lookup(kid string) *jose.JSONWebKey {
