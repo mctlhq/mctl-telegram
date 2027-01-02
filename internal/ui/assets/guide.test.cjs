@@ -6,7 +6,7 @@ const { join } = require('node:path');
 const vm = require('node:vm');
 const source = readFileSync(join(__dirname, 'landing.js'), 'utf8');
 
-function browser(origin = 'https://tg.mctl.ai') {
+function browser(origin = 'https://tg.mctl.ai', referrer = 'https://www.google.com/search?q=private') {
   const events = [];
   const element = () => ({
     append() {}, setAttribute() {}, after() {},
@@ -15,10 +15,10 @@ function browser(origin = 'https://tg.mctl.ai') {
   const button = { ...element(), dataset: { url: origin + '/mcp' }, closest: element };
   let toggle;
   const document = {
-    cookie: '', referrer: 'https://www.google.com/search?q=private',
+    cookie: '', referrer,
     getElementById: id => id === 'copy-mcp-url' ? button : null,
     createElement(tag) { return tag === 'input' ? (toggle = element()) : element(); },
-    addEventListener() {}
+    addEventListener(type, handler) { this[type] = handler; }
   };
   const window = {
     crypto: require("node:crypto").webcrypto,
@@ -81,4 +81,28 @@ test('a late tracker records one view before the first copy, independent of cloc
   await b.copy();
   assert.equal(b.events.length, 2);
   assert.equal(b.toggle.checked, false);
+});
+
+test('regional search domains are matched exactly', () => {
+  for (const [host, source] of [
+    ['www.google.co.uk', 'google'], ['google.co.jp', 'google'], ['www.google.ru', 'google'],
+    ['google.com.example.org', 'other'], ['notgoogle.com', 'other'], ['mail.google.com', 'other'],
+    ['tg.mctl.ai', 'unknown']
+  ]) {
+    const b = browser(undefined, 'https://' + host + '/');
+    b.change(true);
+    assert.equal(b.events[0].data.source, source, host);
+    assert(b.document.cookie.includes('claude.' + source + '.'));
+  }
+});
+
+test('an opted-in middle click opens the client, a right click does not', () => {
+  const b = browser();
+  const target = { closest: () => ({ origin: 'https://chatgpt.com' }) };
+  const click = button => b.document.auxclick({ target, button, type: 'auxclick', isTrusted: true });
+  click(1);
+  b.change(true);
+  click(2);
+  click(1);
+  assert.deepEqual(b.events.map(e => e.name), ['guide-view', 'guide-open-chatgpt']);
 });
