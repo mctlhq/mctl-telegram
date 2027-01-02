@@ -5,20 +5,32 @@
 -- of a view. Do not sum per-day distinct counts across a larger interval.
 -- Keys identify neither people nor sign-ups. Use the independent OAuth
 -- counters and user_acquisition for those cohorts.
+-- Raw action totals include partial events. Missing/invalid keys cannot
+-- contribute to distinct page counts. Recheck incomplete events after
+-- ingestion settles. A key can appear in multiple source groups when
+-- source data is incomplete, so do not sum their distinct counts.
 WITH events AS (
   SELECT e.event_id, e.url_path, e.event_name,
-         max(d.string_value) FILTER (WHERE d.data_key = 'page_key') AS page_key,
-         max(d.string_value) FILTER (WHERE d.data_key = 'source') AS source
+         CASE WHEN count(*) FILTER (WHERE d.data_key = 'page_key') = 1
+              THEN max(d.string_value) FILTER (WHERE d.data_key = 'page_key') END AS page_key,
+         CASE WHEN count(*) FILTER (WHERE d.data_key = 'source') = 1
+              THEN max(d.string_value) FILTER (WHERE d.data_key = 'source') END AS source
     FROM website_event e
-    JOIN event_data d ON d.website_event_id = e.event_id AND d.website_id = e.website_id
+    LEFT JOIN event_data d ON d.website_event_id = e.event_id AND d.website_id = e.website_id
+                     AND d.data_key IN ('page_key', 'source')
    WHERE e.website_id = 'd4fa9d69-8b07-4d27-98e6-0b611eeaa707'
      AND e.hostname = 'tg.mctl.ai'
      AND e.created_at >= :'from_utc'::timestamptz AND e.created_at < :'to_utc'::timestamptz
      AND e.url_path IN ('/', '/docs', '/docs/claude', '/docs/chatgpt')
      AND e.event_name IN ('guide-view', 'guide-copy', 'guide-manual-intent',
                           'guide-open-claude', 'guide-open-chatgpt')
-     AND d.data_key IN ('page_key', 'source')
    GROUP BY e.event_id, e.url_path, e.event_name
+), normalized AS (
+  SELECT url_path, event_name,
+         CASE WHEN source IN ('google', 'other', 'unknown') THEN source ELSE 'incomplete' END AS source,
+         CASE WHEN page_key ~ '^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$'
+              THEN page_key END AS page_key
+    FROM events
 )
 SELECT url_path, source, count(DISTINCT page_key) AS viewed_pages,
        count(DISTINCT page_key) FILTER (WHERE event_name = 'guide-view') AS explicit_views,
@@ -26,7 +38,8 @@ SELECT url_path, source, count(DISTINCT page_key) AS viewed_pages,
        count(*) FILTER (WHERE event_name = 'guide-copy') AS successful_copies,
        count(*) FILTER (WHERE event_name = 'guide-manual-intent') AS manual_prompts,
        count(*) FILTER (WHERE event_name = 'guide-open-claude') AS claude_clicks,
-       count(*) FILTER (WHERE event_name = 'guide-open-chatgpt') AS chatgpt_clicks
-  FROM events
- WHERE page_key ~ '^[a-f0-9-]{36}$' AND source IN ('google', 'other', 'unknown')
+       count(*) FILTER (WHERE event_name = 'guide-open-chatgpt') AS chatgpt_clicks,
+       count(*) FILTER (WHERE page_key IS NULL OR source = 'incomplete') AS incomplete_events,
+       count(*) FILTER (WHERE page_key IS NULL AND event_name = 'guide-copy') AS copies_without_key
+  FROM normalized
  GROUP BY url_path, source ORDER BY url_path, source;

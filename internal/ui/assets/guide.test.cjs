@@ -144,3 +144,32 @@ test('link clicks dispatch synchronously even when a view is still pending', () 
   b.document.click({target: {closest: () => ({origin: 'https://claude.ai'})}, isTrusted: true});
   assert.deepEqual(b.events.map(e => e.name), ['guide-view', 'guide-open-claude']);
 });
+
+test('clipboard completion after tracker load retains the original grant', async () => {
+  const b = browser();
+  const tracker = b.window.umami;
+  delete b.window.umami;
+  b.change(true);
+  const copying = b.copy();
+  b.window.umami = tracker;
+  await copying;
+  assert.deepEqual(b.events.map(e => e.name), ['guide-view', 'guide-copy']);
+  assert.equal(b.events[0].data.page_key, b.events[1].data.page_key);
+});
+
+test('only actions from the same active grant are flushed on tracker load', async () => {
+  for (const mode of ['active', 'withdrawn', 'renewed']) {
+    const b = browser();
+    const tracker = b.window.umami;
+    delete b.window.umami;
+    b.change(true);
+    await b.copy();
+    if (mode !== 'active') b.change(false);
+    if (mode === 'renewed') b.change(true);
+    b.window.umami = tracker;
+    b.document.visibilitychange();
+    b.document.visibilitychange();
+    assert.deepEqual(b.events.map(e => e.name), mode === 'active' ? ['guide-view', 'guide-copy'] :
+      mode === 'withdrawn' ? [] : ['guide-view']);
+  }
+});

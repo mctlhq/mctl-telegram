@@ -63,7 +63,7 @@ var guideEvents = (function () {
   // previous request or replay an ambiguous delivery. A fresh, in-memory
   // page key lets the report count a view once even if only a later event
   // arrived. Never send the consent marker or any account information.
-  function send(event, attempt) {
+  function dispatch(event, attempt) {
     try {
       if (!attempt || attempt !== view || !active(attempt.choice) || !window.umami) return;
       var result = window.umami.track(function (defaults) {
@@ -75,6 +75,18 @@ var guideEvents = (function () {
       Promise.resolve(result).catch(noop);
     } catch (_) { /* Optional analytics never blocks setup. */ }
   }
+  // Keep only a bounded backlog for this page and this consent grant
+  // while the deferred tracker loads. Never retry a dispatched request.
+  function flush(attempt) {
+    if (!window.umami || typeof window.umami.track !== 'function') return;
+    while (attempt.pending.length) dispatch(attempt.pending.shift(), attempt);
+  }
+  function send(event, attempt) {
+    if (!attempt || attempt !== view || !active(attempt.choice)) return;
+    flush(attempt);
+    if (attempt.pending.length < 32) attempt.pending.push(event);
+    flush(attempt);
+  }
   function sync() {
     clearTimeout(timer);
     try {
@@ -82,11 +94,11 @@ var guideEvents = (function () {
       toggle.checked = !!choice;
       if (!choice) { view = null; return; }
       timer = setTimeout(sync, 15000);
-      if (document.hidden || !window.umami) return;
+      if (document.hidden) return;
       if (!view || view.choice !== choice) {
-        view = { choice: choice, key: window.crypto.randomUUID() };
-        send('view', view);
+        view = { choice: choice, key: window.crypto.randomUUID(), pending: ['view'] };
       }
+      flush(view);
       return view;
     } catch (_) { toggle.checked = false; }
   }
