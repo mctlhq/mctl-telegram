@@ -48,7 +48,8 @@ func (s *Server) firstCallHooks(hooks *mcpserver.Hooks) *mcpserver.Hooks {
 
 func (s *Server) recordFirstCall(ctx context.Context) {
 	id := auth.From(ctx)
-	if id == nil {
+	// A catalogue sync is not a user connecting (catalogue.go).
+	if id == nil || catalogueOnly(id) {
 		return
 	}
 	s.FirstCall.Called(context.WithoutCancel(ctx), id.UserID, id.ClientID)

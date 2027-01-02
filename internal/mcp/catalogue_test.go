@@ -68,3 +68,21 @@ func TestCatalogue_ResourceReadIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// A portal's catalogue sync is not a user connecting.
+func TestCatalogue_NoFirstCallRecorded(t *testing.T) {
+	rec := &countingFirstCall{}
+	s := &Server{FirstCall: rec}
+	s.recordFirstCall(auth.With(context.Background(), catalogueIdentity()))
+	if rec.n != 0 {
+		t.Fatalf("catalogue identity recorded %d first calls", rec.n)
+	}
+	s.recordFirstCall(auth.With(context.Background(), &auth.Identity{UserID: 1}))
+	if rec.n != 1 {
+		t.Fatalf("ordinary identity recorded %d first calls, want 1", rec.n)
+	}
+}
+
+type countingFirstCall struct{ n int }
+
+func (c *countingFirstCall) Called(context.Context, int64, string) { c.n++ }

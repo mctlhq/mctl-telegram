@@ -429,3 +429,26 @@ func TestCatalogue_UnmappedRefusePolicyAdmits(t *testing.T) {
 	code, verifier := catalogueCode(t, mux)
 	assertCatalogueResponse(t, catalogueExchange(t, mux, code, verifier))
 }
+
+// A release without catalogue grants may have rotated a wide family just
+// before the upgrade. Replaying the spent parent must not hand back that
+// successor with its wide stored scope.
+func TestCatalogue_GraceReplayOfAWideSuccessorIsRefused(t *testing.T) {
+	srv, mux := newCatalogueServer(t)
+	parent := wideFamily(t, srv)
+	ctx := context.Background()
+	rt, err := srv.store.LookupRefreshToken(ctx, parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	successor := deriveSuccessorRefreshToken(srv.cfg.JWTSecret, parent)
+	child := *rt
+	if err := srv.store.RotateRefreshToken(ctx, parent, successor, child); err != nil {
+		t.Fatal(err)
+	}
+
+	assertInvalidGrant(t, catalogueRefresh(t, mux, parent))
+	// The family survives: the successor itself rotates into a catalogue one.
+	_, next := assertCatalogueResponse(t, catalogueRefresh(t, mux, successor))
+	assertStoredCatalogue(t, srv, next)
+}

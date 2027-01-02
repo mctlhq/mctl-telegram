@@ -2914,6 +2914,14 @@ func (s *Server) attemptGraceRecovery(w http.ResponseWriter, r *http.Request, re
 			writeTokenError(w, "invalid_grant", catalogueNotAdminDescription, http.StatusBadRequest)
 			return graceRejectedSoft
 		}
+		// A successor rotated by a release without catalogue grants still
+		// stores wider scopes, and a replay would hand it back unchanged.
+		// Refuse; presenting the successor itself rotates it to catalogue.
+		if child.Scope != catalogueScope {
+			s.logRefreshRefused("catalogue_wide_successor", child.ClientID, familyID, child.UserID)
+			writeTokenError(w, "invalid_grant", "refresh token already used", http.StatusBadRequest)
+			return graceRejectedSoft
+		}
 		groups, scopes = catalogueGrant()
 	} else {
 		var sErr error
