@@ -217,11 +217,12 @@ var enablePhoneTemplate = template.Must(template.New("enablePhone").Parse(enable
     </ol>{{end}}
     {{if .WizardMode}}<h1>Step {{.WizardStep}} of 3 &#8212; Phone number</h1>{{else}}<h1>Enable message access</h1>{{end}}
     {{if .WizardMode}}<div class="notice">Signing in with Telegram proved who you are. This step connects your chats: a new Telegram session will appear in your account&#8217;s Active Sessions. This is normal &#8212; it is this connector.</div>{{end}}
-    <p>You are connecting <span class="url">{{.Issuer}}</span> to your Telegram account. To
-       read your messages, this server needs a Telegram session. {{if .QROffered}}The quickest
-       way is to scan a QR code with Telegram on your phone; you can also enter your phone
-       number and Telegram will send you a login code.{{else}}Enter your phone number and
-       Telegram will send you a login code.{{end}}</p>
+    <p>Finish connecting your chats to <span class="url">{{.Issuer}}</span>
+       with the same Telegram account. Leave sending off for read-only access.</p>
+    {{if .QROffered}}<p>Choose one method. On a computer, you can scan the QR code with
+       Telegram on your phone. This skips the phone number and login code.</p>{{end}}
+    <p>{{if .QROffered}}Alternatively, use your phone number. {{end}}Enter the number with
+       country code, then return to this tab with the login code. Never share a code with your assistant.</p>
     <div class="meta" id="why-phone">
       <p><strong>Why a phone number?</strong> Signing in with Telegram only proved who you are.
          Reading your chats needs a Telegram user session, and Telegram creates one only after
