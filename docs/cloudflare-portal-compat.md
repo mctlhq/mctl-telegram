@@ -181,10 +181,12 @@ OAUTH_CIMD_CATALOGUE_CLIENT_ID='https://<portal metadata host>/oauth/client-meta
 
 - The value is compared exactly with the `client_id`, and only the URL above is admitted, byte for byte.
   The client's host must also be on `OAUTH_CIMD_ALLOWED_HOSTS`.
-- Only a `TG_LOGIN_ADMINS` identity can sign in. No Telegram session is asked for.
+- Only a `TG_LOGIN_ADMINS` identity can sign in. No Telegram session is asked for. The list is checked again
+  at the code exchange and at every refresh.
 - The token can call nothing. `tools/list` returns every registered tool except the profile-only
-  `draft_reply` and `send_reply`; every `tools/call` and `resources/read` is refused, and HTTP routes outside
-  the MCP endpoint answer 403. Its scope is `catalogue`.
+  `draft_reply` and `send_reply`; every `tools/call` and `resources/read` is refused. Other routes that
+  authenticate this kind of token refuse it (403 on the API and manage pages, 401 on `/bridge` and the agent
+  surface). Its scope is `catalogue`, and it is rate-limited apart from the admin's other clients.
 - The client needs no `MCP_CLIENT_PROFILES` record, also under `OAUTH_CIMD_UNMAPPED_POLICY=refuse`, and a
   record for it does not change the grant.
 - Unsetting the variable stops new sign-ins. It does not widen or end existing grants: they stay

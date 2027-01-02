@@ -151,10 +151,22 @@ func TestCatalogue_FullFlow(t *testing.T) {
 
 // A non-admin gets no code, and no user row is created for them.
 func TestCatalogue_NonAdminRefused(t *testing.T) {
-	srv, mux := newCatalogueServer(t, func(c *Config) {
-		c.ClientTelegramIDs = map[int64]bool{catalogueNonAdmin: true}
-		c.AutoApproveClients = true
-	})
+	srv, mux := newCatalogueServer(t, nonAdminIsClient)
+	assertNonAdminRefused(t, srv, mux)
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	if len(srv.codes) != 0 {
+		t.Fatalf("%d auth codes issued", len(srv.codes))
+	}
+}
+
+func nonAdminIsClient(c *Config) {
+	c.ClientTelegramIDs = map[int64]bool{catalogueNonAdmin: true}
+	c.AutoApproveClients = true
+}
+
+func assertNonAdminRefused(t *testing.T, srv *Server, mux *mockRouter) {
+	t.Helper()
 	authFake(srv).identity.TelegramID = catalogueNonAdmin
 	_, challenge := pkceVerifierAndChallenge()
 	state := stateFromAuthorizeFor(t, mux, challenge, catalogueClientID, sharedTenantCallbackURL)
@@ -165,14 +177,83 @@ func TestCatalogue_NonAdminRefused(t *testing.T) {
 	if _, err := srv.store.UserIDByTelegramID(context.Background(), catalogueNonAdmin); !errors.Is(err, db.ErrUserNotFound) {
 		t.Fatalf("user lookup err = %v, want ErrUserNotFound", err)
 	}
+}
+
+// With OAuth state in the database, the exchange reads client_id and
+// redirect_uri back from the stored code, and no code is stored for a
+// non-admin. Postgres only: SQLite has no OAuth state tables.
+func TestCatalogue_PostgresOAuthState(t *testing.T) {
+	store := newPostgresOAuthStore(t)
+	stub := &stubCIMD{}
+	stub.set(catalogueDoc(catalogueClientID), nil)
+	cfg := Config{
+		Issuer: testIssuer, JWTSecret: testJWTSecret, TelegramOIDC: newFakeAuthenticator(),
+		AdminTelegramIDs: map[int64]bool{catalogueAdmin: true},
+		AccessTokenTTL:   time.Hour, CodeTTL: time.Minute, UseDBForOAuth: true,
+		CIMDCatalogueClientID: catalogueClientID,
+	}
+	withCIMD(stub)(&cfg)
+	nonAdminIsClient(&cfg)
+	srv, err := New(context.Background(), cfg, store)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	mux := newMockRouter()
+	srv.Register(mux)
+
+	code, verifier := catalogueCode(t, mux)
+	_, refresh := assertCatalogueResponse(t, catalogueExchange(t, mux, code, verifier))
+	assertStoredCatalogue(t, srv, refresh)
+	assertCatalogueResponse(t, catalogueRefresh(t, mux, refresh))
+
+	assertNonAdminRefused(t, srv, mux)
 	var codes int
-	if err := srv.store.DB.QueryRow(`SELECT COUNT(*) FROM oauth_auth_codes`).Scan(&codes); err == nil && codes != 0 {
+	if err := store.DB.QueryRow(`SELECT COUNT(*) FROM oauth_auth_codes`).Scan(&codes); err != nil {
+		t.Fatalf("count auth codes: %v", err)
+	}
+	if codes != 0 {
 		t.Fatalf("%d auth codes stored", codes)
 	}
-	srv.mu.Lock()
-	defer srv.mu.Unlock()
-	if len(srv.codes) != 0 {
-		t.Fatalf("%d auth codes issued", len(srv.codes))
+}
+
+// Removing the identity from the admin list refuses the pending code.
+func TestCatalogue_DemotedAdminExchangeRefused(t *testing.T) {
+	srv, mux := newCatalogueServer(t)
+	code, verifier := catalogueCode(t, mux)
+	srv.cfg.AdminTelegramIDs = map[int64]bool{}
+	assertInvalidGrant(t, catalogueExchange(t, mux, code, verifier))
+}
+
+// It refuses the family too, on grace replay and on rotation.
+func TestCatalogue_DemotedAdminRefreshRefused(t *testing.T) {
+	srv, mux := newCatalogueServer(t)
+	first := wideFamily(t, srv)
+	_, next := assertCatalogueResponse(t, catalogueRefresh(t, mux, first))
+	srv.cfg.AdminTelegramIDs = map[int64]bool{}
+	assertInvalidGrant(t, catalogueRefresh(t, mux, first))
+	assertInvalidGrant(t, catalogueRefresh(t, mux, next))
+}
+
+func assertInvalidGrant(t *testing.T, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	if rec.Code != http.StatusBadRequest || tokenErrorCode(t, rec.Body.String()) != "invalid_grant" {
+		t.Fatalf("token = %d %s, want 400 invalid_grant", rec.Code, rec.Body.String())
+	}
+}
+
+// The invariant holds for every spelling of the shared callback a stored
+// family could carry, not only the URL that is admitted today.
+func TestCatalogue_EverySpellingIsCatalogueOnly(t *testing.T) {
+	for _, uri := range []string{
+		sharedTenantCallbackURL,
+		"https://OAuth-Callbacks.cloudflareaccess.com/cdn-cgi/access/outbound-oauth-callback",
+		"https://oauth-callbacks.cloudflareaccess.com./cdn-cgi/access/outbound-oauth-callback",
+		"https://oauth-callbacks.cloudflareaccess.com:443/cdn-cgi/access/outbound-oauth-callback",
+		"https://oauth-callbacks.cloudflareaccess.com/other?x=1",
+	} {
+		if !isCatalogueGrant(catalogueClientID, uri) {
+			t.Errorf("uri %q is not a catalogue grant", uri)
+		}
 	}
 }
 

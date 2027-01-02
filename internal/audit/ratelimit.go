@@ -13,6 +13,7 @@ import (
 
 	"github.com/mctlhq/mctl-telegram/internal/auth"
 	"github.com/mctlhq/mctl-telegram/internal/metrics"
+	"github.com/mctlhq/mctl-telegram/internal/toolprofile"
 )
 
 // RateLimiter is a per-identity in-memory token bucket. Capacity is `RatePerMin`
@@ -289,6 +290,12 @@ func identityKey(id *auth.Identity) string {
 	// GitHubLogin is empty and every caller would collapse onto the same
 	// "uid:<int>" key only when user_id happens to be the only difference.
 	if id.Subject != "" {
+		// A catalogue-only token reaches whoever phished a sign-in to the
+		// portal's shared callback, so it must not drain the bucket of the
+		// admin it names.
+		if id.Profile == toolprofile.CatalogueOnly {
+			return "catalogue:" + id.Subject
+		}
 		return "u:" + id.Subject
 	}
 	if id.GitHubLogin != "" {

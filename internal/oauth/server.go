@@ -2719,6 +2719,12 @@ func (s *Server) handleTokenAuthCode(w http.ResponseWriter, r *http.Request) {
 	if isCatalogueGrant(clientID, entry.RedirectURI) {
 		// Fixed, whatever the identity holds: no narrowing, ceiling or
 		// invalid_scope applies (catalogue.go).
+		if !s.cfg.AdminTelegramIDs[entry.TelegramID] {
+			s.logger().Warn("oauth: token authorization_code grant refused: catalogue grant for a non-admin",
+				"client_id", clientID)
+			writeTokenError(w, "invalid_grant", catalogueNotAdminDescription, http.StatusBadRequest)
+			return
+		}
 		groups, scopes = catalogueGrant()
 	} else {
 		var err error
@@ -2903,6 +2909,11 @@ func (s *Server) attemptGraceRecovery(w http.ResponseWriter, r *http.Request, re
 	var groups, scopes []string
 	var ceilingApplied bool
 	if isCatalogueGrant(child.ClientID, child.RedirectURI) {
+		if !s.cfg.AdminTelegramIDs[child.TelegramID] {
+			s.logRefreshRefused("catalogue_not_admin", child.ClientID, familyID, child.UserID)
+			writeTokenError(w, "invalid_grant", catalogueNotAdminDescription, http.StatusBadRequest)
+			return graceRejectedSoft
+		}
 		groups, scopes = catalogueGrant()
 	} else {
 		var sErr error
@@ -3061,6 +3072,11 @@ func (s *Server) handleTokenRefresh(w http.ResponseWriter, r *http.Request) {
 		// A catalogue family, including one issued with wider scopes before
 		// catalogue grants existed, holds only the catalogue scope, and that
 		// is what gets stored below.
+		if !s.cfg.AdminTelegramIDs[rt.TelegramID] {
+			s.logRefreshRefused("catalogue_not_admin", rt.ClientID, rt.FamilyID, rt.UserID)
+			writeTokenError(w, "invalid_grant", catalogueNotAdminDescription, http.StatusBadRequest)
+			return
+		}
 		groups, scopes = catalogueGrant()
 	} else {
 		// Re-resolve scopes from the current identity state, then intersect them

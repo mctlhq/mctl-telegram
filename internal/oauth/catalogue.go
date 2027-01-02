@@ -23,11 +23,19 @@ const sharedTenantCallbackURL = "https://" + sharedTenantCallbackHost + "/cdn-cg
 // an unprofiled token.
 const catalogueScope = "catalogue"
 
+// catalogueNotAdminDescription refuses a code exchange or a refresh of a
+// catalogue grant whose identity is no longer in AdminTelegramIDs.
+const catalogueNotAdminDescription = "this grant requires a platform admin"
+
 // isCatalogueGrant reports whether a grant for clientID with this stored
 // redirect_uri is catalogue-only. Every CIMD grant whose redirect is on the
 // shared callback host is, whatever the configuration says now: turning
 // OAUTH_CIMD_CATALOGUE_CLIENT_ID (or OAUTH_CIMD_ACCEPT) off must never widen
 // an existing refresh-token family.
+//
+// "CIMD grant" means an https URL client_id: how the client was registered is
+// configuration too, so a pre-registered client with such an id on that
+// callback is catalogue-only as well.
 func isCatalogueGrant(clientID, redirectURI string) bool {
 	return cimd.IsCIMDURL(clientID) && isSharedTenantCallback(redirectURI)
 }
