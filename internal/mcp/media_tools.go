@@ -328,6 +328,9 @@ Output: {media_type, mime_type, file_name, size, data}.`),
 		if ref.Size > 0 && s.MediaDownloadMaxBytes > 0 && ref.Size > s.MediaDownloadMaxBytes {
 			err := fmt.Errorf("file size %d bytes exceeds the %d-byte download cap", ref.Size, s.MediaDownloadMaxBytes)
 			s.audit(ctx, id, "get_media", telegram.RedactPeer(peer), err, startedAt)
+			// The file is over this server's limit: the service worked, so the
+			// refusal is the caller's and stays out of the availability SLI.
+			hintReason(ctx, ReasonInvalidArgument)
 			return toolErr("file size %d bytes exceeds the %d-byte download cap", ref.Size, s.MediaDownloadMaxBytes), nil
 		}
 
@@ -371,6 +374,10 @@ Output: {media_type, mime_type, file_name, size, data}.`),
 			}
 			if errors.Is(dlErr, telegram.ErrPoolFull) {
 				return mcplib.NewToolResultError("server at session capacity — try again later"), nil
+			}
+			if errors.Is(dlErr, telegram.ErrDownloadCapExceeded) {
+				// Same refusal as the declared-size check above, found late.
+				hintReason(ctx, ReasonInvalidArgument)
 			}
 			return toolErr("get_media: %v", dlErr), nil
 		}
