@@ -138,7 +138,7 @@ func SanitizeAcquisitionLabel(l string) string {
 
 // AcquisitionLabelsFor returns the source label of each Telegram id in one
 // bounded query: the heard_from answer, else utm_source, else referrer_host
-// (those two only on records from before the cookie was removed), else direct, unknown,
+// (guide category or legacy campaign values), else direct, unknown,
 // "unknown (pre-capture)" or "unknown (not recorded)". Ids with no users
 // row are absent from the map.
 func (s *Store) AcquisitionLabelsFor(ctx context.Context, tgIDs []int64) (map[int64]string, error) {

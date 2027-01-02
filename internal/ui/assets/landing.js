@@ -1,5 +1,101 @@
 // Copy MCP URL button.
 var copyBtn = document.getElementById('copy-mcp-url');
+// Optional guide events only. The sign-in and account pages never load this file.
+var guideEvents = (function () {
+  var noop = function () {};
+  var path = location.pathname;
+  var page = { '/': 'home', '/docs': 'docs', '/docs/claude': 'claude', '/docs/chatgpt': 'chatgpt' }[path];
+  if (!page || !copyBtn || location.origin !== 'https://tg.mctl.ai') return function () { return noop; };
+  var key = '__Host-mctl_tg_guide=';
+  var source = 'unknown';
+  try {
+    var ref = new URL(document.referrer);
+    if (ref.origin !== location.origin && /^https?:$/.test(ref.protocol)) {
+      source = /^(www\.)?google\.(com|ru)$/.test(ref.hostname) ? 'google' : 'other';
+    }
+  } catch (_) { /* Missing or suppressed referrer. */ }
+
+  var panel = document.createElement('p');
+  panel.className = 'meta';
+  var label = document.createElement('label');
+  var toggle = document.createElement('input');
+  toggle.type = 'checkbox';
+  toggle.id = 'guide-consent';
+  toggle.autocomplete = 'off';
+  label.append(toggle, ' Share guide views, copy actions and setup links for 30 minutes. If I sign up in this browser, save the guide and source category with my account. ');
+  var details = document.createElement('a');
+  details.href = '/privacy#website-analytics';
+  details.textContent = 'Privacy';
+  var note = document.createElement('span');
+  note.setAttribute('role', 'status');
+  panel.append(label, details, note);
+  var target = copyBtn.closest('.mx-hero-actions') || copyBtn.parentElement;
+  target.after(panel);
+
+  function current() {
+    var items = document.cookie.split(/;\s*/).filter(function (c) { return c.indexOf(key) === 0; });
+    if (items.length !== 1) return '';
+    var value = items[0].slice(key.length);
+    var match = /^(home|docs|claude|chatgpt)\.(google|other|unknown)\.(\d{13})$/.exec(value);
+    var left = match && Number(match[3]) - Date.now();
+    return left > 0 && left <= 1800000 ? value : '';
+  }
+  var seen = '';
+  var timer;
+  function send(event, choice) {
+    try {
+      if (!choice || choice !== current() || !toggle.checked || !window.umami) return;
+      // Keep the payload bounded. No clipboard data, cookie, query or link target.
+      Promise.resolve(window.umami.track(function (defaults) {
+        return { website: defaults.website, hostname: location.hostname, url: path,
+          name: 'guide-' + event, data: { guide: page, source: choice.split('.')[1] } };
+      })).catch(noop);
+    } catch (_) { /* Optional analytics never blocks setup. */ }
+  }
+  function sync() {
+    clearTimeout(timer);
+    try {
+      var choice = current();
+      toggle.checked = !!choice;
+      if (!choice) { seen = ''; return; }
+      timer = setTimeout(sync, Math.max(10, Number(choice.split('.')[2]) - Date.now()));
+      if (seen !== choice && window.umami && !document.hidden) {
+        seen = choice;
+        send('view', choice);
+      }
+    } catch (_) { toggle.checked = false; }
+  }
+  toggle.addEventListener('change', function () {
+    var enabled = toggle.checked;
+    var choice = enabled ? page + '.' + source + '.' + (Date.now() + 1800000) : '';
+    var ok = false;
+    try {
+      document.cookie = key + choice + '; Path=/; Secure; SameSite=Lax; Max-Age=' + (enabled ? 1800 : 0);
+      ok = current() === choice;
+    } catch (_) { /* Report blocked storage to the user. */ }
+    sync();
+    note.textContent = ok ? (enabled ? '' : ' Future guide tracking is off. Saved registrations are unchanged.') :
+      ' Could not update your choice. Check your browser cookies.';
+  });
+  window.addEventListener('pageshow', sync);
+  window.addEventListener('focus', sync);
+  document.addEventListener('visibilitychange', sync);
+  document.addEventListener('click', function (e) {
+    var link = e.target.closest && e.target.closest('a');
+    if (!link || !e.isTrusted) return;
+    if (link.origin === 'https://claude.ai') send('open-claude', seen);
+    if (link.origin === 'https://chatgpt.com') send('open-chatgpt', seen);
+  });
+  sync();
+  // Capture the choice before the async clipboard operation. Recheck it
+  // after completion, even when another tab has changed it in between.
+  return function () {
+    var choice = '';
+    try { if (seen === current()) choice = seen; } catch (_) { /* No consent. */ }
+    return function (event) { send(event, choice); };
+  };
+})();
+
 if (copyBtn) {
   var label = copyBtn.textContent;
   var restoreLabel;
@@ -19,10 +115,13 @@ if (copyBtn) {
     flash('Press copy');
   }
   copyBtn.addEventListener('click', function () {
-    if (!navigator.clipboard) return selectURL();
+    var record = guideEvents();
+    function manual() { selectURL(); record('manual-intent'); }
+    if (!navigator.clipboard) return manual();
     navigator.clipboard.writeText(copyBtn.dataset.url).then(function () {
       flash('Copied!');
-    }).catch(selectURL);
+      record('copy');
+    }).catch(manual);
   });
 }
 

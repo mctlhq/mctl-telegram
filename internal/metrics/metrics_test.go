@@ -752,7 +752,7 @@ func TestNew_RegistersUsageLedgerMetrics(t *testing.T) {
 // (enums, route patterns, tool names, model ids). A label not in this set, and
 // not in reviewedIdentifierLabels, fails TestMetricLabelNamesAreAllowlisted.
 var boundedLabelNames = map[string]bool{
-	"basis": true, "class": true, "client": true, "completeness": true, "coverage": true, "direction": true, "event": true,
+	"source": true, "basis": true, "class": true, "client": true, "completeness": true, "coverage": true, "direction": true, "event": true,
 	"identity_kind": true, "kind": true, "method": true, "model": true,
 	"op": true, "outcome": true, "phase": true, "returned": true, "usage": true, "problem": true, "provider": true,
 	"reason": true, "result": true, "route": true, "runner": true,
@@ -835,5 +835,18 @@ func TestOAuthCIMDSeriesExportedAtZero(t *testing.T) {
 	reg.CountOAuthCIMDUnavailable("/oauth/token", "document_fetch")
 	if got := testutil.ToFloat64(reg.OAuthCIMDUnavailableTotal.WithLabelValues("/oauth/token", "document_fetch")); got != 1 {
 		t.Fatalf("after one refusal %v, want 1", got)
+	}
+}
+
+func TestConnectStageLabels(t *testing.T) {
+	r := New()
+	r.CountConnectStage("chatgpt", "authorize", "unrecognized")
+	r.CountConnectStage("raw-client", "authorize", "")
+	r.CountConnectStage("claude", "unrecognized", "")
+	if n := testutil.CollectAndCount(r.connectStageTotal); n != 36 {
+		t.Fatalf("got %d client and stage combinations", n)
+	}
+	if n := testutil.ToFloat64(r.connectStageTotal.WithLabelValues("chatgpt", "authorize", "unattributed")); n != 1 {
+		t.Fatal("missing authorize event")
 	}
 }

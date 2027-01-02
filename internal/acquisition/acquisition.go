@@ -2,9 +2,8 @@
 // bounded MCP client label, taken from the OAuth redirect URI, and the
 // optional answer to "How did you hear about us?" on the connect screen.
 //
-// The service sets no cookie for this and holds no IP address, user agent or
-// referrer. A person who skips the question stays unknown; skipping is never
-// read as "direct".
+// The optional guide preference is checked separately at authorize and callback.
+// The snapshot contains no raw URL, IP address, user agent or referrer.
 package acquisition
 
 import (
@@ -22,8 +21,9 @@ const (
 
 // Snapshot is what an authorize request knows about a possible sign-up.
 type Snapshot struct {
-	MCPClient  string    `json:"mc,omitempty"`
-	CapturedAt time.Time `json:"t"`
+	GuideBinding string    `json:"guide_v1,omitempty"`
+	MCPClient    string    `json:"mc,omitempty"`
+	CapturedAt   time.Time `json:"t"`
 }
 
 // HeardFromOption is one fixed answer to the connect screen question.

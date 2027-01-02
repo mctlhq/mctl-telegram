@@ -225,6 +225,7 @@ type Server struct {
 // Defined as an interface so the oauth package does not import the metrics
 // package directly (avoiding a circular import if metrics ever needs oauth).
 type metricsIface interface {
+	CountConnectStage(client, stage, source string)
 	SetOAuthPendingAuthSize(float64)
 	// ObserveLoginPhoneStep records the duration and outcome of the enable_access
 	// phone -> SendCode wait. result is "ok", "timeout", or "error".
@@ -1739,7 +1740,7 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 	// verifier is replayed at the token exchange). Both are kept server-side.
 	serverState := randomToken(32)
 	nonce := randomToken(16)
-	acq := s.acquisitionFromRequest(redirectURI)
+	acq, guideSource := s.guideSnapshot(r, redirectURI)
 	tgVerifier, tgChallenge := pkceChallenge()
 	now := s.clock()
 	if s.useDB {
@@ -1805,6 +1806,9 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 	}
 
+	if s.metrics != nil {
+		s.metrics.CountConnectStage(connectfunnel.ClientLabel(redirectURI), "authorize", guideSource)
+	}
 	tgURL := s.tgoidc.AuthCodeURL(serverState, nonce, tgChallenge)
 
 	// Reviewer/demo auth-mode: instead of redirecting straight to Telegram,
@@ -2105,6 +2109,7 @@ func (s *Server) handleTelegramCallback(w http.ResponseWriter, r *http.Request) 
 	// open. Unlike EnsureUserByTelegramID this also captures first/last name
 	// into their own columns with explicit provenance (identity_source =
 	// telegram_oidc) — see internal/db.TelegramIdentityCapture.
+	signup := s.signupSource(r, pending)
 	uid, err := s.store.EnsureUserByTelegramCapture(r.Context(), db.TelegramIdentityCapture{
 		TelegramID:  identity.TelegramID,
 		Username:    identity.Username,
@@ -2112,7 +2117,7 @@ func (s *Server) handleTelegramCallback(w http.ResponseWriter, r *http.Request) 
 		LastName:    identity.LastName,
 		Source:      "telegram_oidc",
 		CapturedAt:  time.Now().UTC(),
-		Acquisition: toDBAcquisition(acquisitionForCallback(pending, s.clock())),
+		Acquisition: signup,
 	})
 	if err != nil {
 		s.logger().Error("ensure user failed", "err", err)
@@ -2120,6 +2125,9 @@ func (s *Server) handleTelegramCallback(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	if s.metrics != nil {
+		s.metrics.CountConnectStage(connectfunnel.ClientLabel(pending.RedirectURI), "identity", signup.UTMSource)
+	}
 	// telegram:bot_access signal. Only an observed grant is recorded; unknown
 	// writes nothing. Best-effort: never fails the sign-in. reported_scope is
 	// what Telegram returned, kept so the signal can be checked against it.
@@ -2280,6 +2288,9 @@ func (s *Server) handleTelegramCallback(w http.ResponseWriter, r *http.Request) 
 	s.enables[esTok] = es
 	s.mu.Unlock()
 	s.store.LogToolCall(r.Context(), db.ToolCall{UserID: uid, Tool: "connect:oidc_callback", Status: "ok"})
+	if s.metrics != nil {
+		s.metrics.CountConnectStage(connectfunnel.ClientLabel(pending.RedirectURI), "enable_access", signup.UTMSource)
+	}
 	es.step = stepPhone
 	// SendOptIn defaults false so the send checkbox renders unchecked:
 	// sending is opt-in. A new account starts read-only, matching the

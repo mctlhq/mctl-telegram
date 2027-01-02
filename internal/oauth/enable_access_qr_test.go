@@ -188,6 +188,7 @@ func (m *flowMetrics) CountLoginFlowStarted(method string) {
 	m.started = append(m.started, method)
 }
 
+func (m *flowMetrics) CountConnectStage(string, string, string) {}
 func (m *flowMetrics) CountConnectAudienceWriteError()          {}
 func (m *flowMetrics) CountOAuthCIMDUnavailable(string, string) {}
 func (m *flowMetrics) CountOAuthCIMDStaleServed(string)         {}
