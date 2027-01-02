@@ -9,6 +9,9 @@
 -- contribute to distinct page counts. Recheck incomplete events after
 -- ingestion settles. A key can appear in multiple source groups when
 -- source data is incomplete, so do not sum their distinct counts.
+-- NULL means the exact distinct count is unavailable for that group.
+-- Even a keyless copy proves at least one page was seen, but could be
+-- another action on an already counted page. Never invent per-event keys.
 WITH events AS (
   SELECT e.event_id, e.url_path, e.event_name,
          CASE WHEN count(*) FILTER (WHERE d.data_key = 'page_key') = 1
@@ -32,9 +35,15 @@ WITH events AS (
               THEN page_key END AS page_key
     FROM events
 )
-SELECT url_path, source, count(DISTINCT page_key) AS viewed_pages,
-       count(DISTINCT page_key) FILTER (WHERE event_name = 'guide-view') AS explicit_views,
-       count(DISTINCT page_key) FILTER (WHERE event_name = 'guide-copy') AS pages_with_copy,
+SELECT url_path, source,
+       CASE WHEN count(page_key) = count(*) THEN count(DISTINCT page_key) END AS viewed_pages,
+       greatest(1, count(DISTINCT page_key)) AS min_viewed_pages,
+       CASE WHEN count(*) FILTER (WHERE event_name = 'guide-view' AND page_key IS NULL) = 0
+            THEN count(DISTINCT page_key) FILTER (WHERE event_name = 'guide-view') END AS explicit_views,
+       CASE WHEN count(*) FILTER (WHERE event_name = 'guide-copy' AND page_key IS NULL) = 0
+            THEN count(DISTINCT page_key) FILTER (WHERE event_name = 'guide-copy') END AS pages_with_copy,
+       greatest(count(DISTINCT page_key) FILTER (WHERE event_name = 'guide-copy'),
+                max((event_name = 'guide-copy')::int)) AS min_pages_with_copy,
        count(*) FILTER (WHERE event_name = 'guide-copy') AS successful_copies,
        count(*) FILTER (WHERE event_name = 'guide-manual-intent') AS manual_prompts,
        count(*) FILTER (WHERE event_name = 'guide-open-claude') AS claude_clicks,

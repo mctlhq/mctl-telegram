@@ -129,6 +129,9 @@ var guideEvents = (function () {
   window.addEventListener('pageshow', sync);
   window.addEventListener('focus', sync);
   document.addEventListener('visibilitychange', sync);
+  // Keep dispatch in the click task. The deployed insights.js uses
+  // fetch with keepalive (verified with same-tab navigation in Chrome).
+  // Delivery is best effort, including when the tracker is blocked.
   function trackSetupLink(e) {
     if (e.type === 'auxclick' && e.button !== 1) return;
     var link = e.target.closest && e.target.closest('a');
