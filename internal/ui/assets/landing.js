@@ -87,6 +87,9 @@ var guideEvents = (function () {
     if (attempt.pending.length < 32) attempt.pending.push(event);
     flush(attempt);
   }
+  function flushExisting() {
+    if (view && active(view.choice)) flush(view);
+  }
   function sync() {
     clearTimeout(timer);
     try {
@@ -94,8 +97,11 @@ var guideEvents = (function () {
       toggle.checked = !!choice;
       if (!choice) { view = null; return; }
       timer = setTimeout(sync, 15000);
-      if (document.hidden) return;
-      if (!view || view.choice !== choice) {
+      // A background tab is not a new view. It can still deliver actions
+      // captured while visible if the tracker just became available.
+      if (view && view.choice !== choice) view = null;
+      if (document.hidden) { flushExisting(); return; }
+      if (!view) {
         view = { choice: choice, key: window.crypto.randomUUID(), pending: ['view'] };
       }
       flush(view);
@@ -115,6 +121,10 @@ var guideEvents = (function () {
     note.textContent = ok ? (enabled ? '' : ' Future guide tracking is off. Saved registrations are unchanged.') :
       ' Could not update your choice. Check your browser cookies.';
   });
+  document.addEventListener('load', function (event) {
+    if (event.target && event.target.tagName === 'SCRIPT') flushExisting();
+  }, true);
+  window.addEventListener('pagehide', flushExisting);
   window.addEventListener('load', sync);
   window.addEventListener('pageshow', sync);
   window.addEventListener('focus', sync);

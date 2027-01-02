@@ -29,7 +29,7 @@ function browser(origin = 'https://tg.mctl.ai', referrer = 'https://www.google.c
         if (window.down || window.timeout) return Promise.reject(Error('no acknowledgement'));
       }
     },
-    addEventListener() {}
+    addEventListener(type, handler) { this[type] = handler; }
   };
   const navigator = { clipboard: { writeText: async () => {} } };
   vm.runInNewContext(source, { document, window, navigator, URL, AbortSignal, location: new URL('/docs/claude', origin),
@@ -172,4 +172,38 @@ test('only actions from the same active grant are flushed on tracker load', asyn
     assert.deepEqual(b.events.map(e => e.name), mode === 'active' ? ['guide-view', 'guide-copy'] :
       mode === 'withdrawn' ? [] : ['guide-view']);
   }
+});
+
+test('script load or departure flushes queued copies once and respects withdrawal', async () => {
+  for (const signal of ['script', 'hidden', 'pagehide', 'withdrawn']) {
+    const b = browser();
+    const tracker = b.window.umami;
+    delete b.window.umami;
+    b.change(true);
+    await b.copy();
+    b.window.umami = tracker;
+    if (signal === 'withdrawn') b.document.cookie = '';
+    if (signal === 'script') b.document.load({ target: { tagName: 'SCRIPT' } });
+    else if (signal === 'hidden') {
+      b.document.hidden = true;
+      b.document.visibilitychange();
+    } else b.window.pagehide();
+    const expected = signal === 'withdrawn' ? [] : ['guide-view', 'guide-copy'];
+    assert.deepEqual(b.events.map(e => e.name), expected, signal);
+    b.window.pagehide();
+    b.window.load();
+    assert.deepEqual(b.events.map(e => e.name), expected, signal);
+  }
+});
+
+test('loading the tracker in a background tab does not manufacture a view', () => {
+  const b = browser();
+  b.document.hidden = true;
+  b.change(true);
+  b.document.load({ target: { tagName: 'SCRIPT' } });
+  b.window.pagehide();
+  assert.deepEqual(b.events, []);
+  b.document.hidden = false;
+  b.document.visibilitychange();
+  assert.deepEqual(b.events.map(e => e.name), ['guide-view']);
 });
