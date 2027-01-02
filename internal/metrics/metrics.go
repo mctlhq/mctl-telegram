@@ -894,7 +894,7 @@ func New() *Registry {
 
 	r.connectStageTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "mctl_connect_stage_total",
-		Help: "Accepted OAuth requests, resolved Telegram identities and transitions to message access. Includes repeat sign-ins.",
+		Help: "Accepted OAuth requests, resolved Telegram identities and message-access setup screens opened before a session is connected. Includes repeat sign-ins.",
 	}, []string{"client", "stage", "source"})
 	for _, client := range connectClients {
 		for _, stage := range connectStages {

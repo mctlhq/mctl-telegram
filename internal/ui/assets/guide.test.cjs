@@ -22,11 +22,21 @@ function browser(origin = 'https://tg.mctl.ai', referrer = 'https://www.google.c
   };
   const window = {
     crypto: require("node:crypto").webcrypto,
-    umami: { track(f) { events.push(f({ website: 'test', url: '/?private' })); } },
+    umami: {
+      getSession() { return {}; },
+      track(f) {
+        const data = window.mctlBeforeSend('event', f({ website: 'test', url: '/?private' }));
+        if (data) events.push(data);
+      }
+    },
+    async fetch(url, options) {
+      if (!window.down) events.push(JSON.parse(options.body).payload);
+      return { ok: !window.down, json: async () => ({}) };
+    },
     addEventListener() {}
   };
   const navigator = { clipboard: { writeText: async () => {} } };
-  vm.runInNewContext(source, { document, window, navigator, URL, location: new URL('/docs/claude', origin),
+  vm.runInNewContext(source, { document, window, navigator, URL, AbortSignal, location: new URL('/docs/claude', origin),
     setTimeout() {}, clearTimeout() {} });
   const tick = () => new Promise(resolve => setImmediate(resolve));
   return { events, document, navigator, toggle, window, async copy() { button.click(); await tick(); },
@@ -96,7 +106,7 @@ test('regional search domains are matched exactly', () => {
   }
 });
 
-test('an opted-in middle click opens the client, a right click does not', () => {
+test('an opted-in middle click opens the client, a right click does not', async () => {
   const b = browser();
   const target = { closest: () => ({ origin: 'https://chatgpt.com' }) };
   const click = button => b.document.auxclick({ target, button, type: 'auxclick', isTrusted: true });
@@ -104,5 +114,17 @@ test('an opted-in middle click opens the client, a right click does not', () => 
   b.change(true);
   click(2);
   click(1);
+  await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(b.events.map(e => e.name), ['guide-view', 'guide-open-chatgpt']);
+});
+
+test('a failed view is retried before subsequent actions and concurrent copies share one view', async () => {
+  const b = browser();
+  b.window.down = true;
+  b.change(true);
+  await b.copy();
+  assert.deepEqual(b.events, []);
+  b.window.down = false;
+  await Promise.all([b.copy(), b.copy()]);
+  assert.deepEqual(b.events.map(e => e.name), ['guide-view', 'guide-copy', 'guide-copy']);
 });

@@ -53,31 +53,69 @@ var guideEvents = (function () {
     var value = items[0].slice(key.length);
     return /^(home|docs|claude|chatgpt)\.(google|other|unknown)\.[a-f0-9]{32}$/.test(value) ? value : '';
   }
-  var seen = '';
+  var view;
   var timer;
-  function send(event, choice) {
+  function active(choice) {
+    try { return !!choice && toggle.checked && choice === current(); }
+    catch (_) { return false; }
+  }
+  function payload(defaults, event, choice) {
+    return { website: defaults.website, hostname: location.hostname, url: path,
+      name: 'guide-' + event, data: { guide: page, source: choice.split('.')[1] } };
+  }
+
+  // Umami swallows transport failures. Use its before-send hook (after
+  // opt-out checks) to obtain an acknowledgement for the guide view only.
+  // Return null to suppress the SDK's duplicate send. All other events,
+  // including standard page views, retain the default transport.
+  window.mctlBeforeSend = function (type, data) {
+    var attempt = view;
+    if (!attempt || !data || data !== attempt.payload) return data;
+    if (!active(attempt.choice)) return null;
+    var session = window.umami.getSession();
+    var headers = { 'Content-Type': 'application/json',
+      'x-umami-website-id': data.website, 'x-umami-hostname': location.hostname };
+    if (session.cache) headers['x-umami-cache'] = session.cache;
+    attempt.receipt = window.fetch('https://stats.mctl.ai/api/send', {
+      method: 'POST', headers: headers, credentials: 'omit', keepalive: true,
+      referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(5000),
+      body: JSON.stringify({ type: type, payload: data })
+    }).then(async function (response) {
+      return response.ok && !(await response.json()).disabled;
+    }).catch(function () { return false; });
+    return null;
+  };
+  async function sendView(attempt) {
     try {
-      if (!choice || choice !== current() || !toggle.checked || !window.umami) return;
-      // Keep the payload bounded. No clipboard data, cookie, query or link target.
-      Promise.resolve(window.umami.track(function (defaults) {
-        return { website: defaults.website, hostname: location.hostname, url: path,
-          name: 'guide-' + event, data: { guide: page, source: choice.split('.')[1] } };
-      })).catch(noop);
-    } catch (_) { /* Optional analytics never blocks setup. */ }
+      await window.umami.track(function (defaults) {
+        attempt.payload = payload(defaults, 'view', attempt.choice);
+        return attempt.payload;
+      });
+      if (await attempt.receipt && active(attempt.choice) && view === attempt) return true;
+    } catch (_) { /* Retry on the next sync if consent is still current. */ }
+    if (view === attempt) view = null;
+    return false;
   }
   function sync() {
     clearTimeout(timer);
     try {
       var choice = current();
       toggle.checked = !!choice;
-      if (!choice) { seen = ''; return; }
-      // Max-Age expires the cookie. Refresh a visible checkbox even on an idle tab.
+      if (!choice) { view = null; return; }
       timer = setTimeout(sync, 15000);
-      if (seen !== choice && window.umami && !document.hidden) {
-        seen = choice;
-        send('view', choice);
+      if (document.hidden || !window.umami) return;
+      if (!view || view.choice !== choice) {
+        view = { choice: choice };
+        view.ready = sendView(view);
       }
+      return view;
     } catch (_) { toggle.checked = false; }
+  }
+  async function send(event, attempt) {
+    try {
+      if (!attempt || !await attempt.ready || attempt !== view || !active(attempt.choice)) return;
+      await window.umami.track(function (defaults) { return payload(defaults, event, attempt.choice); });
+    } catch (_) { /* Optional analytics never blocks setup. */ }
   }
   toggle.addEventListener('change', function () {
     var enabled = toggle.checked;
@@ -100,9 +138,8 @@ var guideEvents = (function () {
     if (e.type === 'auxclick' && e.button !== 1) return;
     var link = e.target.closest && e.target.closest('a');
     if (!link || !e.isTrusted) return;
-    sync();
-    if (link.origin === 'https://claude.ai') send('open-claude', seen);
-    if (link.origin === 'https://chatgpt.com') send('open-chatgpt', seen);
+    if (link.origin === 'https://claude.ai') send('open-claude', sync());
+    if (link.origin === 'https://chatgpt.com') send('open-chatgpt', sync());
   }
   document.addEventListener('click', trackSetupLink);
   document.addEventListener('auxclick', trackSetupLink);
@@ -110,10 +147,8 @@ var guideEvents = (function () {
   // Capture the choice before the async clipboard operation. Recheck it
   // after completion, even when another tab has changed it in between.
   return function () {
-    sync();
-    var choice = '';
-    try { if (seen === current()) choice = seen; } catch (_) { /* No consent. */ }
-    return function (event) { send(event, choice); };
+    var attempt = sync();
+    return function (event) { send(event, attempt); };
   };
 })();
 
