@@ -59,42 +59,21 @@ var guideEvents = (function () {
     try { return !!choice && toggle.checked && choice === current(); }
     catch (_) { return false; }
   }
-  function payload(defaults, event, choice) {
-    return { website: defaults.website, hostname: location.hostname, url: path,
-      name: 'guide-' + event, data: { guide: page, source: choice.split('.')[1] } };
-  }
-
-  // Umami swallows transport failures. Use its before-send hook (after
-  // opt-out checks) to obtain an acknowledgement for the guide view only.
-  // Return null to suppress the SDK's duplicate send. All other events,
-  // including standard page views, retain the default transport.
-  window.mctlBeforeSend = function (type, data) {
-    var attempt = view;
-    if (!attempt || !data || data !== attempt.payload) return data;
-    if (!active(attempt.choice)) return null;
-    var session = window.umami.getSession();
-    var headers = { 'Content-Type': 'application/json',
-      'x-umami-website-id': data.website, 'x-umami-hostname': location.hostname };
-    if (session.cache) headers['x-umami-cache'] = session.cache;
-    attempt.receipt = window.fetch('https://stats.mctl.ai/api/send', {
-      method: 'POST', headers: headers, credentials: 'omit', keepalive: true,
-      referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(5000),
-      body: JSON.stringify({ type: type, payload: data })
-    }).then(async function (response) {
-      return response.ok && !(await response.json()).disabled;
-    }).catch(function () { return false; });
-    return null;
-  };
-  async function sendView(attempt) {
+  // The SDK swallows network errors. Never block a user action on a
+  // previous request or replay an ambiguous delivery. A fresh, in-memory
+  // page key lets the report count a view once even if only a later event
+  // arrived. Never send the consent marker or any account information.
+  function send(event, attempt) {
     try {
-      await window.umami.track(function (defaults) {
-        attempt.payload = payload(defaults, 'view', attempt.choice);
-        return attempt.payload;
+      if (!attempt || attempt !== view || !active(attempt.choice) || !window.umami) return;
+      var result = window.umami.track(function (defaults) {
+        return { website: defaults.website, hostname: location.hostname, url: path,
+          name: 'guide-' + event, data: {
+            guide: page, source: attempt.choice.split('.')[1], page_key: attempt.key
+          } };
       });
-      if (await attempt.receipt && active(attempt.choice) && view === attempt) return true;
-    } catch (_) { /* Retry on the next sync if consent is still current. */ }
-    if (view === attempt) view = null;
-    return false;
+      Promise.resolve(result).catch(noop);
+    } catch (_) { /* Optional analytics never blocks setup. */ }
   }
   function sync() {
     clearTimeout(timer);
@@ -105,17 +84,11 @@ var guideEvents = (function () {
       timer = setTimeout(sync, 15000);
       if (document.hidden || !window.umami) return;
       if (!view || view.choice !== choice) {
-        view = { choice: choice };
-        view.ready = sendView(view);
+        view = { choice: choice, key: window.crypto.randomUUID() };
+        send('view', view);
       }
       return view;
     } catch (_) { toggle.checked = false; }
-  }
-  async function send(event, attempt) {
-    try {
-      if (!attempt || !await attempt.ready || attempt !== view || !active(attempt.choice)) return;
-      await window.umami.track(function (defaults) { return payload(defaults, event, attempt.choice); });
-    } catch (_) { /* Optional analytics never blocks setup. */ }
   }
   toggle.addEventListener('change', function () {
     var enabled = toggle.checked;

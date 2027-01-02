@@ -23,15 +23,11 @@ function browser(origin = 'https://tg.mctl.ai', referrer = 'https://www.google.c
   const window = {
     crypto: require("node:crypto").webcrypto,
     umami: {
-      getSession() { return {}; },
       track(f) {
-        const data = window.mctlBeforeSend('event', f({ website: 'test', url: '/?private' }));
-        if (data) events.push(data);
+        const data = f({ website: 'test', url: '/?private' });
+        if (!window.down) events.push(data);
+        if (window.down || window.timeout) return Promise.reject(Error('no acknowledgement'));
       }
-    },
-    async fetch(url, options) {
-      if (!window.down) events.push(JSON.parse(options.body).payload);
-      return { ok: !window.down, json: async () => ({}) };
     },
     addEventListener() {}
   };
@@ -118,13 +114,33 @@ test('an opted-in middle click opens the client, a right click does not', async 
   assert.deepEqual(b.events.map(e => e.name), ['guide-view', 'guide-open-chatgpt']);
 });
 
-test('a failed view is retried before subsequent actions and concurrent copies share one view', async () => {
+test('a lost view or acknowledgement does not suppress actions or duplicate page counts', async () => {
+  for (const fault of ['down', 'timeout']) {
+    const b = browser();
+    b.window[fault] = true;
+    b.change(true);
+    await new Promise(resolve => setImmediate(resolve));
+    b.window[fault] = false;
+    await Promise.all([b.copy(), b.copy()]);
+    const names = b.events.map(e => e.name);
+    assert.equal(names.filter(n => n === 'guide-view').length, fault === 'down' ? 0 : 1);
+    assert.equal(names.filter(n => n === 'guide-copy').length, 2);
+    const keys = new Set(b.events.map(e => e.data.page_key));
+    assert.equal(keys.size, 1);
+    const key = b.events[0].data.page_key;
+    assert.match(key, /^[a-f0-9-]{36}$/);
+    assert(!b.document.cookie.includes(key.replace(/-/g, '')));
+    b.change(false);
+    b.change(true);
+    assert.notEqual(b.events.at(-1).data.page_key, key);
+  }
+});
+
+test('link clicks dispatch synchronously even when a view is still pending', () => {
   const b = browser();
-  b.window.down = true;
+  const log = b.window.umami.track;
+  b.window.umami.track = f => { log(f); return new Promise(() => {}); };
   b.change(true);
-  await b.copy();
-  assert.deepEqual(b.events, []);
-  b.window.down = false;
-  await Promise.all([b.copy(), b.copy()]);
-  assert.deepEqual(b.events.map(e => e.name), ['guide-view', 'guide-copy', 'guide-copy']);
+  b.document.click({target: {closest: () => ({origin: 'https://claude.ai'})}, isTrusted: true});
+  assert.deepEqual(b.events.map(e => e.name), ['guide-view', 'guide-open-claude']);
 });

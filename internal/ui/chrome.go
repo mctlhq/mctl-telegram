@@ -110,7 +110,7 @@ const FaviconLink = `<link rel="icon" type="image/svg+xml" href="https://ui.mctl
 // those pages show codes, tokens and account data, and their strict CSP
 // (default-src 'none') would block it anyway. data-domains keeps preview and
 // local runs out of the numbers; the website ID is public by design.
-const AnalyticsScript = `<script defer src="https://stats.mctl.ai/insights.js" data-website-id="d4fa9d69-8b07-4d27-98e6-0b611eeaa707" data-domains="tg.mctl.ai" data-before-send="mctlBeforeSend"></script>`
+const AnalyticsScript = `<script defer src="https://stats.mctl.ai/insights.js" data-website-id="d4fa9d69-8b07-4d27-98e6-0b611eeaa707" data-domains="tg.mctl.ai"></script>`
 
 // DesignVersion is the published @mctlhq/css version every full-chrome page
 // loads. mctl.css, global.css and site.css are pinned together as a set;
