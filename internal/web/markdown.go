@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -17,8 +18,8 @@ import (
 //
 // Every indexable page of the route table (publicPages) has a copy at
 // markdownPath(page): /index.md for "/", <path>.md for the rest. A copy is
-// converted per request from the page's own rendered HTML, so it can never
-// say something the page does not. A page URL asked for with
+// converted from the page's own rendered HTML, at most copyMaxAge ago, so it
+// is never a separate text that can drift. A page URL asked for with
 // Accept: text/markdown answers with the copy; the HTML answer carries
 // Vary: Accept and a Link to the copy.
 //
@@ -169,8 +170,9 @@ var qvalueRe = regexp.MustCompile(`^(?:0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?)$`)
 // HTAB only: a no-break space or other Unicode space is not OWS.
 func trimOWS(s string) string { return strings.Trim(s, " \t") }
 
-// parseMediaRange parses "type/subtype;k=v;q=0.5;ext". Parameters after the
-// weight are accept-ext and ignored, as in negotiator. ok is false for an
+// parseMediaRange parses "type/subtype;k=v;q=0.5;ext=1". Parameters after the
+// weight are ignored but must be well formed: RFC 9110 has no parameter
+// without a value, so ";ext" makes the range malformed. ok is false for an
 // entry that is not a media range.
 func parseMediaRange(s string, order int) (mediaRange, bool) {
 	parts := splitUnquoted(s, ';')
@@ -391,12 +393,20 @@ func pageMarkdown(r *http.Request, page http.Handler, pagePath, base string) (st
 func markdownCopy(page http.Handler, pagePath, publicBaseURL, mcpPath string) http.Handler {
 	block := agentBlock(publicBaseURL, mcpPath)
 	base := siteBase(publicBaseURL)
+	cache := newCopyCache()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Robots-Tag", markdownNoIndex)
 		h.Set("Cache-Control", "no-store")
 		h.Add("Vary", "Accept")
-		md, err := pageMarkdown(r, page, pagePath, base)
+		md, err := cache.get(r, func(r *http.Request) (string, error) {
+			md, err := pageMarkdown(r, page, pagePath, base)
+			if err != nil {
+				// Here, not below: once per build, not once per request.
+				slog.WarnContext(r.Context(), "markdown copy render failed", "path", pagePath, "err", err)
+			}
+			return md, err
+		})
 		if err != nil {
 			http.Error(w, "render markdown copy", http.StatusInternalServerError)
 			return
@@ -471,9 +481,10 @@ var spaceRun = regexp.MustCompile(`[ \t\r\n\f]+`)
 
 func collapse(s string) string { return strings.TrimSpace(spaceRun.ReplaceAllString(s, " ")) }
 
-// mdSpecial escapes page text that Markdown would read as syntax, and < so
-// that no text can become raw HTML in a renderer.
-var mdSpecial = strings.NewReplacer(`\`, `\\`, "`", "\\`", `*`, `\*`, `_`, `\_`, `[`, `\[`, `]`, `\]`, `<`, `\<`)
+// mdSpecial escapes page text that Markdown would read as syntax, < so that
+// no text can become raw HTML in a renderer, and & so that a literal "&lt;"
+// is not decoded.
+var mdSpecial = strings.NewReplacer(`\`, `\\`, "`", "\\`", `*`, `\*`, `_`, `\_`, `[`, `\[`, `]`, `\]`, `<`, `\<`, `&`, `\&`)
 
 func textOf(n *html.Node) string {
 	if n.Type == html.TextNode {
@@ -533,9 +544,9 @@ type converter struct {
 }
 
 // linkDestEscaper percent-encodes what would end or break a Markdown link
-// destination.
+// destination, and escapes & so that "&copy;" in a query is not decoded.
 var linkDestEscaper = strings.NewReplacer(
-	"(", "%28", ")", "%29", "<", "%3C", ">", "%3E", `\`, "%5C",
+	"&", `\&`, "(", "%28", ")", "%29", "<", "%3C", ">", "%3E", `\`, "%5C",
 	" ", "%20", "\t", "%09", "\n", "%0A", "\r", "%0D", "\f", "%0C", "\v", "%0B",
 )
 
@@ -773,6 +784,18 @@ func isParagraph(b string) bool {
 		b == "---")
 }
 
+// listKind is '-' for a rendered bullet list, '1' for an ordered one and 0
+// for any other block.
+func listKind(b string) byte {
+	switch {
+	case b == "-", strings.HasPrefix(b, "- "), strings.HasPrefix(b, "-\n"):
+		return '-'
+	case orderedMarker.MatchString(b):
+		return '1'
+	}
+	return 0
+}
+
 // indentLines indents every line of b after the first.
 func indentLines(b, pad string) string {
 	lines := strings.Split(b, "\n")
@@ -883,9 +906,14 @@ func htmlToMarkdown(src []byte, base, pagePath string) (string, error) {
 	}
 	var out []string
 	for _, b := range blocks {
-		// Responsive layouts can render the same text twice in a row.
-		if len(out) > 0 && out[len(out)-1] == b {
+		// Responsive layouts can render the same text twice in a row. Two
+		// equal rules, lists, tables, quotes or code samples are content.
+		if len(out) > 0 && out[len(out)-1] == b && (isParagraph(b) || strings.HasPrefix(b, "#")) {
 			continue
+		}
+		if k := listKind(b); k != 0 && len(out) > 0 && listKind(out[len(out)-1]) == k {
+			// A blank line does not end a list; a comment does.
+			out = append(out, "<!-- -->")
 		}
 		out = append(out, b)
 	}

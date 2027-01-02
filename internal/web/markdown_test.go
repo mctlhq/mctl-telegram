@@ -338,6 +338,9 @@ func TestNegotiateOffer(t *testing.T) {
 		{`text/html; foo="a\",text/markdown"`, none},
 		{`text/markdown; p="a,b"; q=0`, none},
 		{`text/markdown; q=1; ext="a;q=0"`, md},
+		// An extension after the weight needs a value too.
+		{"text/markdown;q=0.9;ext=1, text/html;q=0.5", md},
+		{"text/markdown;q=0.9;ext, text/html;q=0.5", htm},
 		// Malformed weights and look-alike types do not select the copy.
 		{"text/markdown;q=bogus", none},
 		{"text/markdown;q=NaN", none},
@@ -674,6 +677,26 @@ func TestLLMSTxt_RenderFailureIs500(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/llms.txt", nil))
 	if rec.Code != http.StatusInternalServerError {
 		t.Errorf("status %d, want 500", rec.Code)
+	}
+}
+
+// Text a responsive layout renders twice is kept once; equal rules, lists
+// and code samples side by side are content.
+func TestHTMLToMarkdown_AdjacentDuplicates(t *testing.T) {
+	got := mdOf(t, `<h2>A</h2><h2>A</h2><p>x</p><p>x</p><hr><hr><ul><li>i</li></ul><ul><li>i</li></ul><pre>c</pre><pre>c</pre>`, "/")
+	want := "## A\n\nx\n\n---\n\n---\n\n- i\n\n<!-- -->\n\n- i\n\n```\nc\n```\n\n```\nc\n```\n"
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// A character reference written out as text, or formed by a query, stays as
+// it is on the page.
+func TestHTMLToMarkdown_Ampersands(t *testing.T) {
+	got := mdOf(t, `<p>&amp;lt;b&amp;gt; <code>a &amp;&amp; b</code> <a href="/s?q&amp;copy;=1">s</a></p>`, "/")
+	want := "\\&lt;b\\&gt; `a && b` [s](https://tg.example.test/s?q\\&copy;=1)\n"
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 
