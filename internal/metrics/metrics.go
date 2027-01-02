@@ -6,6 +6,7 @@ package metrics
 
 import (
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 // single instance constructed by New() into each subsystem; never use the
 // global prometheus.DefaultRegisterer.
 type Registry struct {
+	connectStageTotal *prometheus.CounterVec
 	paMetrics
 
 	// Prometheus is the underlying registry used to serve /metrics.
@@ -890,6 +892,17 @@ func New() *Registry {
 		Help: "Total finished enable_access login flows, labeled by method (code, qr) and result: ok, error, mismatch, expired, stalled, abandoned, superseded.",
 	}, []string{"method", "result"})
 
+	r.connectStageTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "mctl_connect_stage_total",
+		Help: "Accepted OAuth requests, resolved Telegram identities and message-access setup screens opened before a session is connected. Includes repeat sign-ins.",
+	}, []string{"client", "stage", "source"})
+	for _, client := range connectClients {
+		for _, stage := range connectStages {
+			for _, source := range connectSources {
+				r.connectStageTotal.WithLabelValues(client, stage, source).Add(0)
+			}
+		}
+	}
 	r.LoginFlowStartedTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "mctl_login_flow_started_total",
 		Help: "Total enable_access login flows launched, labeled by method (code, qr). Started minus mctl_login_flow_total is the flows cut off by a restart.",
@@ -1159,6 +1172,7 @@ func New() *Registry {
 		r.LoginPhoneStepTotal,
 		r.LoginPhoneToCodeDuration,
 		r.LoginFlowTotal,
+		r.connectStageTotal,
 		r.LoginFlowStartedTotal,
 		r.LoginCallbackRejectedTotal,
 		r.RootMCPRequestsTotal,
@@ -1305,4 +1319,18 @@ func New() *Registry {
 	}
 
 	return r
+}
+
+var connectClients = []string{"claude", "chatgpt", "other"}
+var connectSources = []string{"unattributed", "guide-google", "guide-other", "guide-unknown"}
+var connectStages = []string{"authorize", "identity", "enable_access"}
+
+// CountConnectStage counts requests, including returning accounts, never unique people.
+func (r *Registry) CountConnectStage(client, stage, source string) {
+	if !slices.Contains(connectSources, source) {
+		source = "unattributed"
+	}
+	if slices.Contains(connectClients, client) && slices.Contains(connectStages, stage) {
+		r.connectStageTotal.WithLabelValues(client, stage, source).Inc()
+	}
 }

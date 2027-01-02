@@ -21,6 +21,9 @@
     <p class="mx-hero-lead">
       Connection details, tool catalog, scopes, and account controls for the MCTL MCP server.
     </p>
+    <div><code class="url">{{.MCPURL}}</code>
+      <button type="button" class="mx-button" id="copy-mcp-url" data-url="{{.MCPURL}}" aria-label="Copy MCP URL">Copy</button>
+    </div>
     <nav class="mx-toc" aria-label="On this page">
       <a href="#setup">Connect</a>
       <a href="#client-status">Client status</a>
@@ -222,5 +225,6 @@ curl -si -X POST {{.MCPURL}} \
 {{template "ui_footer" .}}
 
 {{template "ui_script" .}}
+<script defer src="{{asset "landing.js"}}"></script>
 </body>
 </html>

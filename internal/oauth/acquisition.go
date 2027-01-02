@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/mctlhq/mctl-telegram/internal/acquisition"
-	"github.com/mctlhq/mctl-telegram/internal/connectfunnel"
 	"github.com/mctlhq/mctl-telegram/internal/db"
 )
 
@@ -14,14 +13,7 @@ import (
 // created this recently, so an existing user who reconnects is not asked.
 const heardFromQuestionWindow = 24 * time.Hour
 
-// acquisitionFromRequest builds the JSON snapshot for a new pending-auth
-// entry. It holds only the bounded mcp_client label.
-func (s *Server) acquisitionFromRequest(redirectURI string) string {
-	return acquisition.Marshal(acquisition.New(connectfunnel.ClientLabel(redirectURI), s.clock()))
-}
-
-// toDBAcquisition converts a snapshot to the persisted shape. The source is
-// unknown until the person answers the connect screen question, if they do.
+// Start without a source unless the browser confirms a guide preference.
 func toDBAcquisition(a acquisition.Snapshot) *db.Acquisition {
 	return &db.Acquisition{
 		State:      db.AcquisitionUnknown,

@@ -1,5 +1,155 @@
 // Copy MCP URL button.
 var copyBtn = document.getElementById('copy-mcp-url');
+// Optional guide events only. The sign-in and account pages never load this file.
+var guideEvents = (function () {
+  var noop = function () {};
+  var path = location.pathname;
+  var page = { '/': 'home', '/docs': 'docs', '/docs/claude': 'claude', '/docs/chatgpt': 'chatgpt' }[path];
+  if (!page || !copyBtn || location.origin !== 'https://tg.mctl.ai') return function () { return noop; };
+  var key = '__Host-mctl_tg_guide=';
+  var source = 'unknown';
+  try {
+    var ref = new URL(document.referrer);
+    if (ref.origin !== location.origin && /^https?:$/.test(ref.protocol)) {
+      // Exact search domains from https://www.google.com/supported_domains.
+      // Do not match lookalikes, arbitrary subdomains or URL parameters.
+      var suffixes = (
+        'ad ae al am as at az ba be bf bg bi bj bs bt by ca cat cd cf cg ch ci cl cm cn co.ao co.bw ' +
+        'co.ck co.cr co.id co.il co.in co.jp co.ke co.kr co.ls co.ma co.mz co.nz co.th co.tz co.ug ' +
+        'co.uk co.uz co.ve co.vi co.za co.zm co.zw com com.af com.ag com.ar com.au com.bd com.bh ' +
+        'com.bn com.bo com.br com.bz com.co com.cu com.cy com.do com.ec com.eg com.et com.fj com.gh ' +
+        'com.gi com.gt com.hk com.jm com.kh com.kw com.lb com.ly com.mm com.mt com.mx com.my com.na ' +
+        'com.ng com.ni com.np com.om com.pa com.pe com.pg com.ph com.pk com.pr com.py com.qa com.sa ' +
+        'com.sb com.sg com.sl com.sv com.tj com.tr com.tw com.ua com.uy com.vc com.vn cv cz de dj dk ' +
+        'dm dz ee es fi fm fr ga ge gg gl gm gr gy hn hr ht hu ie im iq is it je jo kg ki kz la li lk ' +
+        'lt lu lv md me mg mk ml mn mu mv mw ne nl no nr nu pl pn ps pt ro rs ru rw sc se sh si sk sm ' +
+        'sn so sr st td tg tl tm tn to tt vu ws'
+      ).split(' ');
+      var host = ref.hostname.replace(/\.$/, '').replace(/^www\./, '');
+      source = host.startsWith('google.') && suffixes.includes(host.slice(7)) ? 'google' : 'other';
+    }
+  } catch (_) { /* Missing or suppressed referrer. */ }
+
+  var panel = document.createElement('p');
+  panel.className = 'meta';
+  var label = document.createElement('label');
+  var toggle = document.createElement('input');
+  toggle.type = 'checkbox';
+  toggle.id = 'guide-consent';
+  toggle.autocomplete = 'off';
+  label.append(toggle, ' Share guide views, copy actions and setup links for 30 minutes. If I sign up in this browser, save the guide and source category with my account. ');
+  var details = document.createElement('a');
+  details.href = '/privacy#website-analytics';
+  details.textContent = 'Privacy';
+  var note = document.createElement('span');
+  note.setAttribute('role', 'status');
+  panel.append(label, details, note);
+  var target = copyBtn.closest('.mx-hero-actions') || copyBtn.parentElement;
+  target.after(panel);
+
+  function current() {
+    var items = document.cookie.split(/;\s*/).filter(function (c) { return c.indexOf(key) === 0; });
+    if (items.length !== 1) return '';
+    var value = items[0].slice(key.length);
+    return /^(home|docs|claude|chatgpt)\.(google|other|unknown)\.[a-f0-9]{32}$/.test(value) ? value : '';
+  }
+  var view;
+  var timer;
+  function active(choice) {
+    try { return !!choice && toggle.checked && choice === current(); }
+    catch (_) { return false; }
+  }
+  // The SDK swallows network errors. Never block a user action on a
+  // previous request or replay an ambiguous delivery. A fresh, in-memory
+  // page key lets the report count a view once even if only a later event
+  // arrived. Never send the consent marker or any account information.
+  function dispatch(event, attempt) {
+    try {
+      if (!attempt || attempt !== view || !active(attempt.choice) || !window.umami) return;
+      var result = window.umami.track(function (defaults) {
+        return { website: defaults.website, hostname: location.hostname, url: path,
+          name: 'guide-' + event, data: {
+            guide: page, source: attempt.choice.split('.')[1], page_key: attempt.key
+          } };
+      });
+      Promise.resolve(result).catch(noop);
+    } catch (_) { /* Optional analytics never blocks setup. */ }
+  }
+  // Keep only a bounded backlog for this page and this consent grant
+  // while the deferred tracker loads. Never retry a dispatched request.
+  function flush(attempt) {
+    if (!window.umami || typeof window.umami.track !== 'function') return;
+    while (attempt.pending.length) dispatch(attempt.pending.shift(), attempt);
+  }
+  function send(event, attempt) {
+    if (!attempt || attempt !== view || !active(attempt.choice)) return;
+    flush(attempt);
+    if (attempt.pending.length < 32) attempt.pending.push(event);
+    flush(attempt);
+  }
+  function flushExisting() {
+    if (view && active(view.choice)) flush(view);
+  }
+  function sync() {
+    clearTimeout(timer);
+    try {
+      var choice = current();
+      toggle.checked = !!choice;
+      if (!choice) { view = null; return; }
+      timer = setTimeout(sync, 15000);
+      // A background tab is not a new view. It can still deliver actions
+      // captured while visible if the tracker just became available.
+      if (view && view.choice !== choice) view = null;
+      if (document.hidden) { flushExisting(); return; }
+      if (!view) {
+        view = { choice: choice, key: window.crypto.randomUUID(), pending: ['view'] };
+      }
+      flush(view);
+      return view;
+    } catch (_) { toggle.checked = false; }
+  }
+  toggle.addEventListener('change', function () {
+    var enabled = toggle.checked;
+    var choice = '';
+    var ok = false;
+    try {
+      if (enabled) choice = page + '.' + source + '.' + window.crypto.randomUUID().replace(/-/g, '');
+      document.cookie = key + choice + '; Path=/; Secure; SameSite=Lax; Max-Age=' + (enabled ? 1800 : 0);
+      ok = current() === choice;
+    } catch (_) { /* Report blocked storage to the user. */ }
+    sync();
+    note.textContent = ok ? (enabled ? '' : ' Future guide tracking is off. Saved registrations are unchanged.') :
+      ' Could not update your choice. Check your browser cookies.';
+  });
+  document.addEventListener('load', function (event) {
+    if (event.target && event.target.tagName === 'SCRIPT') flushExisting();
+  }, true);
+  window.addEventListener('pagehide', flushExisting);
+  window.addEventListener('load', sync);
+  window.addEventListener('pageshow', sync);
+  window.addEventListener('focus', sync);
+  document.addEventListener('visibilitychange', sync);
+  // Keep dispatch in the click task. The deployed insights.js uses
+  // fetch with keepalive (verified with same-tab navigation in Chrome).
+  // Delivery is best effort, including when the tracker is blocked.
+  function trackSetupLink(e) {
+    if (e.type === 'auxclick' && e.button !== 1) return;
+    var link = e.target.closest && e.target.closest('a');
+    if (!link || !e.isTrusted) return;
+    if (link.origin === 'https://claude.ai') send('open-claude', sync());
+    if (link.origin === 'https://chatgpt.com') send('open-chatgpt', sync());
+  }
+  document.addEventListener('click', trackSetupLink);
+  document.addEventListener('auxclick', trackSetupLink);
+  sync();
+  // Capture the choice before the async clipboard operation. Recheck it
+  // after completion, even when another tab has changed it in between.
+  return function () {
+    var attempt = sync();
+    return function (event) { send(event, attempt); };
+  };
+})();
+
 if (copyBtn) {
   var label = copyBtn.textContent;
   var restoreLabel;
@@ -19,10 +169,13 @@ if (copyBtn) {
     flash('Press copy');
   }
   copyBtn.addEventListener('click', function () {
-    if (!navigator.clipboard) return selectURL();
+    var record = guideEvents();
+    function manual() { selectURL(); record('manual-intent'); }
+    if (!navigator.clipboard) return manual();
     navigator.clipboard.writeText(copyBtn.dataset.url).then(function () {
       flash('Copied!');
-    }).catch(selectURL);
+      record('copy');
+    }).catch(manual);
   });
 }
 

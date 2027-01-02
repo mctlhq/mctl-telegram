@@ -128,6 +128,8 @@ jobs:
           test -n "${rest}" || { echo "::error::no packages left for test-core"; exit 1; }
           echo "test-core packages: $(printf '%s\n' "${rest}" | wc -l), test-pa packages: $(printf '%s\n' "${paonly}" | wc -l)"
           go test -race -timeout 20m ${rest}
+      - name: Test guide consent and clipboard events
+        run: node --test internal/ui/assets/guide.test.cjs
       - name: Test Workspace protocol negotiation
         run: node --test internal/mcpui/testdata/workspace_handshake.test.mjs internal/mcpui/testdata/workspace_logic.test.mjs internal/mcpui/testdata/audience_view.test.mjs
       # The PA S1 gate in closing mode (#1317, #1318): any open gap in
