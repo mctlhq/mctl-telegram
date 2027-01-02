@@ -73,6 +73,16 @@ func (c *Commands) serverArg(arg string) (connection.Server, bool) {
 	return commandServer(arg)
 }
 
+// usageTemplate picks the /connect and /disconnect usage text: naming
+// every enabled server when there is more than one, so a deployment with
+// alice alongside tg does not read as tg-only (mctl-telegram#1538).
+func (c *Commands) usageTemplate() safetext.Template {
+	if len(c.Servers) > 1 {
+		return safetext.TextConnectUsageMulti
+	}
+	return safetext.TextConnectUsage
+}
+
 // sendButton sends the Connect button, again after a pause when the
 // request provably never reached the Bot API. A Bot API refusal and an
 // outcome that is unknown (the request went out, no answer came back) are
@@ -195,7 +205,7 @@ func commandServer(arg string) (connection.Server, bool) {
 func (c *Commands) connect(ctx context.Context, p pa.Principal, arg string) safetext.Template {
 	server, ok := c.serverArg(arg)
 	if !ok {
-		return safetext.TextConnectUsage
+		return c.usageTemplate()
 	}
 	if c.Links == nil {
 		return safetext.TextConnectFailed
@@ -223,7 +233,7 @@ func (c *Commands) connect(ctx context.Context, p pa.Principal, arg string) safe
 func (c *Commands) disconnect(ctx context.Context, p pa.Principal, arg string) safetext.Template {
 	server, ok := c.serverArg(arg)
 	if !ok {
-		return safetext.TextConnectUsage
+		return c.usageTemplate()
 	}
 	if c.Connections == nil {
 		return safetext.TextDisconnectFailed

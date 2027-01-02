@@ -337,3 +337,23 @@ func TestRunLoop_OutboxConnectionExpired(t *testing.T) {
 		t.Fatalf("status %q, want sent", got)
 	}
 }
+
+// TestOutboxWriteDoneStandingWordingDiffersFromApproved is mctl-telegram
+// #1538: a write a standing permission covered must not tell the
+// principal "the action you approved is done" -- nobody tapped Approve.
+func TestOutboxWriteDoneStandingWordingDiffersFromApproved(t *testing.T) {
+	approved, ok := outboxTemplates[jobs.OutboxWriteDone]
+	if !ok {
+		t.Fatal("no template for OutboxWriteDone")
+	}
+	standing, ok := outboxTemplates[jobs.OutboxWriteDoneStanding]
+	if !ok {
+		t.Fatal("no template for OutboxWriteDoneStanding")
+	}
+	if standing == approved {
+		t.Fatalf("standing-permission write_done text is identical to the approved one: %q", standing.String())
+	}
+	if strings.Contains(standing.String(), "approved") {
+		t.Fatalf("standing-permission write_done text still claims approval: %q", standing.String())
+	}
+}

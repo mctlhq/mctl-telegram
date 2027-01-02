@@ -154,8 +154,13 @@ func (k OutboxKind) ConnectionLevel() bool {
 // most one such row, whatever its kind: the executor and the stale-dispatch
 // sweep cannot both report one call.
 const (
-	// OutboxWriteDone: the server answered the call without an error.
+	// OutboxWriteDone: the server answered the call without an error, for
+	// a call a card asked the principal to approve.
 	OutboxWriteDone OutboxKind = "write_done"
+	// OutboxWriteDoneStanding is OutboxWriteDone for a call a standing
+	// permission covered instead: nobody tapped Approve, so the text must
+	// not say "the action you approved" (mctl-telegram#1538).
+	OutboxWriteDoneStanding OutboxKind = "write_done_standing"
 	// OutboxWriteFailed: the server ran the call and answered with a tool
 	// error.
 	OutboxWriteFailed OutboxKind = "write_failed"
@@ -179,7 +184,7 @@ const (
 
 // ApprovalOutboxKinds lists the approval-level kinds.
 func ApprovalOutboxKinds() []OutboxKind {
-	return []OutboxKind{OutboxWriteDone, OutboxWriteFailed, OutboxWriteNotSent, OutboxWriteFenced, OutboxWriteUnknown,
+	return []OutboxKind{OutboxWriteDone, OutboxWriteDoneStanding, OutboxWriteFailed, OutboxWriteNotSent, OutboxWriteFenced, OutboxWriteUnknown,
 		OutboxActionsCancelled}
 }
 

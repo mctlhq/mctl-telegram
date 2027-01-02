@@ -159,11 +159,16 @@ var (
 	// update's commit, except TextLinkingUnavailable, an outbox row.
 	TextLinkingUnavailable = tpl("Connecting accounts is not available.", "Подключение аккаунтов недоступно.")
 	TextConnectUsage       = tpl("Send /connect tg to connect your Telegram account, /connections to see your connections, or /disconnect tg to remove one.", "Отправьте /connect tg, чтобы подключить ваш аккаунт Telegram, /connections, чтобы увидеть подключения, или /disconnect tg, чтобы отключить.")
-	TextConnectFailed      = tpl("The connection could not be started. Please try again.", "Не удалось начать подключение. Пожалуйста, попробуйте ещё раз.")
-	TextConnected          = tpl("Your account is connected.", "Ваш аккаунт подключён.")
-	TextConnectCancelled   = tpl("The connection is cancelled.", "Подключение отменено.")
-	TextConnectButtonGone  = tpl("This button is no longer valid. Send /connect to start again.", "Эта кнопка больше не действует. Отправьте /connect, чтобы начать заново.")
-	TextDisconnected       = tpl("Your connection is removed and the service revoked its access.", "Подключение удалено, сервис отозвал свой доступ.")
+	// TextConnectUsageMulti is TextConnectUsage for a deployment with more
+	// than one enabled server (alice alongside tg): naming only tg would
+	// hide that /connect alice and /disconnect alice also work
+	// (mctl-telegram#1538).
+	TextConnectUsageMulti = tpl("Send /connect tg or /connect alice to connect an account, /connections to see your connections, or /disconnect tg or /disconnect alice to remove one.", "Отправьте /connect tg или /connect alice, чтобы подключить аккаунт, /connections, чтобы увидеть подключения, или /disconnect tg либо /disconnect alice, чтобы отключить.")
+	TextConnectFailed     = tpl("The connection could not be started. Please try again.", "Не удалось начать подключение. Пожалуйста, попробуйте ещё раз.")
+	TextConnected         = tpl("Your account is connected.", "Ваш аккаунт подключён.")
+	TextConnectCancelled  = tpl("The connection is cancelled.", "Подключение отменено.")
+	TextConnectButtonGone = tpl("This button is no longer valid. Send /connect to start again.", "Эта кнопка больше не действует. Отправьте /connect, чтобы начать заново.")
+	TextDisconnected      = tpl("Your connection is removed and the service revoked its access.", "Подключение удалено, сервис отозвал свой доступ.")
 	// TextDisconnectedLocal: the connection is gone here, but the service
 	// did not confirm the revocation (S1-C6): the user is told, never
 	// shown a success it cannot back.
@@ -181,11 +186,15 @@ var (
 	// argument and no tool output is rendered here. TextWriteFenced and
 	// TextWriteUnknown never say the action did not happen: a request that
 	// was sent may have been carried out.
-	TextWriteDone    = tpl("The action you approved is done.", "Действие, которое вы подтвердили, выполнено.")
-	TextWriteFailed  = tpl("The service answered the action you approved with an error.", "Сервис ответил ошибкой на действие, которое вы подтвердили.")
-	TextWriteNotSent = tpl("The action you approved was not carried out. Ask again if you still want it.", "Действие, которое вы подтвердили, не выполнено. Попросите ещё раз, если оно всё ещё нужно.")
-	TextWriteFenced  = tpl("The action you approved was stopped because your connection or settings changed. It may already have happened: please check before asking again.", "Действие, которое вы подтвердили, остановлено, потому что изменилось подключение или настройки. Оно могло уже произойти: проверьте, прежде чем просить снова.")
-	TextWriteUnknown = tpl("The service did not confirm the action you approved. It may or may not have happened, and it will not be repeated automatically: please check before asking again.", "Сервис не подтвердил действие, которое вы подтвердили. Оно могло произойти, а могло и нет, и автоматически повторяться не будет: проверьте, прежде чем просить снова.")
+	TextWriteDone = tpl("The action you approved is done.", "Действие, которое вы подтвердили, выполнено.")
+	// TextWriteDoneStanding is TextWriteDone for a call a standing
+	// permission covered: nobody tapped Approve, so the text must not
+	// claim they did (mctl-telegram#1538).
+	TextWriteDoneStanding = tpl("Done.", "Готово.")
+	TextWriteFailed       = tpl("The service answered the action you approved with an error.", "Сервис ответил ошибкой на действие, которое вы подтвердили.")
+	TextWriteNotSent      = tpl("The action you approved was not carried out. Ask again if you still want it.", "Действие, которое вы подтвердили, не выполнено. Попросите ещё раз, если оно всё ещё нужно.")
+	TextWriteFenced       = tpl("The action you approved was stopped because your connection or settings changed. It may already have happened: please check before asking again.", "Действие, которое вы подтвердили, остановлено, потому что изменилось подключение или настройки. Оно могло уже произойти: проверьте, прежде чем просить снова.")
+	TextWriteUnknown      = tpl("The service did not confirm the action you approved. It may or may not have happened, and it will not be repeated automatically: please check before asking again.", "Сервис не подтвердил действие, которое вы подтвердили. Оно могло произойти, а могло и нет, и автоматически повторяться не будет: проверьте, прежде чем просить снова.")
 	// TextActionsCancelled tells the principal that approvals still waiting
 	// were cancelled by /disconnect, a connection that ended, a consent
 	// withdrawal, /forget or an admin disable (#1320 slice P2-S12, S2-C9).
