@@ -2,6 +2,7 @@ package auth
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -65,6 +66,9 @@ const (
 	MsgInvalidCredentials = "invalid credentials"
 	// MsgAuthRequired is the 401 for a request that carried no credentials.
 	MsgAuthRequired = "authentication required"
+	// MsgAuthUnavailable is the 503 for a credential that could not be
+	// verified (ErrUnverifiable).
+	MsgAuthUnavailable = "authentication temporarily unavailable"
 	// MsgProfileRestricted is the 403 for a valid credential whose tool
 	// profile confines it to the MCP endpoint (Identity.Profile).
 	MsgProfileRestricted = "this credential is restricted by its tool profile to the MCP endpoint"
@@ -115,6 +119,10 @@ func middleware(p Provider, required bool, m *metrics.Registry, rm ResourceMetad
 				// line and the metric can never disagree about which bucket
 				// this failure fell into.
 				reason := classifyAuthError(err.Error())
+				unverifiable := errors.Is(err, ErrUnverifiable)
+				if unverifiable {
+					reason = ReasonUnverifiable
+				}
 				ec := edgectx.FromRequest(r)
 				attrs := []any{
 					"err", err,
@@ -145,6 +153,13 @@ func middleware(p Provider, required bool, m *metrics.Registry, rm ResourceMetad
 				slog.Warn("auth failed", attrs...)
 				if m != nil {
 					m.AuthFailuresTotal.WithLabelValues(reason, providerLabel).Inc()
+				}
+				if unverifiable {
+					// No challenge: error="invalid_token" would send the
+					// client to discard a credential nothing was decided
+					// about.
+					writeUnavailable(w, r, html != nil)
+					return
 				}
 				w.Header().Set("WWW-Authenticate", rm.wwwAuthenticate(r.URL.Path, bearerErrorCode(err)))
 				writeUnauthorized(w, r, http.StatusUnauthorized, MsgInvalidCredentials, html)
@@ -275,6 +290,22 @@ func writeUnauthorized(w http.ResponseWriter, r *http.Request, code int, msg str
 		return
 	}
 	writeJSONError(w, code, msg)
+}
+
+// writeUnavailable answers a request whose credential could not be verified
+// (ErrUnverifiable). A browser navigation on an HTML route gets plain text,
+// not the UnauthorizedRenderer: that page asks the visitor to sign in again.
+func writeUnavailable(w http.ResponseWriter, r *http.Request, negotiate bool) {
+	noStore(w)
+	w.Header().Set("Retry-After", RetryAfterUnverifiable)
+	if negotiate {
+		AddNegotiationVary(w)
+		if !WantsJSON(r) {
+			http.Error(w, MsgAuthUnavailable, http.StatusServiceUnavailable)
+			return
+		}
+	}
+	writeJSONError(w, http.StatusServiceUnavailable, MsgAuthUnavailable)
 }
 
 // noStore keeps an unauthorized response out of any cache. 401 is not in the

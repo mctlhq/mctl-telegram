@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -102,6 +103,12 @@ func newBridgeHandler(hub *Hub, provider auth.Provider, store *db.Store, serverC
 		}
 
 		id, err := provider.Authenticate(r)
+		if errors.Is(err, auth.ErrUnverifiable) {
+			refuse(auth.ReasonUnverifiable, err, nil)
+			w.Header().Set("Retry-After", auth.RetryAfterUnverifiable)
+			http.Error(w, auth.MsgAuthUnavailable, http.StatusServiceUnavailable)
+			return
+		}
 		if err != nil {
 			refuse(auth.ClassifyAuthError(err.Error()), err, nil)
 			http.Error(w, "invalid credentials", http.StatusUnauthorized)

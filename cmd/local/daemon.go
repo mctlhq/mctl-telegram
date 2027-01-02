@@ -243,11 +243,8 @@ func (e *tokenEndpointError) Error() string {
 
 // refused reports whether err is the token endpoint rejecting the
 // credential itself (401/403), as opposed to being unreachable or broken.
-// The split is deliberate, not exhaustive: auth.Middleware also answers
-// 401 when the provider's own store lookup fails, so a store outage reads
-// as a verdict here and moves a legacy daemon from the backoff ladder onto
-// its service manager's restart throttle -- quieter than the loop it
-// replaces, and self-healing once the store is back.
+// A server that cannot check the credential (store outage) answers 503, not
+// 401 (auth.ErrUnverifiable), so an outage stays on the backoff ladder.
 func (e *tokenEndpointError) refused() bool {
 	return e.Status == http.StatusUnauthorized || e.Status == http.StatusForbidden
 }
@@ -796,13 +793,14 @@ func dispatchCall(ctx context.Context, cfg *localConfig, pool *tg.ClientPool, us
 			args.Limit = 50
 		}
 		var dialogs []tg.Dialog
+		var scan tg.FolderScan
 		dispErr = pool.Borrow(ctx, userID, func(ctx context.Context, c *telegram.Client) error {
 			var err error
-			dialogs, err = tg.ListDialogs(ctx, c, args.Limit, args.Query, bridgePeers, userID)
+			dialogs, scan, err = tg.ListDialogs(ctx, c, args.Limit, args.Query, bridgePeers, userID)
 			return err
 		})
 		if dispErr == nil {
-			result, dispErr = json.Marshal(map[string]any{"dialogs": dialogs})
+			result, dispErr = json.Marshal(map[string]any{"dialogs": dialogs, "dialog_scan": scan})
 		}
 
 	case "list_folders":

@@ -105,12 +105,11 @@ func (c *jwksCache) key(ctx context.Context, kid string) (*jose.JSONWebKey, erro
 	if k := c.lookup(kid); k != nil {
 		return k, nil
 	}
-	if err := c.refreshThrottled(ctx); err == nil {
-		if k := c.lookup(kid); k != nil {
-			return k, nil
-		}
+	// A refetch that failed did not show that kid is absent.
+	if err := c.refreshThrottled(ctx); err != nil {
+		return nil, err
 	}
-	return nil, nil
+	return c.lookup(kid), nil
 }
 
 var errJWKSBackoff = errors.New("jwks refresh throttled")

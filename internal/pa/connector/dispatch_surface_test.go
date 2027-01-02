@@ -543,6 +543,9 @@ func TestTokenRefusalAnswers(t *testing.T) {
 		d.ServeHTTP(w, httptest.NewRequest(http.MethodPost, RouteTool, strings.NewReader(`{}`)))
 		var got refusalResponse
 		_ = json.Unmarshal(w.Body.Bytes(), &got)
+		if (w.Header().Get("Retry-After") != "") != (c.code == http.StatusServiceUnavailable) {
+			t.Errorf("%+v: Retry-After %q", c.tr, w.Header().Get("Retry-After"))
+		}
 		if w.Code != c.code || got.Stop != c.stop || (len(sink.entries) == 1) != c.recorded {
 			t.Errorf("%+v: %d %q, %d entries", c.tr, w.Code, got.Stop, len(sink.entries))
 		}

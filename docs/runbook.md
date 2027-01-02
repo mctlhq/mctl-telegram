@@ -2021,6 +2021,9 @@ sum by (method) (increase(mctl_login_flow_started_total[1h]))
   [Client tool profiles](#client-tool-profiles)). A spike means a bound
   client is calling `/api/*` or the manage page, which is the client's
   bug, not ours.
+- **`unverifiable`**: Nothing was decided about the token: the revocation
+  list, the user row or the signing keys could not be read. Answered with
+  503 and `Retry-After`, not 401. Check the database first.
 - **`other`**: Catch-all for unexpected validation errors; check pod logs.
 - **Provider context:** `provider` label values are `local-jwt`,
   `shared-hmac`, and `local-dev`.
@@ -3107,15 +3110,13 @@ rather than re-applying the exemption.
 - What it means: since mctl-telegram#1346 (release 0.140.0) the revocation
   cache fails closed. It serves its last good snapshot for at most 15
   seconds (`localjwt.MaxRevocationSnapshotAge`). Past that, **every** token
-  checked against it is refused with 401: worker tokens, the managed pool
+  checked against it is refused as unverifiable, with 503 and `Retry-After`
+  (never 401, which workers take as a refused credential and exit on): worker tokens, the managed pool
   token, Local Bridge daemon tokens, agent job tokens and PA job tokens. All
   of them share one cache in the server.
-- Why the age and not request traffic: an agent worker **exits** on its
-  first 401 (it reads its token once at start, so retrying cannot help) and
-  comes back only through Kubernetes `CrashLoopBackOff`, with restarts 10s,
-  20s, 40s … apart up to 5 minutes. The PA worker stops. After the first
-  minute of an outage there are almost no worker-token requests, so a signal
-  driven by requests goes quiet exactly when the outage is real. The server
+- Why the age and not request traffic: the signal must not depend on whether
+  refused clients keep calling. Before the 503 answer, workers exited on their
+  first 401 and requests stopped just as the outage began. The server
   therefore refreshes on its own: a background refresher reloads the list
   every 5 seconds (`localjwt.RevocationRefreshInterval`), one read at a time,
   each bounded by a 5-second deadline (`localjwt.RevocationRefreshTimeout`).
@@ -3130,11 +3131,11 @@ rather than re-applying the exemption.
   and refreshes inline adds its own. A read its caller abandons
   (`context.Canceled`, including server shutdown) is not counted; a read
   that hits its own deadline is.
-- On the client side: agent workers log the 401 and exit, then crash-loop
-  (`get_service_pods` shows restarts climbing); Local Bridge daemons
-  reconnect in a loop. `mctl_auth_failures_total` rises with
-  `reason="other"` (the refusal is a store failure, not a bad token) for the
-  worker providers.
+- On the client side: agent workers log the 503 and keep polling; Local
+  Bridge daemons reconnect with backoff. `mctl_auth_failures_total` rises
+  with `reason="unverifiable"` for the worker providers; the PA claim route
+  logs `pa claim: pool credential could not be verified`. A worker older
+  than the server needs no change: 503 was already retryable to it.
 - The gauge exists only from the release containing #1360, the first one
   after 0.140.0. **0.140.0 itself refuses tokens (#1347) and exports no
   gauge, so on 0.140.0 a shared-pg outage stops every agent worker and pages
@@ -3178,7 +3179,7 @@ mctl_worker_token_revocation_snapshot_age_seconds
 sum by (job) (rate(mctl_worker_token_revocation_refresh_failures_total[5m])) * 60
 
 # The refusals the outage causes, by provider.
-sum by (provider) (increase(mctl_auth_failures_total{reason="other"}[5m]))
+sum by (provider) (increase(mctl_auth_failures_total{reason="unverifiable"}[5m]))
 ```
 
 Server logs (the platform MCP `get_service_logs` tool, for the

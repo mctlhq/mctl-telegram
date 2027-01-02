@@ -203,7 +203,7 @@ func (p *Provider) verify(ctx context.Context, raw string) (*auth.Identity, erro
 	}
 	uid, err := p.cfg.Store.EnsureUserByTelegramID(ctx, p.cfg.TelegramID, "", "")
 	if err != nil {
-		return nil, fmt.Errorf("ensure user: %w", err)
+		return nil, fmt.Errorf("ensure user: %w: %w", auth.ErrUnverifiable, err)
 	}
 	return &auth.Identity{
 		UserID:     uid,
@@ -219,7 +219,7 @@ func (p *Provider) key(ctx context.Context, kid string) (*jose.JSONWebKey, error
 	for _, refresh := range []bool{false, true} {
 		set, err := p.cfg.Keys.Keys(ctx, refresh)
 		if err != nil {
-			return nil, fmt.Errorf("signing keys: %w", err)
+			return nil, fmt.Errorf("signing keys: %w: %w", auth.ErrUnverifiable, err)
 		}
 		if k := pick(set, kid); k != nil {
 			return k, nil

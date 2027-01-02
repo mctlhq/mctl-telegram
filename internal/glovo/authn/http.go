@@ -78,9 +78,19 @@ func Middleware(v *Verifier, metadataURL string, scopes []string, onFailure func
 	}
 }
 
+// retryAfterSeconds is the Retry-After of a 503 for unreadable keys.
+const retryAfterSeconds = "5"
+
 func writeChallenge(w http.ResponseWriter, e *Error, metadataURL string, scopes []string) {
 	var h string
 	switch {
+	case e.Status == http.StatusServiceUnavailable:
+		// The keys could not be read: nothing was decided about the token,
+		// so no invalid_token challenge.
+		w.Header().Set("Retry-After", retryAfterSeconds)
+		w.Header().Set("Cache-Control", "no-store")
+		http.Error(w, http.StatusText(e.Status), e.Status)
+		return
 	case e.Status == http.StatusForbidden:
 		h = `Bearer error="insufficient_scope", scope="` + strings.Join(scopes, " ") + `", resource_metadata="` + metadataURL + `"`
 	case e.Reason == ReasonMissing || e.Reason == ReasonUnsupported:
