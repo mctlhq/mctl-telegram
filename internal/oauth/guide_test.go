@@ -4,10 +4,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
 )
 
 type guideStages struct {
@@ -22,18 +20,14 @@ func (m *guideStages) CountConnectStage(client, stage, source string) {
 }
 
 func TestGuideConsentAcrossOAuth(t *testing.T) {
-	for _, mode := range []string{"confirmed", "changed", "withdrawn", "late", "expired", "untrusted"} {
+	for _, mode := range []string{"confirmed", "changed", "withdrawn", "late", "renewed", "untrusted"} {
 		t.Run(mode, func(t *testing.T) {
 			srv, mux := newEnableTestServer(t, stubLogin(false, nil))
 			metrics := new(guideStages)
 			srv.WithMetrics(metrics)
-			now := srv.clock()
-			cookie := &http.Cookie{Name: guideCookie, Value: "claude.google." + strconv.FormatInt(now.Add(29*time.Minute).UnixMilli(), 10)}
-			if mode == "expired" {
-				cookie.Value = "home.other." + strconv.FormatInt(now.Add(-time.Minute).UnixMilli(), 10)
-			}
+			cookie := &http.Cookie{Name: guideCookie, Value: "claude.google." + strings.Repeat("b", 32)}
 			if mode == "untrusted" {
-				cookie.Value = "home.unbounded." + strconv.FormatInt(now.Add(time.Minute).UnixMilli(), 10)
+				cookie.Value = "home.unbounded." + strings.Repeat("a", 32)
 			}
 			_, challenge := pkceVerifierAndChallenge()
 			q := url.Values{"response_type": {"code"}, "client_id": {"claude.ai"}, "redirect_uri": {"https://claude.ai/cb"}, "state": {"s"}, "code_challenge": {challenge}, "code_challenge_method": {"S256"}}
@@ -48,6 +42,9 @@ func TestGuideConsentAcrossOAuth(t *testing.T) {
 			loc, err := url.Parse(rec.Header().Get("Location"))
 			if err != nil {
 				t.Fatal(err)
+			}
+			if mode == "renewed" {
+				cookie.Value = "claude.google." + strings.Repeat("a", 32)
 			}
 			if mode == "withdrawn" {
 				cookie.Value = ""
@@ -92,12 +89,11 @@ func TestGuideConsentAcrossOAuth(t *testing.T) {
 }
 
 func TestGuideRejectsAmbiguousCookies(t *testing.T) {
-	now := time.Now()
-	valid := "home.unknown." + strconv.FormatInt(now.Add(time.Minute).UnixMilli(), 10)
+	valid := "home.unknown." + strings.Repeat("a", 32)
 	for _, raw := range []string{"", "wrong.google." + strings.Split(valid, ".")[2], valid + "; " + guideCookie + "=" + valid, "home.google.9999999999999"} {
 		r := httptest.NewRequest("GET", "/", nil)
 		r.Header.Set("Cookie", guideCookie+"="+raw)
-		if _, _, key := guideHint(r, now); key != "" {
+		if _, _, key := guideHint(r); key != "" {
 			t.Fatal("unexpected binding")
 		}
 	}

@@ -21,6 +21,7 @@ function browser(origin = 'https://tg.mctl.ai') {
     addEventListener() {}
   };
   const window = {
+    crypto: require("node:crypto").webcrypto,
     umami: { track(f) { events.push(f({ website: 'test', url: '/?private' })); } },
     addEventListener() {}
   };
@@ -28,7 +29,7 @@ function browser(origin = 'https://tg.mctl.ai') {
   vm.runInNewContext(source, { document, window, navigator, URL, location: new URL('/docs/claude', origin),
     setTimeout() {}, clearTimeout() {} });
   const tick = () => new Promise(resolve => setImmediate(resolve));
-  return { events, document, navigator, toggle, async copy() { button.click(); await tick(); },
+  return { events, document, navigator, toggle, window, async copy() { button.click(); await tick(); },
     change(on) { toggle.checked = on; toggle.change(); } };
 }
 
@@ -37,7 +38,7 @@ test('guide events require consent and carry only bounded setup details', async 
   await b.copy();
   assert.deepEqual(b.events, []);
   b.change(true);
-  assert.match(b.document.cookie, /^__Host-mctl_tg_guide=claude\.google\.\d{13}; Path=\/; Secure; SameSite=Lax; Max-Age=1800$/);
+  assert.match(b.document.cookie, /^__Host-mctl_tg_guide=claude\.google\.[a-f0-9]{32}; Path=\/; Secure; SameSite=Lax; Max-Age=1800$/);
   await b.copy();
   b.change(false);
   await b.copy();
@@ -65,4 +66,19 @@ test('preview and blocked cookie storage keep copying usable without events', as
   b.change(true);
   await b.copy();
   assert.deepEqual(b.events, []);
+});
+
+test('a late tracker records one view before the first copy, independent of clock skew', async () => {
+  const b = browser();
+  const tracker = b.window.umami;
+  delete b.window.umami;
+  b.change(true);
+  assert.deepEqual(b.events, []);
+  b.window.umami = tracker;
+  await b.copy();
+  assert.deepEqual(b.events.map(e => e.name), ['guide-view', 'guide-copy']);
+  b.document.cookie = '';
+  await b.copy();
+  assert.equal(b.events.length, 2);
+  assert.equal(b.toggle.checked, false);
 });

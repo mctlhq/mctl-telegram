@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -18,18 +17,19 @@ import (
 // campaign or referrer supplied by the browser is copied into an account.
 const guideCookie = "__Host-mctl_tg_guide"
 
-func guideHint(r *http.Request, now time.Time) (source, path, binding string) {
+func guideHint(r *http.Request) (source, path, binding string) {
 	cookies := r.CookiesNamed(guideCookie)
 	if len(cookies) != 1 {
 		return
 	}
 	raw := cookies[0].Value
 	parts := strings.Split(raw, ".")
-	if len(parts) != 3 || len(parts[2]) != 13 {
+	// Max-Age controls browser expiry. A fresh random marker distinguishes
+	// re-consent without comparing the browser clock with the server clock.
+	if len(parts) != 3 || len(parts[2]) != 32 {
 		return
 	}
-	until, err := strconv.ParseInt(parts[2], 10, 64)
-	if err != nil || until <= now.UnixMilli() || until > now.Add(30*time.Minute).UnixMilli() {
+	if _, err := hex.DecodeString(parts[2]); err != nil {
 		return
 	}
 	switch parts[0] {
@@ -53,7 +53,7 @@ func guideHint(r *http.Request, now time.Time) (source, path, binding string) {
 func (s *Server) guideSnapshot(r *http.Request, redirectURI string) (snapshot, source string) {
 	now := s.clock()
 	snap := acquisition.New(connectfunnel.ClientLabel(redirectURI), now)
-	source, _, snap.GuideBinding = guideHint(r, now)
+	source, _, snap.GuideBinding = guideHint(r)
 	return acquisition.Marshal(snap), source
 }
 
@@ -63,7 +63,7 @@ func (s *Server) signupSource(r *http.Request, pending *pendingAuth) *db.Acquisi
 	record := toDBAcquisition(snap)
 	// Do not carry a stale choice across revocation, a different browser,
 	// a new choice, or an expired OAuth flow. Only the first MCP sign-in persists this.
-	source, path, binding := guideHint(r, now)
+	source, path, binding := guideHint(r)
 	if binding != "" && binding == snap.GuideBinding && !snap.CapturedAt.After(now) && now.Sub(snap.CapturedAt) < 30*time.Minute {
 		record.State = db.AcquisitionAttributed
 		record.LandingPath = path

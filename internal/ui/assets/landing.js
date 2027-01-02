@@ -36,9 +36,7 @@ var guideEvents = (function () {
     var items = document.cookie.split(/;\s*/).filter(function (c) { return c.indexOf(key) === 0; });
     if (items.length !== 1) return '';
     var value = items[0].slice(key.length);
-    var match = /^(home|docs|claude|chatgpt)\.(google|other|unknown)\.(\d{13})$/.exec(value);
-    var left = match && Number(match[3]) - Date.now();
-    return left > 0 && left <= 1800000 ? value : '';
+    return /^(home|docs|claude|chatgpt)\.(google|other|unknown)\.[a-f0-9]{32}$/.test(value) ? value : '';
   }
   var seen = '';
   var timer;
@@ -58,7 +56,8 @@ var guideEvents = (function () {
       var choice = current();
       toggle.checked = !!choice;
       if (!choice) { seen = ''; return; }
-      timer = setTimeout(sync, Math.max(10, Number(choice.split('.')[2]) - Date.now()));
+      // Max-Age expires the cookie. Refresh a visible checkbox even on an idle tab.
+      timer = setTimeout(sync, 15000);
       if (seen !== choice && window.umami && !document.hidden) {
         seen = choice;
         send('view', choice);
@@ -67,9 +66,10 @@ var guideEvents = (function () {
   }
   toggle.addEventListener('change', function () {
     var enabled = toggle.checked;
-    var choice = enabled ? page + '.' + source + '.' + (Date.now() + 1800000) : '';
+    var choice = '';
     var ok = false;
     try {
+      if (enabled) choice = page + '.' + source + '.' + window.crypto.randomUUID().replace(/-/g, '');
       document.cookie = key + choice + '; Path=/; Secure; SameSite=Lax; Max-Age=' + (enabled ? 1800 : 0);
       ok = current() === choice;
     } catch (_) { /* Report blocked storage to the user. */ }
@@ -77,12 +77,14 @@ var guideEvents = (function () {
     note.textContent = ok ? (enabled ? '' : ' Future guide tracking is off. Saved registrations are unchanged.') :
       ' Could not update your choice. Check your browser cookies.';
   });
+  window.addEventListener('load', sync);
   window.addEventListener('pageshow', sync);
   window.addEventListener('focus', sync);
   document.addEventListener('visibilitychange', sync);
   document.addEventListener('click', function (e) {
     var link = e.target.closest && e.target.closest('a');
     if (!link || !e.isTrusted) return;
+    sync();
     if (link.origin === 'https://claude.ai') send('open-claude', seen);
     if (link.origin === 'https://chatgpt.com') send('open-chatgpt', seen);
   });
@@ -90,6 +92,7 @@ var guideEvents = (function () {
   // Capture the choice before the async clipboard operation. Recheck it
   // after completion, even when another tab has changed it in between.
   return function () {
+    sync();
     var choice = '';
     try { if (seen === current()) choice = seen; } catch (_) { /* No consent. */ }
     return function (event) { send(event, choice); };
