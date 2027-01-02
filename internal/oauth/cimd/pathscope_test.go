@@ -80,3 +80,22 @@ func TestAdmitsBelow(t *testing.T) {
 		t.Error("an empty allowlist admits a prefix")
 	}
 }
+
+// Admits applies the Resolver's own rule to one client_id: a path-scoped
+// entry does not admit a client_id outside its path.
+func TestAdmits(t *testing.T) {
+	allowed := []string{"platform.example.test", ".agents.example.test", "pods.example.test/clients/a/"}
+	for id, want := range map[string]bool{
+		"https://platform.example.test/client.json":       true,
+		"https://x.agents.example.test/client.json":       true,
+		"https://pods.example.test/clients/a/client.json": true,
+		"https://pods.example.test/clients/b/client.json": false,
+		"https://pods.example.test/clients":               false,
+		"https://other.example.test/client.json":          false,
+		"http://platform.example.test/client.json":        false,
+	} {
+		if got := Admits(allowed, id); got != want {
+			t.Errorf("Admits(%q) = %v, want %v", id, got, want)
+		}
+	}
+}

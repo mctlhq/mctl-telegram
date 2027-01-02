@@ -176,6 +176,10 @@ func scopeAllows(id *auth.Identity, name string) bool {
 // where only the name matters.
 func scopeToolFilter(ctx context.Context, tools []mcplib.Tool) []mcplib.Tool {
 	id := auth.From(ctx)
+	if catalogueOnly(id) {
+		// Listing only; catalogueCallGuard refuses every call.
+		return catalogueTools(tools)
+	}
 	p, restricted, _ := profileOf(id)
 	out := make([]mcplib.Tool, 0, len(tools))
 	for _, t := range tools {

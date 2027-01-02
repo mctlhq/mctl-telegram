@@ -427,6 +427,9 @@ func (s *Server) handleReadAppResource(ctx context.Context, req mcplib.ReadResou
 		}
 		return nil, errors.New("authentication required")
 	}
+	if catalogueOnly(auth.From(ctx)) {
+		return nil, errors.New(catalogueDeniedMessage)
+	}
 	if req.Params.URI != mcpui.ResourceURI && req.Params.URI != mcpui.DashboardResourceURI && !workspace && !audience {
 		return nil, errors.New("unknown resource")
 	}
@@ -542,6 +545,9 @@ func (s *Server) newMCPServer() *mcpserver.MCPServer {
 		// (unknown tool, unparsable body, disabled capability). See
 		// record.go.
 		mcpserver.WithToolHandlerMiddleware(s.recordToolCall),
+		// Before every other guard: a catalogue-only credential calls
+		// nothing (catalogue.go).
+		mcpserver.WithToolHandlerMiddleware(s.catalogueCallGuard),
 		// Inside recordToolCall, so a call refused for breaking the
 		// caller's tool profile is recorded like any handler refusal
 		// (profiles.go).

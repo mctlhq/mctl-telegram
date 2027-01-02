@@ -507,6 +507,11 @@ type Config struct {
 	// the unprofiled scope surface. Membership scopes are withheld from an
 	// unmapped CIMD client under either value (#1414).
 	CIMDUnmappedPolicy string
+	// CIMDCatalogueClientID is the one CIMD client_id that may be
+	// authorized to the Cloudflare callback shared between accounts, for a
+	// catalogue-only grant (OAUTH_CIMD_CATALOGUE_CLIENT_ID, catalogue.go).
+	// Empty (the default) means none.
+	CIMDCatalogueClientID string
 	// DCRRedirectURIs is an exact-match allowlist of redirect URIs that an
 	// RFC 7591 registration may claim WITHOUT passing AllowedImplicitHosts.
 	// It exists for the Cloudflare MCP portal in automatic (DCR) mode
@@ -2097,6 +2102,16 @@ func (s *Server) handleTelegramCallback(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	// A catalogue authorization goes to the callback every Cloudflare account
+	// shares, so only an admin may complete one. Checked before any user row
+	// is created.
+	catalogue := isCatalogueGrant(pending.ClientID, pending.RedirectURI)
+	if catalogue && !s.cfg.AdminTelegramIDs[identity.TelegramID] {
+		s.logger().Warn("oauth: catalogue authorization refused: not an admin", "client_id", pending.ClientID)
+		http.Error(w, "Telegram account is not permitted for this client", http.StatusForbidden)
+		return
+	}
+
 	// Bind the Telegram identity to an internal users row. EnsureUserByTelegramCapture
 	// is keyed by telegram_login_id (same as EnsureUserByTelegramID), so the
 	// MTProto session the enable_access flow provisions below lands on the
@@ -2117,6 +2132,25 @@ func (s *Server) handleTelegramCallback(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		s.logger().Error("ensure user failed", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+
+	// A catalogue grant calls nothing, so it needs no Telegram session, no
+	// access tier and no bot probe: issue the code now.
+	if catalogue {
+		s.logger().Info("oauth: catalogue authorization admitted", "client_id", pending.ClientID, "user_id", uid)
+		s.issueAuthCode(w, r, oauthCtx{
+			ClientID:      pending.ClientID,
+			RedirectURI:   pending.RedirectURI,
+			CodeChallenge: pending.CodeChallenge,
+			ClientState:   pending.State,
+			Scope:         pending.Scope,
+			TelegramID:    identity.TelegramID,
+			Username:      identity.Username,
+
+			UserID:          uid,
+			SignInStartedAt: pending.CreatedAt,
+		})
 		return
 	}
 
@@ -2680,30 +2714,39 @@ func (s *Server) handleTokenAuthCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	groups, scopes, err := s.ResolveScopes(r.Context(), entry.TelegramID)
-	if err != nil {
-		writeTokenError(w, "server_error", "could not resolve scopes", http.StatusInternalServerError)
-		return
-	}
-	// Bound the grant to what the client asked for at /oauth/authorize. The
-	// refresh path already does this against the original grant
-	// (boundRefreshGrant); without it here, the original grant itself was the
-	// identity's entire entitlement and the log line below was the only place
-	// the difference showed (#607).
-	scopes = narrowGrant(scopes, entry.Scope)
-	// Then the client's scope ceiling, if it has one (#1326). It is the
-	// only bound that also strips membership-granted scopes and groups.
-	groups, scopes, ceilingApplied := s.applyClientScopeCeiling(clientID, entry.RedirectURI, groups, scopes)
-	// A ceiling client whose bounded grant is empty gets no token at all.
-	// Elsewhere an empty grant is a deliberate, working state (#584), but
-	// a ceiling client exists to hold exactly its ceiling, and a scopeless
-	// token would only fail later at the first tool call, or pass an
-	// executor check that forgot the empty case.
-	if ceilingApplied && len(scopes) == 0 {
-		s.logger().Warn("oauth: token authorization_code grant refused: nothing within the client's scope ceiling",
-			"client_id", clientID, "requested_scope", entry.Scope)
-		writeTokenError(w, "invalid_scope", ceilingLeavesNoScopeDescription, http.StatusBadRequest)
-		return
+	var groups, scopes []string
+	var ceilingApplied bool
+	if isCatalogueGrant(clientID, entry.RedirectURI) {
+		// Fixed, whatever the identity holds: no narrowing, ceiling or
+		// invalid_scope applies (catalogue.go).
+		groups, scopes = catalogueGrant()
+	} else {
+		var err error
+		groups, scopes, err = s.ResolveScopes(r.Context(), entry.TelegramID)
+		if err != nil {
+			writeTokenError(w, "server_error", "could not resolve scopes", http.StatusInternalServerError)
+			return
+		}
+		// Bound the grant to what the client asked for at /oauth/authorize. The
+		// refresh path already does this against the original grant
+		// (boundRefreshGrant); without it here, the original grant itself was the
+		// identity's entire entitlement and the log line below was the only place
+		// the difference showed (#607).
+		scopes = narrowGrant(scopes, entry.Scope)
+		// Then the client's scope ceiling, if it has one (#1326). It is the
+		// only bound that also strips membership-granted scopes and groups.
+		groups, scopes, ceilingApplied = s.applyClientScopeCeiling(clientID, entry.RedirectURI, groups, scopes)
+		// A ceiling client whose bounded grant is empty gets no token at all.
+		// Elsewhere an empty grant is a deliberate, working state (#584), but
+		// a ceiling client exists to hold exactly its ceiling, and a scopeless
+		// token would only fail later at the first tool call, or pass an
+		// executor check that forgot the empty case.
+		if ceilingApplied && len(scopes) == 0 {
+			s.logger().Warn("oauth: token authorization_code grant refused: nothing within the client's scope ceiling",
+				"client_id", clientID, "requested_scope", entry.Scope)
+			writeTokenError(w, "invalid_scope", ceilingLeavesNoScopeDescription, http.StatusBadRequest)
+			return
+		}
 	}
 	tok, err := s.mintAccessToken(tokenOrigin{ClientID: clientID, RedirectURI: entry.RedirectURI, RedirectURIKnown: true},
 		entry.TelegramID, entry.TelegramUsername, groups, scopes)
@@ -2764,7 +2807,8 @@ func (s *Server) handleTokenAuthCode(w http.ResponseWriter, r *http.Request) {
 		writeTokenError(w, "server_error", "could not issue refresh token", http.StatusInternalServerError)
 		return
 	}
-	if s.funnel != nil {
+	// A catalogue grant is not a user connecting, so it opens no funnel grant.
+	if s.funnel != nil && !isCatalogueGrant(clientID, entry.RedirectURI) {
 		// Before the response, so the client's first call, which may follow
 		// it within milliseconds, finds the row already written.
 		s.funnel.Granted(context.WithoutCancel(r.Context()), uid, clientID, clientName, entry.RedirectURI)
@@ -2856,31 +2900,38 @@ func (s *Server) attemptGraceRecovery(w http.ResponseWriter, r *http.Request, re
 		writeTokenError(w, "invalid_grant", "refresh token already used", http.StatusBadRequest)
 		return graceRejectedSoft
 	}
-	groups, scopes, sErr := s.ResolveScopes(r.Context(), child.TelegramID)
-	if sErr != nil {
-		s.logRefreshFailed("resolve_scopes_failed", child.ClientID, familyID, child.UserID, sErr)
-		writeTokenError(w, "server_error", "could not resolve scopes", http.StatusInternalServerError)
-		return graceServerError
-	}
-	groups, scopes = boundRefreshGrant(groups, scopes, child.Scope)
-	groups, scopes, ceilingApplied := s.applyClientScopeCeiling(child.ClientID, child.RedirectURI, groups, scopes)
-	if ceilingApplied && len(scopes) == 0 {
-		s.logger().Warn("oauth: refresh refused: nothing within the client's scope ceiling",
-			"reason", "scope_ceiling",
-			"client_id", logClientID(child.ClientID), "family_id", familyID, "path", "grace_replay")
-		writeTokenError(w, "invalid_grant", ceilingLeavesNoScopeDescription, http.StatusBadRequest)
-		return graceRejectedSoft
-	}
-	stillValid, vErr := s.refreshGrantStillValid(r.Context(), scopes, child.FamilyID, child.TelegramID)
-	if vErr != nil {
-		s.logRefreshFailed("authorization_check_failed", child.ClientID, familyID, child.UserID, vErr)
-		writeTokenError(w, "server_error", "could not verify refresh authorization", http.StatusInternalServerError)
-		return graceServerError
-	}
-	if !stillValid {
-		s.logRefreshRefused("authorization_unavailable", child.ClientID, familyID, child.UserID)
-		writeTokenError(w, "invalid_grant", "refresh authorization no longer available", http.StatusBadRequest)
-		return graceRejectedSoft
+	var groups, scopes []string
+	var ceilingApplied bool
+	if isCatalogueGrant(child.ClientID, child.RedirectURI) {
+		groups, scopes = catalogueGrant()
+	} else {
+		var sErr error
+		groups, scopes, sErr = s.ResolveScopes(r.Context(), child.TelegramID)
+		if sErr != nil {
+			s.logRefreshFailed("resolve_scopes_failed", child.ClientID, familyID, child.UserID, sErr)
+			writeTokenError(w, "server_error", "could not resolve scopes", http.StatusInternalServerError)
+			return graceServerError
+		}
+		groups, scopes = boundRefreshGrant(groups, scopes, child.Scope)
+		groups, scopes, ceilingApplied = s.applyClientScopeCeiling(child.ClientID, child.RedirectURI, groups, scopes)
+		if ceilingApplied && len(scopes) == 0 {
+			s.logger().Warn("oauth: refresh refused: nothing within the client's scope ceiling",
+				"reason", "scope_ceiling",
+				"client_id", logClientID(child.ClientID), "family_id", familyID, "path", "grace_replay")
+			writeTokenError(w, "invalid_grant", ceilingLeavesNoScopeDescription, http.StatusBadRequest)
+			return graceRejectedSoft
+		}
+		stillValid, vErr := s.refreshGrantStillValid(r.Context(), scopes, child.FamilyID, child.TelegramID)
+		if vErr != nil {
+			s.logRefreshFailed("authorization_check_failed", child.ClientID, familyID, child.UserID, vErr)
+			writeTokenError(w, "server_error", "could not verify refresh authorization", http.StatusInternalServerError)
+			return graceServerError
+		}
+		if !stillValid {
+			s.logRefreshRefused("authorization_unavailable", child.ClientID, familyID, child.UserID)
+			writeTokenError(w, "invalid_grant", "refresh authorization no longer available", http.StatusBadRequest)
+			return graceRejectedSoft
+		}
 	}
 	tok, mErr := s.mintAccessToken(tokenOrigin{ClientID: child.ClientID, RedirectURI: child.RedirectURI, RedirectURIKnown: child.RedirectURIKnown},
 		child.TelegramID, child.TelegramUsername, groups, scopes)
@@ -3004,44 +3055,53 @@ func (s *Server) handleTokenRefresh(w http.ResponseWriter, r *http.Request) {
 		writeTokenError(w, "invalid_grant", "client_id mismatch", http.StatusBadRequest)
 		return
 	}
-	// Re-resolve scopes from the current identity state, then intersect them
-	// with the predecessor's grant. Demotions therefore take effect on refresh,
-	// while promotions require a fresh authorization-code flow instead of
-	// silently broadening an existing refresh-token family.
-	groups, scopes, err := s.ResolveScopes(r.Context(), rt.TelegramID)
-	if err != nil {
-		s.logRefreshFailed("resolve_scopes_failed", rt.ClientID, rt.FamilyID, rt.UserID, err)
-		writeTokenError(w, "server_error", "could not resolve scopes", http.StatusInternalServerError)
-		return
-	}
-	groups, scopes = boundRefreshGrant(groups, scopes, rt.Scope)
-	// The ceiling is re-applied on every refresh, not only frozen into the
-	// family at the code exchange: a family issued before the ceiling was
-	// configured, or before it was tightened, is bounded by the current
-	// ceiling from its next refresh on (#1326).
-	groups, scopes, ceilingApplied := s.applyClientScopeCeiling(rt.ClientID, rt.RedirectURI, groups, scopes)
-	if ceilingApplied && len(scopes) == 0 {
-		// Refused before refreshGrantStillValid: that check lets a family
-		// that never held a grant keep refreshing scopeless (#584), which a
-		// ceiling client must not do. The family is left intact, so a
-		// later change to the ceiling or the principal's tier needs no
-		// fresh sign-in.
-		s.logger().Warn("oauth: refresh refused: nothing within the client's scope ceiling",
-			"reason", "scope_ceiling",
-			"client_id", logClientID(rt.ClientID), "family_id", rt.FamilyID)
-		writeTokenError(w, "invalid_grant", ceilingLeavesNoScopeDescription, http.StatusBadRequest)
-		return
-	}
-	stillValid, err := s.refreshGrantStillValid(r.Context(), scopes, rt.FamilyID, rt.TelegramID)
-	if err != nil {
-		s.logRefreshFailed("authorization_check_failed", rt.ClientID, rt.FamilyID, rt.UserID, err)
-		writeTokenError(w, "server_error", "could not verify refresh authorization", http.StatusInternalServerError)
-		return
-	}
-	if !stillValid {
-		s.logRefreshRefused("authorization_unavailable", rt.ClientID, rt.FamilyID, rt.UserID)
-		writeTokenError(w, "invalid_grant", "refresh authorization no longer available", http.StatusBadRequest)
-		return
+	var groups, scopes []string
+	var ceilingApplied bool
+	if isCatalogueGrant(rt.ClientID, rt.RedirectURI) {
+		// A catalogue family, including one issued with wider scopes before
+		// catalogue grants existed, holds only the catalogue scope, and that
+		// is what gets stored below.
+		groups, scopes = catalogueGrant()
+	} else {
+		// Re-resolve scopes from the current identity state, then intersect them
+		// with the predecessor's grant. Demotions therefore take effect on refresh,
+		// while promotions require a fresh authorization-code flow instead of
+		// silently broadening an existing refresh-token family.
+		groups, scopes, err = s.ResolveScopes(r.Context(), rt.TelegramID)
+		if err != nil {
+			s.logRefreshFailed("resolve_scopes_failed", rt.ClientID, rt.FamilyID, rt.UserID, err)
+			writeTokenError(w, "server_error", "could not resolve scopes", http.StatusInternalServerError)
+			return
+		}
+		groups, scopes = boundRefreshGrant(groups, scopes, rt.Scope)
+		// The ceiling is re-applied on every refresh, not only frozen into the
+		// family at the code exchange: a family issued before the ceiling was
+		// configured, or before it was tightened, is bounded by the current
+		// ceiling from its next refresh on (#1326).
+		groups, scopes, ceilingApplied = s.applyClientScopeCeiling(rt.ClientID, rt.RedirectURI, groups, scopes)
+		if ceilingApplied && len(scopes) == 0 {
+			// Refused before refreshGrantStillValid: that check lets a family
+			// that never held a grant keep refreshing scopeless (#584), which a
+			// ceiling client must not do. The family is left intact, so a
+			// later change to the ceiling or the principal's tier needs no
+			// fresh sign-in.
+			s.logger().Warn("oauth: refresh refused: nothing within the client's scope ceiling",
+				"reason", "scope_ceiling",
+				"client_id", logClientID(rt.ClientID), "family_id", rt.FamilyID)
+			writeTokenError(w, "invalid_grant", ceilingLeavesNoScopeDescription, http.StatusBadRequest)
+			return
+		}
+		stillValid, err := s.refreshGrantStillValid(r.Context(), scopes, rt.FamilyID, rt.TelegramID)
+		if err != nil {
+			s.logRefreshFailed("authorization_check_failed", rt.ClientID, rt.FamilyID, rt.UserID, err)
+			writeTokenError(w, "server_error", "could not verify refresh authorization", http.StatusInternalServerError)
+			return
+		}
+		if !stillValid {
+			s.logRefreshRefused("authorization_unavailable", rt.ClientID, rt.FamilyID, rt.UserID)
+			writeTokenError(w, "invalid_grant", "refresh authorization no longer available", http.StatusBadRequest)
+			return
+		}
 	}
 	tok, err := s.mintAccessToken(tokenOrigin{ClientID: rt.ClientID, RedirectURI: rt.RedirectURI, RedirectURIKnown: rt.RedirectURIKnown},
 		rt.TelegramID, rt.TelegramUsername, groups, scopes)
@@ -3394,16 +3454,25 @@ func (s *Server) mintAccessToken(origin tokenOrigin, tgID int64, tgUsername stri
 	if !s.endpointIdentityAllowed(tgID) {
 		return "", errors.New("oauth: Telegram account is not permitted on this endpoint")
 	}
-	ceiling, hasClientCeiling := s.cfg.ClientProfiles.ScopeCeilingFor(origin.ClientID, origin.RedirectURI)
-	if (hasClientCeiling && !withinScopeCeiling(ceiling, groups, scopes)) ||
-		(s.cfg.EndpointScopeCeiling != nil && !withinScopeCeiling(s.cfg.EndpointScopeCeiling, groups, scopes)) {
-		s.logger().Error("oauth: refusing to mint a token wider than its client's scope ceiling",
-			"client_id", origin.ClientID, "scopes", strings.Join(scopes, " "), "groups", len(groups))
-		return "", errScopeCeilingViolated
-	}
-	profile, err := s.profileFor(origin)
-	if err != nil {
-		return "", err
+	var profile string
+	if isCatalogueGrant(origin.ClientID, origin.RedirectURI) {
+		// Overrides every profile binding and is not subject to any scope
+		// ceiling: the grant can call nothing (catalogue.go).
+		groups, scopes = catalogueGrant()
+		profile = toolprofile.CatalogueOnly
+	} else {
+		ceiling, hasClientCeiling := s.cfg.ClientProfiles.ScopeCeilingFor(origin.ClientID, origin.RedirectURI)
+		if (hasClientCeiling && !withinScopeCeiling(ceiling, groups, scopes)) ||
+			(s.cfg.EndpointScopeCeiling != nil && !withinScopeCeiling(s.cfg.EndpointScopeCeiling, groups, scopes)) {
+			s.logger().Error("oauth: refusing to mint a token wider than its client's scope ceiling",
+				"client_id", origin.ClientID, "scopes", strings.Join(scopes, " "), "groups", len(groups))
+			return "", errScopeCeilingViolated
+		}
+		var err error
+		profile, err = s.profileFor(origin)
+		if err != nil {
+			return "", err
+		}
 	}
 	var audience []string
 	if s.cfg.JWTAudience != "" {
@@ -4086,7 +4155,10 @@ func (s *Server) validateClient(ctx context.Context, clientID, redirectURI strin
 		if err != nil {
 			return err
 		}
-		if s.cfg.CIMDUnmappedPolicy == CIMDPolicyRefuse && !s.cimdClientMapped(clientID, redirectURI) {
+		// Naming a client as the catalogue client maps it for the shared
+		// callback, where its grant can call nothing.
+		if s.cfg.CIMDUnmappedPolicy == CIMDPolicyRefuse && !s.cimdClientMapped(clientID, redirectURI) &&
+			!s.catalogueRedirectAllowed(doc, redirectURI) {
 			s.logger().Warn("oauth: cimd client refused", "where", "authorize", "client_id", clientID,
 				"err", "no MCP_CLIENT_PROFILES record for this client_id (OAUTH_CIMD_UNMAPPED_POLICY=refuse)", "reason", "no_profile")
 			return errCIMDRefused

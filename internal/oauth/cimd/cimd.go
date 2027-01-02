@@ -296,6 +296,23 @@ func ParseAllowedHosts(raw string) ([]string, error) {
 	return out, nil
 }
 
+// Admits reports whether allowed, the entries ParseAllowedHosts returned,
+// admits clientID, by the same rule the Resolver applies before a fetch.
+func Admits(allowed []string, clientID string) bool {
+	u, ok := parseCIMDURL(clientID)
+	if !ok {
+		return false
+	}
+	r := Resolver{}
+	for _, e := range allowed {
+		if a, err := parseAllowEntry(e); err == nil {
+			r.allowed = append(r.allowed, a)
+		}
+	}
+	_, admitted := r.match(u)
+	return admitted
+}
+
 // AdmitsBelow reports whether any client_id below prefix could be admitted
 // by allowed, the entries ParseAllowedHosts returned. prefix is a
 // client_id_prefix of MCP_CLIENT_PROFILES ("https://host/" or

@@ -128,3 +128,39 @@ func TestLoadAgentsPodiumPartnerURL(t *testing.T) {
 		})
 	}
 }
+
+// OAUTH_CIMD_CATALOGUE_CLIENT_ID only has to be a CIMD URL: one the
+// allowlist does not admit, or with CIMD off, warns and still starts.
+func TestLoadOAuthCIMDCatalogueClientID(t *testing.T) {
+	const id = "https://portal.example.test/oauth/client-metadata/00000000/1/tg/shared"
+	for name, tc := range map[string]struct {
+		accept, hosts, value string
+		wantErr              bool
+	}{
+		"default empty":  {value: ""},
+		"admitted":       {accept: "true", hosts: "portal.example.test", value: id},
+		"not admitted":   {accept: "true", hosts: "platform.example.test", value: id},
+		"cimd off":       {value: id},
+		"not a CIMD URL": {value: "tgmcp_example", wantErr: true},
+		"http":           {value: "http://portal.example.test/client.json", wantErr: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("OAUTH_CIMD_ACCEPT", tc.accept)
+			t.Setenv("OAUTH_CIMD_ALLOWED_HOSTS", tc.hosts)
+			t.Setenv("OAUTH_CIMD_CATALOGUE_CLIENT_ID", tc.value)
+			cfg, err := Load()
+			if tc.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "OAUTH_CIMD_CATALOGUE_CLIENT_ID") {
+					t.Fatalf("Load() = %v, want a refusal naming the variable", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Load() = %v", err)
+			}
+			if cfg.OAUTHCIMDCatalogueClientID != tc.value {
+				t.Fatalf("catalogue client = %q, want %q", cfg.OAUTHCIMDCatalogueClientID, tc.value)
+			}
+		})
+	}
+}
