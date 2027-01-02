@@ -7,8 +7,10 @@
 -- counters and user_acquisition for those cohorts.
 -- Raw action totals include partial events. Missing/invalid keys cannot
 -- contribute to distinct page counts. Recheck incomplete events after
--- ingestion settles. A key can appear in multiple source groups when
--- source data is incomplete, so do not sum their distinct counts.
+-- ingestion settles. For each page key use the sole observed source.
+-- If a source is unresolved or conflicting, return one all_sources total
+-- for the entire path instead of misleading partial per-source results.
+-- Null keys never link two events. Keep the original quality flags.
 -- NULL means the exact distinct count is unavailable for that group.
 -- Even a keyless copy proves at least one page was seen, but could be
 -- another action on an already counted page. Never invent per-event keys.
@@ -30,10 +32,26 @@ WITH events AS (
    GROUP BY e.event_id, e.url_path, e.event_name
 ), normalized AS (
   SELECT url_path, event_name,
-         CASE WHEN source IN ('google', 'other', 'unknown') THEN source ELSE 'incomplete' END AS source,
+         CASE WHEN source IN ('google', 'other', 'unknown') THEN source END AS raw_source,
          CASE WHEN page_key ~ '^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$'
               THEN page_key END AS page_key
     FROM events
+), keyed AS (
+  SELECT url_path, page_key, min(raw_source) AS first_source, max(raw_source) AS last_source
+    FROM normalized
+   WHERE page_key IS NOT NULL
+   GROUP BY url_path, page_key
+), resolved AS (
+  SELECT n.*,
+         CASE WHEN page_key IS NULL THEN raw_source
+              WHEN first_source = last_source THEN first_source END AS page_source,
+         first_source <> last_source AS conflict
+    FROM normalized n LEFT JOIN keyed USING (url_path, page_key)
+), report AS (
+  SELECT *,
+         CASE WHEN bool_or(page_source IS NULL) OVER (PARTITION BY url_path)
+              THEN 'all_sources' ELSE page_source END AS source
+    FROM resolved
 )
 SELECT url_path, source,
        CASE WHEN count(page_key) = count(*) THEN count(DISTINCT page_key) END AS viewed_pages,
@@ -48,7 +66,8 @@ SELECT url_path, source,
        count(*) FILTER (WHERE event_name = 'guide-manual-intent') AS manual_prompts,
        count(*) FILTER (WHERE event_name = 'guide-open-claude') AS claude_clicks,
        count(*) FILTER (WHERE event_name = 'guide-open-chatgpt') AS chatgpt_clicks,
-       count(*) FILTER (WHERE page_key IS NULL OR source = 'incomplete') AS incomplete_events,
+       count(*) FILTER (WHERE page_key IS NULL OR raw_source IS NULL OR conflict) AS incomplete_events,
+       count(DISTINCT page_key) FILTER (WHERE conflict) AS conflicting_pages,
        count(*) FILTER (WHERE page_key IS NULL AND event_name = 'guide-copy') AS copies_without_key
-  FROM normalized
+  FROM report
  GROUP BY url_path, source ORDER BY url_path, source;
