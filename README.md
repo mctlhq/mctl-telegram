@@ -151,7 +151,7 @@ deployment boundary.**
   `https://tg.mctl.ai/mcp`, authentication OAuth, then Create as a plugin.
   MCTL is not listed in the public plugin directory; adding it as your own
   plugin is the supported path.
-- **Claude Code, Grok and Town** (works, observed 2026-11-22): use
+- **Claude Code, Grok (grok.com chat; Grok Bot is a separate surface and not verified) and Town** (works, observed 2026-11-22): use
   `https://tg.mctl.ai/mcp`; the client discovers OAuth from the well-known
   metadata. Town runs under a restricted reply-only tool profile. Per-host
   status and evidence:
