@@ -31,11 +31,11 @@ func TestGetMedia_DownloadCapIsCallerError(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.downloadTo != nil {
-				real := getMediaDownloader
+				orig := getMediaDownloader
 				getMediaDownloader = func(*Server, context.Context, int64, *MediaDownloadRef) ([]byte, error) {
 					return nil, tc.downloadTo
 				}
-				t.Cleanup(func() { getMediaDownloader = real })
+				t.Cleanup(func() { getMediaDownloader = orig })
 			}
 			checkGetMediaStatus(t, tc.size, tc.want)
 		})
