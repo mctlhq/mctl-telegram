@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.178.0](https://github.com/mctlhq/mctl-telegram/compare/0.177.1...0.178.0) (2027-01-02)
+
+
+### Features
+
+* **oauth:** catalogue-only grant for the portal admin CIMD client ([cdff02f](https://github.com/mctlhq/mctl-telegram/commit/cdff02fbc2eea195711c24b69026f799823e3530))
+* **oauth:** catalogue-only grant for the portal admin CIMD client ([d8dc701](https://github.com/mctlhq/mctl-telegram/commit/d8dc701b93de0d53a9dff6e9a74f55b78ecd9276))
+
+
+### Bug Fixes
+
+* **glovo:** answer 503, not 401, when the JWKS cannot be read ([fb3ed3e](https://github.com/mctlhq/mctl-telegram/commit/fb3ed3ef3dbf919b7ad64eb1ff8963b8a2440903))
+* **oauth:** recheck admin and isolate the rate bucket of catalogue grants ([facb6b1](https://github.com/mctlhq/mctl-telegram/commit/facb6b1f7eeb56309711ed2d48ec6f656e095798))
+* **oauth:** refuse a grace replay that returns a wide catalogue successor ([90c072f](https://github.com/mctlhq/mctl-telegram/commit/90c072fd1a6c703d228a2d5d5e5b0f68068027bf))
+
 ## [0.177.1](https://github.com/mctlhq/mctl-telegram/compare/0.177.0...0.177.1) (2027-01-01)
 
 
