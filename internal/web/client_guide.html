@@ -48,8 +48,8 @@
   <section>
     <h2>3. Check your first tool call</h2>
     <p>Enable MCTL Assistant in a new {{.Client}} chat. If you are comfortable sharing a chat title with {{.Client}}, try this request.</p>
-    <blockquote>Use MCTL to call <code>list_dialogs</code> with limit 1. Show the first chat title. Do not send anything.</blockquote>
-    <p>A result or an empty list confirms read access. If the tool is missing, check that the connector is enabled in this chat. If the sign-in tab expired, restart Connect from {{.Client}} with the same Telegram account.</p>
+    <blockquote>Use MCTL to call <code>list_dialogs</code> with limit 1. Show only the first chat title. Report any tool error explicitly. Do not send anything.</blockquote>
+    <p>Check that the tool call succeeded. A successful empty list is valid. A chat summary alone cannot confirm access. If the tool is missing, check that the connector is enabled in this chat. If the sign-in tab expired, restart Connect from {{.Client}} with the same Telegram account.</p>
     <p>You can end the session in Telegram under Settings → Devices. See <a href="/docs#scopes">permissions</a> and <a href="/privacy">privacy</a>.</p>
     {{if eq .Client "Claude"}}<a href="/docs/chatgpt">Connect Telegram to ChatGPT</a>{{else}}<a href="/docs/claude">Connect Telegram to Claude</a>{{end}}
   </section>

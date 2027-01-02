@@ -217,7 +217,7 @@ var enablePhoneTemplate = template.Must(template.New("enablePhone").Parse(enable
     </ol>{{end}}
     {{if .WizardMode}}<h1>Step {{.WizardStep}} of 3 &#8212; Phone number</h1>{{else}}<h1>Enable message access</h1>{{end}}
     {{if .WizardMode}}<div class="notice">Signing in with Telegram proved who you are. This step connects your chats: a new Telegram session will appear in your account&#8217;s Active Sessions. This is normal &#8212; it is this connector.</div>{{end}}
-    <p>Identity confirmed. Finish connecting your chats to <span class="url">{{.Issuer}}</span>
+    <p>Finish connecting your chats to <span class="url">{{.Issuer}}</span>
        with the same Telegram account. Leave sending off for read-only access.</p>
     <p>{{if .QROffered}}On a computer, scan the QR code with Telegram on your phone.
        On one phone, use your number instead. {{end}}Enter your number with country code
