@@ -146,6 +146,14 @@ func (s *Server) handleDemoLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A catalogue authorization is for an admin who signed in with Telegram,
+	// never for the shared demo account.
+	if isCatalogueGrant(pending.ClientID, pending.RedirectURI) {
+		s.logger().Warn("oauth: catalogue authorization refused: demo reviewer", "client_id", pending.ClientID)
+		renderEnableError(w, "The demo account cannot authorize this client.")
+		return
+	}
+
 	uid, err := s.store.UserIDByTelegramID(r.Context(), s.cfg.DemoReviewerTGID)
 	if errors.Is(err, db.ErrUserNotFound) {
 		// Operator misconfiguration, not a client error — surface as 5xx so it

@@ -279,7 +279,12 @@ func (s *Server) validateCIMDRedirect(doc cimd.Document, redirectURI string) err
 	// A document can name a callback every account of a hosting provider
 	// shares, so the document vouching for it says nothing about who
 	// receives the code.
+	// The one exception is the configured catalogue client, whose grant can
+	// call nothing (catalogue.go).
 	if isSharedTenantCallback(redirectURI) {
+		if s.catalogueRedirectAllowed(doc, redirectURI) {
+			return nil
+		}
 		s.logger().Warn("oauth: cimd redirect_uri is a callback shared between tenants",
 			"client_id", doc.ClientID, "shared_host", sharedTenantCallbackHost)
 		return errCIMDRefused

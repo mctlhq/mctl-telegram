@@ -166,6 +166,36 @@ unregistered client. Exact pre-registration is the narrower tool and the correct
 record bypasses the host allowlist and nothing else: the shape checks, the exact match and PKCE all still
 apply.
 
+### CIMD mode: the admin catalogue client
+
+With CIMD advertised, the Cloudflare portal identifies itself by two Client ID Metadata Documents. Users
+sign in under the `mcp.mctl.ai` client through the portal's own callback. The dashboard's admin
+registration, which syncs the tool catalogue, has one `redirect_uri` only:
+`https://oauth-callbacks.cloudflareaccess.com/cdn-cgi/access/outbound-oauth-callback`. That callback is
+shared by every Cloudflare account and is refused for CIMD clients, so the admin sign-in fails with
+`invalid_client` unless the client is named:
+
+```bash
+OAUTH_CIMD_CATALOGUE_CLIENT_ID='https://<portal metadata host>/oauth/client-metadata/<account>/<n>/tg/shared'
+```
+
+- The value is compared exactly with the `client_id`, and only the URL above is admitted, byte for byte.
+  The client's host must also be on `OAUTH_CIMD_ALLOWED_HOSTS`.
+- Only a `TG_LOGIN_ADMINS` identity can sign in. No Telegram session is asked for. The list is checked again
+  at the code exchange and at every refresh.
+- The token can call nothing. `tools/list` returns every registered tool except the profile-only
+  `draft_reply` and `send_reply`; every `tools/call` and `resources/read` is refused. Other routes that
+  authenticate this kind of token refuse it (403 on the API and manage pages, 401 on `/bridge` and the agent
+  surface). Its scope is `catalogue`, and it is rate-limited apart from the admin's other clients.
+- The client needs no `MCP_CLIENT_PROFILES` record, also under `OAUTH_CIMD_UNMAPPED_POLICY=refuse`, and a
+  record for it does not change the grant.
+- Unsetting the variable stops new sign-ins. It does not widen or end existing grants: they stay
+  catalogue-only. To end them, revoke the token or remove the host from `OAUTH_CIMD_ALLOWED_HOSTS` (which
+  also cuts off the other clients on that host).
+- `MCP_TOOL_FILTER=telegram-workspace-read-only` endpoints refuse this token.
+
+Whether the portal keeps a synced catalogue from a credential like this has not been measured here.
+
 ## Per-user identity
 
 With per-user authorization enabled, two corporate users must arrive as two distinct principals upstream.

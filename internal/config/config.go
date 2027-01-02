@@ -148,6 +148,11 @@ type Config struct {
 	// the landing page's hosted-agent card points at. Empty hides the card.
 	// It must be https on an AgentsPodium host.
 	AgentsPodiumPartnerURL string
+	// OAUTHCIMDCatalogueClientID is the one CIMD client_id that may sign in
+	// through Cloudflare's callback shared between accounts, for a
+	// catalogue-only token that can call nothing
+	// (OAUTH_CIMD_CATALOGUE_CLIENT_ID, default empty: none).
+	OAUTHCIMDCatalogueClientID string
 	// OAUTHCIMDAllowedHosts is the mandatory host allowlist for CIMD
 	// client_ids (OAUTH_CIMD_ALLOWED_HOSTS): exact host names, ".suffix"
 	// entries, or "host/path-prefix/" entries scoped to one path prefix. Required and non-empty when OAUTHCIMDAccept is true.
@@ -852,6 +857,7 @@ func Load() (*Config, error) {
 		OAUTHCIMDAccept:                 envBool("OAUTH_CIMD_ACCEPT", false),
 		OAUTHCIMDAdvertise:              envBool("OAUTH_CIMD_ADVERTISE", false),
 		OAUTHCIMDUnmappedPolicy:         envOr("OAUTH_CIMD_UNMAPPED_POLICY", "default-scope"),
+		OAUTHCIMDCatalogueClientID:      os.Getenv("OAUTH_CIMD_CATALOGUE_CLIENT_ID"),
 		AgentsPodiumPartnerURL:          strings.TrimSpace(os.Getenv("AGENTSPODIUM_PARTNER_URL")),
 		AllowSharedHMACLegacy:           envBool("AUTH_ALLOW_SHARED_HMAC_LEGACY", false),
 		OAUTHRegisterRatePerMin:         envInt("OAUTH_REGISTER_RATE_PER_MIN", 10),
@@ -1049,6 +1055,17 @@ func Load() (*Config, error) {
 			return nil, err
 		}
 		c.OAUTHCIMDAllowedHosts = hosts
+	}
+	if id := c.OAUTHCIMDCatalogueClientID; id != "" {
+		if !cimd.IsCIMDURL(id) {
+			return nil, fmt.Errorf("OAUTH_CIMD_CATALOGUE_CLIENT_ID must be a Client ID Metadata Document URL (https with a path), got %q", id)
+		}
+		// Only a warning: turning CIMD or a host off must stay possible
+		// without editing this variable.
+		if !c.OAUTHCIMDAccept || !cimd.Admits(c.OAUTHCIMDAllowedHosts, id) {
+			slog.Warn("OAUTH_CIMD_CATALOGUE_CLIENT_ID is not admitted by OAUTH_CIMD_ACCEPT and OAUTH_CIMD_ALLOWED_HOSTS; that client cannot sign in",
+				"client_id", id)
+		}
 	}
 	switch c.ToolFilter {
 	case "all", "read-only":

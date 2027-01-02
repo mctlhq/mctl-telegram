@@ -35,6 +35,14 @@ const CoreReadonly = "core-readonly"
 // delivers exactly that and nothing else.
 const CoreReply = "core-reply"
 
+// CatalogueOnly is the sentinel profile of a catalogue-only grant: the
+// token may list the tools and call none. It is deliberately NOT a
+// registered profile, so Lookup fails for it and MCP_CLIENT_PROFILES cannot
+// bind it; only internal/oauth stamps it, and internal/mcp recognises it by
+// name. A build that does not know it treats it like any unknown profile and
+// allows nothing.
+const CatalogueOnly = "catalogue-only"
+
 // Rule is the argument policy a profile applies to one tool. The zero Rule
 // leaves the tool's arguments as they are.
 type Rule struct {
