@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/gotd/td/telegram"
@@ -322,6 +323,19 @@ const downloaderPartSize = 512 * 1024
 // that were never transferred, wrongly starving later legitimate items.
 const downloaderReadAheadBlocks = 2
 
+// ErrDownloadCapExceeded matches a download aborted because the file turned out
+// larger than the byte cap, which happens when its size was not declared
+// up front or was declared too small.
+var ErrDownloadCapExceeded = errors.New("download cap exceeded")
+
+type capExceededError struct{ cap int64 }
+
+func (e capExceededError) Error() string {
+	return fmt.Sprintf("download exceeded %d-byte cap mid-stream", e.cap)
+}
+
+func (e capExceededError) Is(target error) bool { return target == ErrDownloadCapExceeded }
+
 // cappedBuffer accumulates downloaded bytes, failing the stream as soon as
 // the cap is exceeded so oversized files abort mid-download instead of
 // filling memory. consumed tracks the real bytes DownloadMedia's caller
@@ -360,7 +374,7 @@ func (w *cappedBuffer) Write(p []byte) (int, error) {
 			// have kept going, so charge the read-ahead margin.
 			w.consumed += int64(downloaderReadAheadBlocks * downloaderPartSize)
 		}
-		return 0, fmt.Errorf("download exceeded %d-byte cap mid-stream", w.cap)
+		return 0, capExceededError{cap: w.cap}
 	}
 	w.buf = append(w.buf, p...)
 	w.consumed += int64(len(p))
